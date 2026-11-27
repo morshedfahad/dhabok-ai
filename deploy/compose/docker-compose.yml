@@ -28,6 +28,16 @@ x-api-env: &api-env
   MAIL_FROM: ${MAIL_FROM}
   OTEL_SERVICE_NAME: dhabok-api
   OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTLP_ENDPOINT:-}
+  # Authentication (ADR-002, ADR-011). The browser reaches the API through the
+  # web app's same-origin proxy.
+  APP_BASE_URL: http://localhost:${DHABOK_WEB_PORT:-3010}
+  ALLOWED_ORIGINS: http://localhost:${DHABOK_WEB_PORT:-3010},http://127.0.0.1:${DHABOK_WEB_PORT:-3010}
+  COOKIE_SECURE: "false" # local http only; forced on in staging and production
+  # Locally there is no edge proxy, so a client could choose the address seen
+  # by per-IP rate limits. Deployed environments must put an edge proxy in
+  # front that sets X-Forwarded-For (Phase 19 gate).
+  TRUST_FORWARDED_FOR: "true"
+  PASSWORD_BREACH_CHECK: ${PASSWORD_BREACH_CHECK:-offline}
 
 services:
   postgres:
@@ -125,6 +135,21 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
       storage-init: { condition: service_completed_successfully }
+      mailpit: { condition: service_healthy }
+
+  worker:
+    # Sends queued email from the durable outbox (ADR-005, ADR-006).
+    image: dhabok-api:local
+    command: ["worker"]
+    environment: *api-env
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      disable: true # no HTTP server; Compose restarts it if it exits
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
       mailpit: { condition: service_healthy }
 
   web:

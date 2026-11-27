@@ -3,6 +3,7 @@
 //! Usage:
 //! - `dhabok-api` or `dhabok-api serve`: run the HTTP server.
 //! - `dhabok-api migrate`: apply database migrations and exit.
+//! - `dhabok-api worker`: send queued email (the durable outbox, ADR-005).
 //! - `dhabok-api healthcheck`: exit 0 if the local server answers
 //!   `/api/v1/health`. Used by the container health check, because the
 //!   runtime image has no shell or curl.
@@ -12,12 +13,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dhabok_api::app;
-use dhabok_api::config::AppConfig;
+use dhabok_api::auth::{AuthState, CookieSettings};
+use dhabok_api::config::{AppConfig, BreachCheck};
 use dhabok_api::state::AppState;
+use identity::accounts::{Accounts, AccountsConfig};
+use identity::password::{HibpRange, OfflineList, SharedBreachChecker};
 use infrastructure::DependencyCheck;
 use infrastructure::cache::RedisCheck;
 use infrastructure::db::{self, PostgresCheck};
 use infrastructure::mail::{SmtpCheck, SmtpMailSender};
+use infrastructure::ratelimit::RedisRateLimiter;
 use infrastructure::storage::{S3ObjectStore, StorageCheck};
 use infrastructure::telemetry;
 
@@ -50,8 +55,9 @@ async fn main() -> ExitCode {
     let result = match command.as_str() {
         "serve" => serve(config).await,
         "migrate" => migrate(&config).await,
+        "worker" => worker(&config).await,
         other => Err(format!(
-            "unknown command {other:?}; use `serve` or `migrate`"
+            "unknown command {other:?}; use `serve`, `migrate` or `worker`"
         )),
     };
 
@@ -113,12 +119,36 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         .map_err(|_| "SMTP configuration is invalid".to_owned())?;
 
     let checks: Vec<Arc<dyn DependencyCheck>> = vec![
-        Arc::new(PostgresCheck::new(pool)),
+        Arc::new(PostgresCheck::new(pool.clone())),
         Arc::new(redis),
         Arc::new(StorageCheck::new(storage)),
         Arc::new(SmtpCheck::new(mail)),
     ];
-    let state = AppState::new(checks, Duration::from_secs(2));
+    let breach: SharedBreachChecker = match &config.auth.breach_check {
+        BreachCheck::Offline => Arc::new(OfflineList),
+        BreachCheck::Hibp { base_url } => Arc::new(
+            HibpRange::new(base_url.clone())
+                .map_err(|_| "could not build the breached-password client".to_owned())?,
+        ),
+    };
+    let limiter = RedisRateLimiter::new(config.redis_url.expose())
+        .map_err(|_| "REDIS_URL is not a valid Redis URL".to_owned())?;
+    let auth = AuthState {
+        accounts: Accounts::new(
+            pool.clone(),
+            breach,
+            AccountsConfig::new(config.auth.app_base_url.clone()),
+        ),
+        pool: pool.clone(),
+        limiter: Arc::new(limiter),
+        cookies: CookieSettings {
+            secure: config.auth.cookie_secure,
+        },
+        allowed_origins: config.auth.allowed_origins.clone(),
+        trust_forwarded_for: config.auth.trust_forwarded_for,
+    };
+
+    let state = AppState::new(checks, Duration::from_secs(2)).with_auth(auth);
     let router = app::build(state, &config.http);
 
     let listener = tokio::net::TcpListener::bind(config.http.bind_addr)
@@ -129,10 +159,45 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         environment = config.environment.as_str(),
         "dhabok-api listening"
     );
-    axum::serve(listener, router)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .map_err(|e| format!("server error: {e}"))
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .map_err(|e| format!("server error: {e}"))
+}
+
+/// Sends queued email until shut down. Several workers can run at once:
+/// rows are claimed with `SKIP LOCKED`, so each mail goes to one worker.
+async fn worker(config: &AppConfig) -> Result<(), String> {
+    let pool = db::connect_lazy(config.database_url.expose(), 4)
+        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
+    let mailer = SmtpMailSender::new(&config.smtp)
+        .map_err(|_| "SMTP configuration is invalid".to_owned())?;
+    tracing::info!("email worker started");
+    let shutdown = shutdown_signal();
+    tokio::pin!(shutdown);
+    loop {
+        match identity::email::process_due(&pool, &mailer, 20).await {
+            Ok(report) if report.sent + report.retried + report.failed > 0 => {
+                tracing::info!(
+                    sent = report.sent,
+                    retried = report.retried,
+                    failed = report.failed,
+                    "email pass"
+                );
+            }
+            Ok(_) => {}
+            Err(err) => tracing::warn!(error = %err, "email pass failed; retrying"),
+        }
+        tokio::select! {
+            () = &mut shutdown => break,
+            () = tokio::time::sleep(Duration::from_secs(2)) => {}
+        }
+    }
+    tracing::info!("email worker stopped");
+    Ok(())
 }
 
 async fn shutdown_signal() {

@@ -67,6 +67,29 @@ pub struct HttpSettings {
     pub hsts: bool,
 }
 
+/// How new passwords are checked against known leaks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BreachCheck {
+    /// The bundled leaked-password list only (no network).
+    Offline,
+    /// The bundled list plus Have I Been Pwned's k-anonymity range API.
+    Hibp { base_url: String },
+}
+
+/// Authentication settings.
+#[derive(Clone, Debug)]
+pub struct AuthSettings {
+    /// Public URL of the web app; used in email links.
+    pub app_base_url: String,
+    /// Origins allowed to make state-changing requests.
+    pub allowed_origins: Vec<String>,
+    /// Mark cookies `Secure`. Always on in staging and production.
+    pub cookie_secure: bool,
+    /// Read the client IP from `X-Forwarded-For` (only behind a trusted proxy).
+    pub trust_forwarded_for: bool,
+    pub breach_check: BreachCheck,
+}
+
 /// Everything the API needs to start.
 #[derive(Clone, Debug)]
 pub struct AppConfig {
@@ -78,6 +101,7 @@ pub struct AppConfig {
     pub storage: S3Config,
     pub smtp: SmtpConfig,
     pub telemetry: TelemetryConfig,
+    pub auth: AuthSettings,
 }
 
 /// All configuration problems found, by variable name.
@@ -231,7 +255,40 @@ impl AppConfig {
             otlp_endpoint: r.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
         };
 
+        let app_base_url = r
+            .or("APP_BASE_URL", "http://localhost:3010")
+            .trim_end_matches('/')
+            .to_owned();
+        let allowed_origins: Vec<String> = r
+            .get("ALLOWED_ORIGINS")
+            .unwrap_or_else(|| app_base_url.clone())
+            .split(',')
+            .map(|o| o.trim().trim_end_matches('/').to_owned())
+            .filter(|o| !o.is_empty())
+            .collect();
+        let cookie_secure = r.flag("COOKIE_SECURE", environment.is_deployed());
+        let trust_forwarded_for = r.flag("TRUST_FORWARDED_FOR", false);
+        let breach_check = match r.or("PASSWORD_BREACH_CHECK", "offline").as_str() {
+            "offline" => BreachCheck::Offline,
+            "hibp" => BreachCheck::Hibp {
+                base_url: r.or("HIBP_BASE_URL", "https://api.pwnedpasswords.com"),
+            },
+            _ => {
+                r.problems
+                    .push("PASSWORD_BREACH_CHECK must be offline or hibp".to_owned());
+                BreachCheck::Offline
+            }
+        };
+
         if environment.is_deployed() {
+            if !cookie_secure {
+                r.problems
+                    .push("COOKIE_SECURE must be true in staging and production".to_owned());
+            }
+            if !app_base_url.starts_with("https://") {
+                r.problems
+                    .push("APP_BASE_URL must use https in staging and production".to_owned());
+            }
             if storage.allow_http {
                 r.problems
                     .push("S3_ALLOW_HTTP must be false in staging and production".to_owned());
@@ -261,6 +318,13 @@ impl AppConfig {
             storage,
             smtp,
             telemetry,
+            auth: AuthSettings {
+                app_base_url,
+                allowed_origins,
+                cookie_secure,
+                trust_forwarded_for,
+                breach_check,
+            },
         })
     }
 }
@@ -331,6 +395,37 @@ mod tests {
         let problems = load(&vars).err().map(|e| e.0).unwrap_or_default();
         assert!(problems.iter().any(|p| p.starts_with("S3_ALLOW_HTTP")));
         assert!(problems.iter().any(|p| p.starts_with("SMTP_SECURITY")));
+        assert!(problems.iter().any(|p| p.starts_with("APP_BASE_URL")));
+    }
+
+    #[test]
+    fn auth_defaults_for_local_development() {
+        let cfg = load(&local());
+        let auth = cfg.map(|c| c.auth).ok();
+        let auth = auth.unwrap_or_else(|| panic!("config should load"));
+        assert_eq!(auth.app_base_url, "http://localhost:3010");
+        assert_eq!(
+            auth.allowed_origins,
+            vec!["http://localhost:3010".to_owned()]
+        );
+        assert!(!auth.cookie_secure);
+        assert!(!auth.trust_forwarded_for);
+        assert_eq!(auth.breach_check, BreachCheck::Offline);
+    }
+
+    #[test]
+    fn allowed_origins_can_be_listed() {
+        let mut vars = local();
+        vars.insert(
+            "ALLOWED_ORIGINS",
+            "http://localhost:3010/, http://127.0.0.1:3010",
+        );
+        vars.insert("PASSWORD_BREACH_CHECK", "hibp");
+        let auth = load(&vars).map(|c| c.auth).ok();
+        let auth = auth.unwrap_or_else(|| panic!("config should load"));
+        assert_eq!(auth.allowed_origins.len(), 2);
+        assert_eq!(auth.allowed_origins[0], "http://localhost:3010");
+        assert!(matches!(auth.breach_check, BreachCheck::Hibp { .. }));
     }
 
     #[test]

@@ -281,3 +281,40 @@ async fn mail_is_delivered_to_mailpit() {
     let count = found.as_ref().and_then(|v| v["messages_count"].as_u64());
     assert_eq!(count, Some(1), "mailpit response: {found:?}");
 }
+
+// ---------- Rate limiting ----------
+
+#[tokio::test]
+#[ignore = "needs Redis (pnpm infra:up)"]
+async fn redis_rate_limiter_counts_per_key_and_window() {
+    use infrastructure::ratelimit::{RateLimiter as _, RedisRateLimiter};
+    let limiter = RedisRateLimiter::new(&var("REDIS_URL")).unwrap_or_else(|e| panic!("{e}"));
+    let key = format!("test:{}", Uuid::now_v7());
+    let window = Duration::from_secs(60);
+    for i in 0..3 {
+        let d = limiter
+            .hit(&key, 3, window)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(d.allowed, "hit {i}");
+    }
+    let blocked = limiter
+        .hit(&key, 3, window)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(!blocked.allowed);
+    assert!(blocked.retry_after <= window);
+    let other = limiter
+        .hit(&format!("{key}:other"), 3, window)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(other.allowed);
+}
+
+#[tokio::test]
+#[ignore = "needs nothing listening on port 1"]
+async fn redis_rate_limiter_reports_an_unreachable_server() {
+    use infrastructure::ratelimit::{RateLimiter as _, RedisRateLimiter};
+    let limiter = RedisRateLimiter::new("redis://127.0.0.1:1").unwrap_or_else(|e| panic!("{e}"));
+    assert!(limiter.hit("k", 1, Duration::from_secs(60)).await.is_err());
+}

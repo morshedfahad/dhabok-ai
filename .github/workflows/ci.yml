@@ -35,7 +35,7 @@ jobs:
       - run: cargo deny check
 
   integration:
-    name: Integration (Postgres, Redis, S3, SMTP, migrations)
+    name: Integration (Postgres, Redis, S3, SMTP, migrations, auth)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,8 +45,8 @@ jobs:
         run: |
           cp .env.example .env
           node scripts/compose.mjs infra
-      - name: Migrations on an empty database (run twice), adapters against real services
-        run: cargo test -p infrastructure --test services --locked -- --ignored
+      - name: Database-backed tests (migrations, adapters, account flows, auth over HTTP)
+        run: cargo test --workspace --locked -- --ignored
       - name: Service logs on failure
         if: failure()
         run: docker compose --env-file .env -f deploy/compose/docker-compose.yml logs

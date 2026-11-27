@@ -1,0 +1,337 @@
+//! Authentication endpoints under `/api/v1/auth`.
+//!
+//! Responses for sign-up, resend and forgot-password are identical whether or
+//! not the account exists (threat AUTH-2). Every endpoint is rate-limited per
+//! IP, and per email where an email is submitted (threat AUTH-1).
+
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse as _, Response};
+use identity::accounts::SignUp;
+use identity::session::CurrentUser;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+
+use crate::auth::{
+    ClientMeta, Limit, RequireSession, auth_state, enforce, hashed_key, with_cookies,
+};
+use crate::error::ApiError;
+use crate::state::AppState;
+
+const MINUTE: Duration = Duration::from_secs(60);
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// The signed-in user.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct UserView {
+    #[schema(value_type = String, format = Uuid)]
+    pub id: uuid::Uuid,
+    pub email: String,
+    pub display_name: String,
+    /// `en` or `bn-BD`.
+    pub locale: String,
+    pub email_verified: bool,
+}
+
+impl From<CurrentUser> for UserView {
+    fn from(u: CurrentUser) -> Self {
+        Self {
+            id: u.id,
+            email: u.email,
+            display_name: u.display_name,
+            locale: u.locale,
+            email_verified: u.email_verified,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct Accepted {
+    /// Always `accepted`. The outcome is sent by email.
+    pub status: String,
+}
+
+fn accepted() -> Response {
+    (
+        StatusCode::ACCEPTED,
+        Json(Accepted {
+            status: "accepted".to_owned(),
+        }),
+    )
+        .into_response()
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SignUpRequest {
+    pub email: String,
+    pub password: String,
+    pub display_name: String,
+    /// `en` or `bn-BD`. Defaults to `en`.
+    #[serde(default)]
+    pub locale: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct EmailRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct TokenRequest {
+    pub token: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SignInRequest {
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ResetPasswordRequest {
+    pub token: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SessionView {
+    pub user: UserView,
+    /// The CSRF token to send as `X-CSRF-Token` on state-changing requests.
+    /// Also set as the readable `dhabok_csrf` cookie. Only returned at sign-in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub csrf_token: Option<String>,
+    pub mfa_verified: bool,
+}
+
+/// Create an account. A verification email follows.
+#[utoipa::path(post, path = "/api/v1/auth/sign-up", tag = "auth", request_body = SignUpRequest,
+    responses(
+        (status = 202, description = "Accepted; check your email", body = Accepted),
+        (status = 422, description = "Invalid fields", body = platform_core::ErrorEnvelope),
+        (status = 429, description = "Too many attempts", body = platform_core::ErrorEnvelope)))]
+pub async fn sign_up(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    Json(body): Json<SignUpRequest>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    enforce(
+        auth,
+        &[
+            Limit {
+                key: format!("signup-ip:{}", meta.ip_key()),
+                max: 10,
+                window: HOUR,
+            },
+            Limit {
+                key: format!("signup-email:{}", hashed_key(&body.email)),
+                max: 3,
+                window: HOUR,
+            },
+        ],
+    )
+    .await?;
+    auth.accounts
+        .sign_up(SignUp {
+            email: body.email,
+            password: body.password,
+            display_name: body.display_name,
+            locale: body.locale.unwrap_or_else(|| "en".to_owned()),
+        })
+        .await?;
+    Ok(accepted())
+}
+
+/// Confirm an email address with the token from the verification email.
+#[utoipa::path(post, path = "/api/v1/auth/verify-email", tag = "auth", request_body = TokenRequest,
+    responses(
+        (status = 200, description = "Email verified", body = UserView),
+        (status = 400, description = "Invalid or expired link", body = platform_core::ErrorEnvelope)))]
+pub async fn verify_email(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    Json(body): Json<TokenRequest>,
+) -> Result<Json<UserView>, ApiError> {
+    let auth = auth_state(&state)?;
+    enforce(
+        auth,
+        &[Limit {
+            key: format!("token-ip:{}", meta.ip_key()),
+            max: 30,
+            window: HOUR,
+        }],
+    )
+    .await?;
+    let user = auth.accounts.verify_email(&body.token).await?;
+    Ok(Json(user.into()))
+}
+
+/// Send a new verification email (if the account exists and isn't verified).
+#[utoipa::path(post, path = "/api/v1/auth/verify-email/resend", tag = "auth", request_body = EmailRequest,
+    responses((status = 202, description = "Accepted", body = Accepted)))]
+pub async fn resend_verification(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    Json(body): Json<EmailRequest>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    enforce(
+        auth,
+        &[
+            Limit {
+                key: format!("mail-ip:{}", meta.ip_key()),
+                max: 10,
+                window: HOUR,
+            },
+            Limit {
+                key: format!("mail-email:{}", hashed_key(&body.email)),
+                max: 3,
+                window: HOUR,
+            },
+        ],
+    )
+    .await?;
+    auth.accounts.resend_verification(&body.email).await?;
+    Ok(accepted())
+}
+
+/// Sign in. Sets the session and CSRF cookies.
+#[utoipa::path(post, path = "/api/v1/auth/sign-in", tag = "auth", request_body = SignInRequest,
+    responses(
+        (status = 200, description = "Signed in", body = SessionView),
+        (status = 401, description = "Wrong email or password", body = platform_core::ErrorEnvelope),
+        (status = 403, description = "Email not verified", body = platform_core::ErrorEnvelope),
+        (status = 429, description = "Too many attempts", body = platform_core::ErrorEnvelope)))]
+pub async fn sign_in(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    Json(body): Json<SignInRequest>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    enforce(
+        auth,
+        &[
+            Limit {
+                key: format!("signin-ip:{}", meta.ip_key()),
+                max: 20,
+                window: 5 * MINUTE,
+            },
+            Limit {
+                key: format!("signin-email:{}", hashed_key(&body.email)),
+                max: 10,
+                window: 15 * MINUTE,
+            },
+        ],
+    )
+    .await?;
+    let (issued, user) = auth
+        .accounts
+        .sign_in(
+            &body.email,
+            body.password,
+            meta.ip,
+            meta.user_agent.as_deref(),
+        )
+        .await?;
+    let cookies = auth.session_cookies(&issued);
+    let body = SessionView {
+        user: user.into(),
+        csrf_token: Some(issued.csrf_token),
+        mfa_verified: false,
+    };
+    Ok(with_cookies(Json(body).into_response(), &cookies))
+}
+
+/// Sign out the current session. Requires the CSRF header.
+#[utoipa::path(post, path = "/api/v1/auth/sign-out", tag = "auth",
+    responses(
+        (status = 204, description = "Signed out"),
+        (status = 401, description = "Not signed in", body = platform_core::ErrorEnvelope),
+        (status = 403, description = "Missing or wrong CSRF token", body = platform_core::ErrorEnvelope)))]
+pub async fn sign_out(
+    State(state): State<AppState>,
+    RequireSession(current): RequireSession,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    auth.accounts.sign_out(current.session_id).await?;
+    Ok(with_cookies(
+        StatusCode::NO_CONTENT.into_response(),
+        &auth.clearing_cookies(),
+    ))
+}
+
+/// The current session's user.
+#[utoipa::path(get, path = "/api/v1/auth/session", tag = "auth",
+    responses(
+        (status = 200, description = "Signed in", body = SessionView),
+        (status = 401, description = "Not signed in", body = platform_core::ErrorEnvelope)))]
+pub async fn current_session(RequireSession(current): RequireSession) -> Json<SessionView> {
+    Json(SessionView {
+        user: current.user.into(),
+        csrf_token: None,
+        mfa_verified: current.mfa_verified,
+    })
+}
+
+/// Email a password-reset link (if the account exists).
+#[utoipa::path(post, path = "/api/v1/auth/password/forgot", tag = "auth", request_body = EmailRequest,
+    responses((status = 202, description = "Accepted", body = Accepted)))]
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    Json(body): Json<EmailRequest>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    enforce(
+        auth,
+        &[
+            Limit {
+                key: format!("mail-ip:{}", meta.ip_key()),
+                max: 10,
+                window: HOUR,
+            },
+            Limit {
+                key: format!("mail-email:{}", hashed_key(&body.email)),
+                max: 3,
+                window: HOUR,
+            },
+        ],
+    )
+    .await?;
+    auth.accounts.forgot_password(&body.email).await?;
+    Ok(accepted())
+}
+
+/// Set a new password with the token from the reset email. Signs out every session.
+#[utoipa::path(post, path = "/api/v1/auth/password/reset", tag = "auth", request_body = ResetPasswordRequest,
+    responses(
+        (status = 200, description = "Password changed", body = Accepted),
+        (status = 400, description = "Invalid or expired link", body = platform_core::ErrorEnvelope),
+        (status = 422, description = "Weak password", body = platform_core::ErrorEnvelope)))]
+pub async fn reset_password(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    Json(body): Json<ResetPasswordRequest>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    enforce(
+        auth,
+        &[Limit {
+            key: format!("token-ip:{}", meta.ip_key()),
+            max: 30,
+            window: HOUR,
+        }],
+    )
+    .await?;
+    auth.accounts
+        .reset_password(&body.token, body.new_password)
+        .await?;
+    let response = Json(Accepted {
+        status: "password_reset".to_owned(),
+    })
+    .into_response();
+    Ok(with_cookies(response, &auth.clearing_cookies()))
+}

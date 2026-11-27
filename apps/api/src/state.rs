@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use infrastructure::DependencyCheck;
 
+use crate::auth::AuthState;
+
 /// State available to every handler.
 #[derive(Clone)]
 pub struct AppState {
@@ -12,6 +14,8 @@ pub struct AppState {
     pub checks: Arc<Vec<Arc<dyn DependencyCheck>>>,
     /// The longest a single readiness check may take.
     pub check_timeout: Duration,
+    /// Authentication. `None` when the API runs without a database (tests).
+    pub auth: Option<Arc<AuthState>>,
 }
 
 impl AppState {
@@ -20,6 +24,14 @@ impl AppState {
         Self {
             checks: Arc::new(checks),
             check_timeout,
+            auth: None,
         }
+    }
+
+    /// Enables the authentication endpoints.
+    #[must_use]
+    pub fn with_auth(mut self, auth: AuthState) -> Self {
+        self.auth = Some(Arc::new(auth));
+        self
     }
 }

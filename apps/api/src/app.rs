@@ -5,7 +5,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware;
 use axum::response::Response;
-use axum::routing::get;
+use axum::routing::{get, post};
 use platform_core::ErrorCode;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -14,7 +14,7 @@ use crate::config::HttpSettings;
 use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
-use crate::routes::health;
+use crate::routes::{auth as auth_routes, health};
 use crate::state::AppState;
 
 /// The API's routes, without middleware.
@@ -23,7 +23,24 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/health", get(health::health))
         .route("/api/v1/ready", get(health::ready))
         .route("/api/v1/openapi.json", get(openapi::openapi_json))
+        .nest("/api/v1/auth", auth_router())
         .fallback(not_found)
+}
+
+/// `/api/v1/auth`. Every state-changing request must come from an allowed origin.
+fn auth_router() -> Router<AppState> {
+    Router::new()
+        .route("/sign-up", post(auth_routes::sign_up))
+        .route("/verify-email", post(auth_routes::verify_email))
+        .route(
+            "/verify-email/resend",
+            post(auth_routes::resend_verification),
+        )
+        .route("/sign-in", post(auth_routes::sign_in))
+        .route("/sign-out", post(auth_routes::sign_out))
+        .route("/session", get(auth_routes::current_session))
+        .route("/password/forgot", post(auth_routes::forgot_password))
+        .route("/password/reset", post(auth_routes::reset_password))
 }
 
 async fn not_found() -> ApiError {
@@ -37,7 +54,10 @@ pub fn finish(routes: Router<AppState>, state: AppState, http: &HttpSettings) ->
         request_timeout: http.request_timeout,
     };
 
+    let origin_check =
+        middleware::from_fn_with_state(state.clone(), crate::auth::require_allowed_origin);
     let mut router = routes
+        .route_layer(origin_check)
         .with_state(state)
         .layer(DefaultBodyLimit::max(http.max_body_bytes))
         .layer(security_header(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))

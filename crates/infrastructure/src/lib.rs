@@ -8,6 +8,7 @@ pub mod cache;
 pub mod db;
 pub mod health;
 pub mod mail;
+pub mod ratelimit;
 pub mod storage;
 pub mod telemetry;
 

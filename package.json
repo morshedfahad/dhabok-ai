@@ -17,7 +17,7 @@
     "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && pnpm --filter @dhabok/web lint && pnpm --filter @dhabok/web typecheck",
     "fmt": "cargo fmt --all && pnpm --filter @dhabok/web format",
     "test": "cargo test --workspace --locked && pnpm --filter @dhabok/web test",
-    "test:integration": "cargo test -p infrastructure --test services --locked -- --ignored",
+    "test:integration": "cargo test --workspace --locked -- --ignored",
     "test:e2e": "pnpm --filter @dhabok/web test:e2e"
   }
 }

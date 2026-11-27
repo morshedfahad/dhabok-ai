@@ -14,7 +14,11 @@ use utoipa::ToSchema;
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
     BadRequest,
+    ValidationFailed,
+    InvalidToken,
     Unauthenticated,
+    InvalidCredentials,
+    EmailNotVerified,
     Forbidden,
     NotFound,
     Conflict,
@@ -30,8 +34,10 @@ impl ErrorCode {
     #[must_use]
     pub const fn http_status(self) -> u16 {
         match self {
-            Self::BadRequest => 400,
-            Self::Unauthenticated => 401,
+            Self::BadRequest | Self::InvalidToken => 400,
+            Self::ValidationFailed => 422,
+            Self::Unauthenticated | Self::InvalidCredentials => 401,
+            Self::EmailNotVerified => 403,
             Self::Forbidden => 403,
             Self::NotFound => 404,
             Self::Conflict => 409,
@@ -48,7 +54,11 @@ impl ErrorCode {
     pub const fn default_message(self) -> &'static str {
         match self {
             Self::BadRequest => "The request is invalid.",
+            Self::ValidationFailed => "Some fields are invalid.",
+            Self::InvalidToken => "This link is invalid or has expired.",
             Self::Unauthenticated => "Authentication is required.",
+            Self::InvalidCredentials => "The email or password is incorrect.",
+            Self::EmailNotVerified => "Confirm your email address before signing in.",
             Self::Forbidden => "You don't have permission to do this.",
             Self::NotFound => "The requested resource was not found.",
             Self::Conflict => "The request conflicts with the current state.",
@@ -128,7 +138,11 @@ mod tests {
     fn every_code_maps_to_an_error_status() {
         for code in [
             ErrorCode::BadRequest,
+            ErrorCode::ValidationFailed,
+            ErrorCode::InvalidToken,
             ErrorCode::Unauthenticated,
+            ErrorCode::InvalidCredentials,
+            ErrorCode::EmailNotVerified,
             ErrorCode::Forbidden,
             ErrorCode::NotFound,
             ErrorCode::Conflict,
