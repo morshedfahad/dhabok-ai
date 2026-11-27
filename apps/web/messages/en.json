@@ -1,0 +1,58 @@
+{
+  "app": {
+    "name": "Dhabok AI",
+    "tagline": "Agents that run your work.",
+    "skipToContent": "Skip to main content"
+  },
+  "nav": {
+    "label": "Main navigation",
+    "home": "Home",
+    "status": "System status",
+    "more": "More",
+    "collapse": "Collapse sidebar",
+    "expand": "Expand sidebar",
+    "close": "Close"
+  },
+  "preferences": {
+    "title": "Display",
+    "theme": "Theme",
+    "themeSystem": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "language": "Language",
+    "languageEn": "English",
+    "languageBn": "বাংলা"
+  },
+  "home": {
+    "title": "Welcome to Dhabok AI",
+    "intro": "Dhabok AI is a platform for building AI agents and workflows that run your work, with every step observable and every credit accounted for.",
+    "phaseTitle": "What's here today",
+    "phaseBody": "This is the engineering foundation. Sign-in, workspaces and agents arrive in the next phases. You can check the live health of the platform on the System status page.",
+    "statusLink": "View system status"
+  },
+  "status": {
+    "title": "System status",
+    "intro": "Live readiness of the services the platform depends on.",
+    "allUp": "All systems operational",
+    "someDown": "Some services are unavailable",
+    "unreachable": "The API can't be reached right now.",
+    "dependency": "Service",
+    "state": "State",
+    "up": "Operational",
+    "down": "Unavailable",
+    "requestId": "Reference ID: {id}",
+    "checkedAt": "Checked {time}",
+    "services": {
+      "postgres": "Database",
+      "redis": "Cache",
+      "object_storage": "File storage",
+      "smtp": "Email",
+      "unknown": "Other service"
+    }
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "The page you're looking for doesn't exist.",
+    "back": "Go to Home"
+  }
+}

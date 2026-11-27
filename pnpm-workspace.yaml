@@ -1,0 +1,13 @@
+packages:
+  - apps/web
+
+# Dependency install scripts are blocked unless listed here (supply-chain safety).
+# These packages ship prebuilt platform binaries, so their scripts are declined.
+allowBuilds:
+  "@parcel/watcher": false
+  "@swc/core": false
+  sharp: false
+  unrs-resolver: false
+
+minimumReleaseAgeExclude:
+  - lucide-react@1.82.0

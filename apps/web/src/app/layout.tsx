@@ -1,0 +1,56 @@
+import type { Metadata, Viewport } from "next";
+import { Noto_Sans, Noto_Sans_Bengali } from "next/font/google";
+import { NextIntlClientProvider } from "next-intl";
+import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
+
+import { AppShell } from "@/components/shell/app-shell";
+import { getPreferences } from "@/lib/preferences";
+
+import "./globals.css";
+
+const notoSans = Noto_Sans({
+  subsets: ["latin"],
+  variable: "--font-noto-sans",
+  display: "swap",
+});
+const notoBengali = Noto_Sans_Bengali({
+  subsets: ["bengali"],
+  variable: "--font-noto-bengali",
+  display: "swap",
+});
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("app");
+  return {
+    title: { default: t("name"), template: `%s · ${t("name")}` },
+    description: t("tagline"),
+  };
+}
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#f7f8fa" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f1218" },
+  ],
+};
+
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const prefs = await getPreferences();
+  // `lang` uses the language subtag so `:lang(bn)` styles apply.
+  return (
+    <html
+      lang={prefs.locale === "bn-BD" ? "bn-BD" : "en"}
+      data-theme={prefs.theme}
+      className={`${notoSans.variable} ${notoBengali.variable}`}
+    >
+      <body>
+        <NextIntlClientProvider>
+          <AppShell prefs={prefs}>{children}</AppShell>
+        </NextIntlClientProvider>
+      </body>
+    </html>
+  );
+}

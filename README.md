@@ -6,7 +6,7 @@ Individuals, businesses, schools and enterprises subscribe to the modules they n
 
 ## Status
 
-Early development. The architecture and plan are complete. The engineering foundation (Phase 1) is next.
+Early development. The engineering foundation is in place: the Rust API with health, readiness, request IDs, tracing and OpenAPI, the responsive web shell in English and Bangla, the local Docker stack and CI. Sign-in, tenants and workspaces come next.
 
 ## Technology
 
@@ -29,7 +29,69 @@ Early development. The architecture and plan are complete. The engineering found
 
 ## Getting started
 
-Setup instructions arrive with Phase 1 (Docker Compose stack, Rust API and web app).
+### Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| Git | 2.40+ | |
+| Docker | Docker Desktop (WSL 2 on Windows) or Docker Engine with Compose v2 | Runs the whole stack |
+| Node.js | 24 LTS (see `.nvmrc`) | |
+| pnpm | pinned in `package.json` | Run `corepack enable` once |
+| Rust | pinned in `rust-toolchain.toml` | Install [rustup](https://rustup.rs); on Windows also the Visual Studio C++ build tools. Only needed to run the API outside Docker |
+
+### Run everything in Docker
+
+```sh
+cp .env.example .env      # local-only values; .env is never committed
+pnpm stack:up             # builds and starts every service, waits until healthy
+```
+
+| URL | What |
+|---|---|
+| http://localhost:3010 | Web app |
+| http://localhost:8080/api/v1/health | API liveness (returns the request ID) |
+| http://localhost:8080/api/v1/ready | API readiness (Postgres, Redis, storage, email) |
+| http://localhost:8080/api/v1/openapi.json | OpenAPI document |
+| http://localhost:8025 | Mailpit: every email the platform sends locally |
+
+`pnpm stack:up:obs` also starts the OpenTelemetry Collector and Jaeger. Traces are at http://localhost:16686.
+
+`pnpm stack:down` stops the stack. `pnpm stack:down -v` also deletes local data. `pnpm stack:logs api` follows one service's logs.
+
+Host ports avoid the usual defaults, so the stack can run beside other projects: Postgres on 5442, Redis on 6389, web on 3010. Change any of them in `.env`.
+
+### Develop on the host
+
+```sh
+pnpm infra:up             # Postgres, Redis, SeaweedFS (S3) and Mailpit only
+pnpm migrate              # apply database migrations
+pnpm dev:api              # Rust API on http://localhost:8080
+pnpm install && pnpm dev:web   # web app on http://localhost:3010
+```
+
+### Checks
+
+| Command | Runs |
+|---|---|
+| `pnpm lint` | rustfmt, clippy (warnings are errors), ESLint, TypeScript |
+| `pnpm test` | Rust unit and HTTP tests, web unit tests |
+| `pnpm test:integration` | Adapters against the real services (needs `pnpm infra:up`) |
+| `pnpm test:e2e` | Playwright: the shell at 375, 768, 1024 and 1440 px, in English and Bangla, light and dark, with accessibility checks (needs the API running) |
+| `cargo deny check` | Dependency licences and security advisories |
+
+After an intended API change, refresh the committed OpenAPI document with `UPDATE_OPENAPI=1 cargo test -p dhabok-api --test openapi_snapshot`.
+
+### Repository layout
+
+```
+apps/api/               Rust HTTP API (Axum)
+apps/web/               Next.js web app
+crates/platform-core/   Shared types: IDs, error envelope (no I/O)
+crates/infrastructure/  PostgreSQL, Redis, object storage, mail, telemetry adapters
+migrations/             SQL migrations (SQLx)
+deploy/                 Dockerfiles and the Compose stack
+scripts/                Cross-platform helper scripts
+```
 
 ## License
 

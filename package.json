@@ -1,0 +1,23 @@
+{
+  "name": "dhabok-ai",
+  "private": true,
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "infra:up": "node scripts/compose.mjs infra",
+    "stack:up": "node scripts/compose.mjs up",
+    "stack:up:obs": "node scripts/compose.mjs up --observability",
+    "stack:down": "node scripts/compose.mjs down",
+    "stack:logs": "node scripts/compose.mjs logs",
+    "migrate": "cargo run -p dhabok-api -- migrate",
+    "dev:api": "cargo run -p dhabok-api -- serve",
+    "dev:web": "pnpm --filter @dhabok/web dev",
+    "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && pnpm --filter @dhabok/web lint && pnpm --filter @dhabok/web typecheck",
+    "fmt": "cargo fmt --all && pnpm --filter @dhabok/web format",
+    "test": "cargo test --workspace --locked && pnpm --filter @dhabok/web test",
+    "test:integration": "cargo test -p infrastructure --test services --locked -- --ignored",
+    "test:e2e": "pnpm --filter @dhabok/web test:e2e"
+  }
+}

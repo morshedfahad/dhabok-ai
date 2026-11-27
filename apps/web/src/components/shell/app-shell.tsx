@@ -1,0 +1,63 @@
+import { Settings2 } from "lucide-react";
+import { getTranslations } from "next-intl/server";
+import type { ReactNode } from "react";
+
+import { cn } from "@/lib/cn";
+import type { Preferences as Prefs } from "@/lib/preferences";
+
+import { BottomNav } from "./bottom-nav";
+import { Preferences } from "./preferences";
+import { Sidebar } from "./sidebar";
+
+/** The responsive application frame: sidebar (≥768px) or bottom bar (<768px). */
+export async function AppShell({ prefs, children }: { prefs: Prefs; children: ReactNode }) {
+  const t = await getTranslations();
+  const preferences = <Preferences theme={prefs.theme} locale={prefs.locale} />;
+  const expanded = prefs.sidebar === "expanded";
+
+  return (
+    <div className="min-h-dvh">
+      <a
+        href="#main"
+        className="rounded-ui bg-primary text-primary-fg sr-only z-50 px-4 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        {t("app.skipToContent")}
+      </a>
+
+      <Sidebar initialState={prefs.sidebar} />
+
+      <div
+        className={cn(
+          "flex min-h-dvh min-w-0 flex-col md:pl-[var(--sidebar-collapsed)]",
+          expanded && "lg:pl-[var(--sidebar-expanded)]",
+        )}
+      >
+        <header className="border-border bg-surface/95 sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b px-4 backdrop-blur-sm md:px-6">
+          <div className="min-w-0">
+            <p className="truncate font-semibold md:hidden">{t("app.name")}</p>
+            <p className="text-text-muted hidden truncate text-sm md:block">{t("app.tagline")}</p>
+          </div>
+          <details className="relative hidden md:block">
+            <summary className="rounded-ui border-border hover:bg-surface-muted flex h-11 cursor-pointer list-none items-center gap-2 border px-3 text-sm [&::-webkit-details-marker]:hidden">
+              <Settings2 aria-hidden="true" className="size-4" />
+              {t("preferences.title")}
+            </summary>
+            <div className="rounded-ui border-border bg-surface absolute right-0 mt-2 w-72 border p-4 shadow-lg">
+              {preferences}
+            </div>
+          </details>
+        </header>
+
+        <main
+          id="main"
+          tabIndex={-1}
+          className="mx-auto w-full max-w-5xl min-w-0 flex-1 px-4 py-6 pb-[calc(var(--bottom-bar)+1.5rem)] md:px-6 md:pb-8"
+        >
+          {children}
+        </main>
+      </div>
+
+      <BottomNav more={preferences} />
+    </div>
+  );
+}

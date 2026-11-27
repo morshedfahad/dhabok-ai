@@ -1,0 +1,154 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, tests, licences)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Unit and HTTP tests (includes the OpenAPI snapshot check)
+        run: cargo test --workspace --locked
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-deny
+      - run: cargo deny check
+
+  integration:
+    name: Integration (Postgres, Redis, S3, SMTP, migrations)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Start infrastructure services
+        run: |
+          cp .env.example .env
+          node scripts/compose.mjs infra
+      - name: Migrations on an empty database (run twice), adapters against real services
+        run: cargo test -p infrastructure --test services --locked -- --ignored
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose --env-file .env -f deploy/compose/docker-compose.yml logs
+
+  web:
+    name: Web (lint, typecheck, tests, translations, build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm i18n:check
+      - run: pnpm test
+      - run: pnpm build
+
+  e2e:
+    name: End-to-end (full Docker stack, shell at 4 widths × 2 languages × 2 themes)
+    runs-on: ubuntu-24.04
+    needs: [rust, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: Build and start the whole stack
+        run: |
+          cp .env.example .env
+          node scripts/compose.mjs up
+      - name: Every service is healthy and the API is ready
+        run: |
+          docker compose --env-file .env -f deploy/compose/docker-compose.yml ps
+          curl --fail --silent http://127.0.0.1:8080/api/v1/ready
+      - name: Containers run as non-root
+        run: |
+          for c in dhabok-api-1 dhabok-web-1; do
+            user=$(docker inspect "$c" --format '{{.Config.User}}')
+            echo "$c runs as '$user'"
+            case "$user" in ""|root|0|0:0) echo "::error::$c runs as root"; exit 1;; esac
+          done
+      - name: Install Playwright
+        working-directory: apps/web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: Playwright
+        working-directory: apps/web
+        env:
+          E2E_BASE_URL: http://127.0.0.1:3010
+        run: pnpm test:e2e
+      - name: Upload the Playwright report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 14
+      - name: Service logs on failure
+        if: failure()
+        run: docker compose --env-file .env -f deploy/compose/docker-compose.yml logs
+
+  security:
+    name: Security (secrets, dependencies, images)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # scan the full history
+      - name: Secret scan (gitleaks, full history)
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.30.1 \
+            git /repo --no-banner --redact --verbose
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: npm advisories (production dependencies)
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm audit --prod --audit-level high
+      - name: Filesystem scan (Trivy)
+        run: |
+          docker run --rm -v "$PWD:/repo" aquasec/trivy:0.76.0 fs /repo \
+            --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 \
+            --skip-dirs /repo/node_modules,/repo/apps/web/node_modules,/repo/target
+      - name: Build images and scan them (Trivy)
+        run: |
+          docker build -f deploy/docker/api.Dockerfile -t dhabok-api:ci .
+          docker build -f deploy/docker/web.Dockerfile -t dhabok-web:ci .
+          for image in dhabok-api:ci dhabok-web:ci; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.0 \
+              image "$image" --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
+          done

@@ -1,0 +1,352 @@
+//! Typed configuration from environment variables.
+//!
+//! The API fails fast at startup: every missing or invalid variable is
+//! reported at once, by name, and values are never echoed back.
+
+use std::fmt;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use infrastructure::mail::{SmtpConfig, SmtpSecurity};
+use infrastructure::storage::S3Config;
+use infrastructure::telemetry::{LogFormat, TelemetryConfig};
+
+/// A value that must never appear in logs or debug output.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
+/// Deployment environment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Environment {
+    Development,
+    Test,
+    Staging,
+    Production,
+}
+
+impl Environment {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Development => "development",
+            Self::Test => "test",
+            Self::Staging => "staging",
+            Self::Production => "production",
+        }
+    }
+
+    /// Staging and production must use TLS and secure defaults.
+    #[must_use]
+    pub const fn is_deployed(self) -> bool {
+        matches!(self, Self::Staging | Self::Production)
+    }
+}
+
+/// HTTP behaviour settings.
+#[derive(Clone, Debug)]
+pub struct HttpSettings {
+    pub bind_addr: SocketAddr,
+    /// Accept `X-Request-Id` from the caller. Enable only behind a trusted proxy.
+    pub trust_incoming_request_id: bool,
+    pub request_timeout: Duration,
+    pub max_body_bytes: usize,
+    /// Send `Strict-Transport-Security`. On in staging and production.
+    pub hsts: bool,
+}
+
+/// Everything the API needs to start.
+#[derive(Clone, Debug)]
+pub struct AppConfig {
+    pub environment: Environment,
+    pub http: HttpSettings,
+    pub database_url: Secret,
+    pub database_max_connections: u32,
+    pub redis_url: Secret,
+    pub storage: S3Config,
+    pub smtp: SmtpConfig,
+    pub telemetry: TelemetryConfig,
+}
+
+/// All configuration problems found, by variable name.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ConfigError(pub Vec<String>);
+
+impl fmt::Display for ConfigError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        writeln!(f, "invalid configuration:")?;
+        for problem in &self.0 {
+            writeln!(f, "  - {problem}")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for ConfigError {}
+
+struct Reader<F> {
+    lookup: F,
+    problems: Vec<String>,
+}
+
+impl<F: Fn(&str) -> Option<String>> Reader<F> {
+    fn get(&self, key: &str) -> Option<String> {
+        (self.lookup)(key).filter(|v| !v.trim().is_empty())
+    }
+
+    fn required(&mut self, key: &str) -> String {
+        self.get(key).unwrap_or_else(|| {
+            self.problems.push(format!("{key} is required"));
+            String::new()
+        })
+    }
+
+    fn or(&self, key: &str, default: &str) -> String {
+        self.get(key).unwrap_or_else(|| default.to_owned())
+    }
+
+    fn parse<T: std::str::FromStr>(&mut self, key: &str, default: T) -> T {
+        match self.get(key) {
+            None => default,
+            Some(raw) => raw.parse().unwrap_or_else(|_| {
+                self.problems.push(format!("{key} has an invalid value"));
+                default
+            }),
+        }
+    }
+
+    fn flag(&mut self, key: &str, default: bool) -> bool {
+        match self
+            .get(key)
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            None => default,
+            Some("true" | "1" | "yes") => true,
+            Some("false" | "0" | "no") => false,
+            Some(_) => {
+                self.problems.push(format!("{key} must be true or false"));
+                default
+            }
+        }
+    }
+}
+
+impl AppConfig {
+    /// Reads configuration from the process environment.
+    ///
+    /// # Errors
+    /// Returns every missing or invalid variable.
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(|key| std::env::var(key).ok())
+    }
+
+    /// Reads configuration through a lookup function (used by tests).
+    ///
+    /// # Errors
+    /// Returns every missing or invalid variable.
+    pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        let mut r = Reader {
+            lookup,
+            problems: Vec::new(),
+        };
+
+        let environment = match r.or("APP_ENV", "development").as_str() {
+            "development" => Environment::Development,
+            "test" => Environment::Test,
+            "staging" => Environment::Staging,
+            "production" => Environment::Production,
+            _ => {
+                r.problems
+                    .push("APP_ENV must be development, test, staging or production".to_owned());
+                Environment::Development
+            }
+        };
+
+        let bind_addr = r.parse("API_BIND_ADDR", SocketAddr::from(([0, 0, 0, 0], 8080)));
+        let trust_incoming_request_id = r.flag("TRUST_INCOMING_REQUEST_ID", false);
+        let request_timeout = Duration::from_secs(r.parse("REQUEST_TIMEOUT_SECS", 30_u64));
+        let max_body_bytes = r.parse("MAX_BODY_BYTES", 1024 * 1024_usize);
+
+        let database_url = Secret(r.required("DATABASE_URL"));
+        let database_max_connections = r.parse("DATABASE_MAX_CONNECTIONS", 10_u32);
+        let redis_url = Secret(r.required("REDIS_URL"));
+
+        let storage = S3Config {
+            endpoint: r.required("S3_ENDPOINT"),
+            region: r.or("S3_REGION", "us-east-1"),
+            bucket: r.required("S3_BUCKET"),
+            access_key_id: r.required("S3_ACCESS_KEY_ID"),
+            secret_access_key: r.required("S3_SECRET_ACCESS_KEY"),
+            allow_http: r.flag("S3_ALLOW_HTTP", false),
+        };
+
+        let security = match r.or("SMTP_SECURITY", "starttls").as_str() {
+            "none" => SmtpSecurity::None,
+            "starttls" => SmtpSecurity::StartTls,
+            "tls" => SmtpSecurity::Tls,
+            _ => {
+                r.problems
+                    .push("SMTP_SECURITY must be none, starttls or tls".to_owned());
+                SmtpSecurity::StartTls
+            }
+        };
+        let smtp = SmtpConfig {
+            host: r.required("SMTP_HOST"),
+            port: r.parse("SMTP_PORT", 587_u16),
+            security,
+            username: r.get("SMTP_USERNAME"),
+            password: r.get("SMTP_PASSWORD"),
+            from: r.required("MAIL_FROM"),
+        };
+
+        let log_format = match r.or("LOG_FORMAT", "json").as_str() {
+            "json" => LogFormat::Json,
+            "pretty" => LogFormat::Pretty,
+            _ => {
+                r.problems
+                    .push("LOG_FORMAT must be json or pretty".to_owned());
+                LogFormat::Json
+            }
+        };
+        let telemetry = TelemetryConfig {
+            service_name: r.or("OTEL_SERVICE_NAME", "dhabok-api"),
+            service_version: env!("CARGO_PKG_VERSION").to_owned(),
+            environment: environment.as_str().to_owned(),
+            log_format,
+            log_filter: r.or("RUST_LOG", "info"),
+            otlp_endpoint: r.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
+        };
+
+        if environment.is_deployed() {
+            if storage.allow_http {
+                r.problems
+                    .push("S3_ALLOW_HTTP must be false in staging and production".to_owned());
+            }
+            if security == SmtpSecurity::None {
+                r.problems
+                    .push("SMTP_SECURITY=none is not allowed in staging and production".to_owned());
+            }
+        }
+
+        if !r.problems.is_empty() {
+            return Err(ConfigError(r.problems));
+        }
+
+        Ok(Self {
+            environment,
+            http: HttpSettings {
+                bind_addr,
+                trust_incoming_request_id,
+                request_timeout,
+                max_body_bytes,
+                hsts: environment.is_deployed(),
+            },
+            database_url,
+            database_max_connections,
+            redis_url,
+            storage,
+            smtp,
+            telemetry,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn local() -> HashMap<&'static str, &'static str> {
+        HashMap::from([
+            (
+                "DATABASE_URL",
+                "postgres://dhabok:pw-secret@localhost/dhabok",
+            ),
+            ("REDIS_URL", "redis://localhost:6379"),
+            ("S3_ENDPOINT", "http://localhost:8333"),
+            ("S3_BUCKET", "dhabok-local"),
+            ("S3_ACCESS_KEY_ID", "key"),
+            ("S3_SECRET_ACCESS_KEY", "s3-secret"),
+            ("S3_ALLOW_HTTP", "true"),
+            ("SMTP_HOST", "localhost"),
+            ("SMTP_PORT", "1025"),
+            ("SMTP_SECURITY", "none"),
+            ("MAIL_FROM", "Dhabok AI <no-reply@localhost>"),
+        ])
+    }
+
+    fn load(vars: &HashMap<&str, &str>) -> Result<AppConfig, ConfigError> {
+        AppConfig::from_lookup(|k| vars.get(k).map(|v| (*v).to_owned()))
+    }
+
+    #[test]
+    fn loads_local_defaults() {
+        let cfg = load(&local());
+        assert!(cfg.is_ok());
+        if let Ok(cfg) = cfg {
+            assert_eq!(cfg.environment, Environment::Development);
+            assert_eq!(cfg.http.bind_addr.port(), 8080);
+            assert!(!cfg.http.trust_incoming_request_id);
+            assert!(!cfg.http.hsts);
+        }
+    }
+
+    #[test]
+    fn reports_every_missing_variable_by_name() {
+        let err = load(&HashMap::new()).err();
+        let problems = err.map(|e| e.0).unwrap_or_default();
+        for key in [
+            "DATABASE_URL",
+            "REDIS_URL",
+            "S3_ENDPOINT",
+            "S3_BUCKET",
+            "S3_ACCESS_KEY_ID",
+            "S3_SECRET_ACCESS_KEY",
+            "SMTP_HOST",
+            "MAIL_FROM",
+        ] {
+            assert!(problems.iter().any(|p| p.starts_with(key)), "missing {key}");
+        }
+    }
+
+    #[test]
+    fn production_rejects_insecure_transport() {
+        let mut vars = local();
+        vars.insert("APP_ENV", "production");
+        let problems = load(&vars).err().map(|e| e.0).unwrap_or_default();
+        assert!(problems.iter().any(|p| p.starts_with("S3_ALLOW_HTTP")));
+        assert!(problems.iter().any(|p| p.starts_with("SMTP_SECURITY")));
+    }
+
+    #[test]
+    fn invalid_values_are_named_but_not_echoed() {
+        let mut vars = local();
+        vars.insert("REQUEST_TIMEOUT_SECS", "soon-secret");
+        let msg = load(&vars).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(msg.contains("REQUEST_TIMEOUT_SECS"));
+        assert!(!msg.contains("soon-secret"));
+    }
+
+    #[test]
+    fn debug_output_hides_secrets() {
+        let cfg = load(&local());
+        let out = format!("{cfg:?}");
+        assert!(!out.contains("pw-secret"));
+        assert!(!out.contains("s3-secret"));
+    }
+}
