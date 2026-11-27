@@ -58,6 +58,39 @@ pub async fn run_migrations(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateE
     MIGRATOR.run(pool).await
 }
 
+/// Advisory-lock key that serialises migrations of several databases on one
+/// PostgreSQL server ("dhabokmg" in ASCII).
+const MIGRATE_LOCK_KEY: i64 = 0x6468_6162_6f6b_6d67;
+
+/// Runs migrations on `target` while holding an advisory lock in the database
+/// behind `lock_pool`. Use it when several databases on one server migrate at
+/// the same time (parallel tests). Roles are shared by the whole server, and
+/// SQLx's own lock only covers one database, so without this two databases can
+/// both try to create `dhabok_app`. Advisory locks belong to a database, so
+/// every caller must pass a `lock_pool` for the same database.
+///
+/// # Errors
+/// Returns an error if the lock can't be taken or a migration fails.
+pub async fn run_migrations_serialized(
+    lock_pool: &PgPool,
+    target: &PgPool,
+) -> Result<(), sqlx::migrate::MigrateError> {
+    let mut lock = lock_pool.acquire().await?;
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(MIGRATE_LOCK_KEY)
+        .execute(&mut *lock)
+        .await?;
+    let result = MIGRATOR.run(target).await;
+    // Release even if a migration failed; closing the connection would too.
+    let unlocked = sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(MIGRATE_LOCK_KEY)
+        .execute(&mut *lock)
+        .await;
+    result?;
+    unlocked?;
+    Ok(())
+}
+
 /// Readiness check for PostgreSQL.
 pub struct PostgresCheck {
     pool: PgPool,

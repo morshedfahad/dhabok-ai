@@ -58,7 +58,7 @@ impl Db {
         let base = url.rsplit_once('/').map(|(b, _)| b).unwrap_or_default();
         let db_url = format!("{base}/{name}");
         let owner = infrastructure::db::connect_lazy(&db_url, 2).unwrap_or_else(|e| panic!("{e}"));
-        infrastructure::db::run_migrations(&owner)
+        infrastructure::db::run_migrations_serialized(&server, &owner)
             .await
             .unwrap_or_else(|e| panic!("{e}"));
         let app =

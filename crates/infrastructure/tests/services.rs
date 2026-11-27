@@ -96,7 +96,7 @@ async fn migrations_apply_to_an_empty_database_and_rerun_as_a_no_op() {
     let pool = db::connect_lazy(&with_database(&var("DATABASE_URL"), &name), 2)
         .unwrap_or_else(|e| panic!("{e}"));
     let outcome = async {
-        db::run_migrations(&pool).await?;
+        db::run_migrations_serialized(&admin, &pool).await?;
         db::run_migrations(&pool).await?; // second run must be a no-op
         let applied: i64 =
             sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations WHERE success")

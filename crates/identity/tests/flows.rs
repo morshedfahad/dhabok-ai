@@ -62,7 +62,7 @@ impl TestDb {
         let base = url.rsplit_once('/').map(|(b, _)| b).unwrap_or_default();
         let owner = infrastructure::db::connect_lazy(&format!("{base}/{name}"), 2)
             .unwrap_or_else(|e| panic!("{e}"));
-        infrastructure::db::run_migrations(&owner)
+        infrastructure::db::run_migrations_serialized(&admin, &owner)
             .await
             .unwrap_or_else(|e| panic!("migrate: {e}"));
         owner.close().await;

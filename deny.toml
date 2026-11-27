@@ -6,7 +6,14 @@ all-features = false
 
 [advisories]
 # Fail on any known vulnerability. Ignored advisories must name the ID and the reason.
-ignore = []
+ignore = [
+  # chrono and humantime were declared unmaintained (2026). They are not known
+  # to be vulnerable. They reach us only through object_store 0.14.2 (the
+  # newest release), which uses them for timestamps; Dhabok code does not.
+  # Review when object_store drops them, or if either gains a vulnerability.
+  { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; only via object_store, no fixed release" },
+  { id = "RUSTSEC-2026-0542", reason = "humantime unmaintained; only via object_store, no fixed release" },
+]
 
 [licenses]
 # Permissive licences compatible with a proprietary product.
