@@ -1,6 +1,6 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 
 import {
   LOCALE_COOKIE,
@@ -10,18 +10,20 @@ import {
   sidebarStates,
   themes,
 } from "@/i18n/config";
+import { isSecureRequest } from "@/lib/secure-cookie";
 
 const ONE_YEAR = 60 * 60 * 24 * 365;
 
 /** Display preferences only. Nothing here is security-sensitive. */
 async function save(name: string, value: string): Promise<void> {
   const store = await cookies();
+  const secure = isSecureRequest((await headers()).get("x-forwarded-proto"));
   store.set(name, value, {
     path: "/",
     maxAge: ONE_YEAR,
     sameSite: "lax",
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure,
   });
 }
 
