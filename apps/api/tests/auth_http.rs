@@ -28,7 +28,7 @@ use sqlx::PgPool;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
-const ORIGIN: &str = "http://localhost:3010";
+const ORIGIN: &str = "http://localhost:6080";
 
 // ---------- harness ----------
 
@@ -82,10 +82,14 @@ impl Harness {
             .await
             .unwrap_or_else(|e| panic!("{e}"));
         let base = url.rsplit_once('/').map(|(b, _)| b).unwrap_or_default();
-        let pool = infrastructure::db::connect_lazy(&format!("{base}/{name}"), 5)
+        let owner = infrastructure::db::connect_lazy(&format!("{base}/{name}"), 2)
             .unwrap_or_else(|e| panic!("{e}"));
-        infrastructure::db::run_migrations(&pool)
+        infrastructure::db::run_migrations(&owner)
             .await
+            .unwrap_or_else(|e| panic!("{e}"));
+        owner.close().await;
+        // Serve as the restricted application role, as in production.
+        let pool = infrastructure::db::connect_app_lazy(&format!("{base}/{name}"), 5)
             .unwrap_or_else(|e| panic!("{e}"));
 
         let auth = AuthState {
@@ -498,5 +502,154 @@ async fn reset_by_link_signs_out_and_new_password_works() {
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(body["error"]["code"], "invalid_token");
+    h.drop().await;
+}
+
+// ---------- tenancy over HTTP ----------
+
+fn authed(
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+    session: &str,
+    csrf: Option<&str>,
+) -> Request<Body> {
+    let mut req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("origin", ORIGIN)
+        .header(header::COOKIE, format!("dhabok_session={session}"))
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(token) = csrf {
+        req = req.header("x-csrf-token", token);
+    }
+    req.body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn tenants_over_http_need_csrf_and_stay_isolated() {
+    let h = Harness::new().await;
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
+
+    // Creating a tenant without the CSRF header is refused.
+    let (s, _, _) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Acme" })),
+            &alice,
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (s, _, tenant) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Acme" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{tenant}");
+    let tenant_id = tenant["id"].as_str().unwrap_or_default().to_owned();
+    let (_, _, bob_tenant) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Bengal" })),
+            &bob,
+            Some(&bob_csrf),
+        ))
+        .await;
+
+    // Alice sees her workspace; Bob gets 404 for everything of Alice's.
+    let (s, _, ws) = h
+        .send(authed(
+            "GET",
+            &format!("/api/v1/tenants/{tenant_id}/workspaces"),
+            None,
+            &alice,
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let ws_id = ws[0]["id"].as_str().unwrap_or_default().to_owned();
+    for path in [
+        format!("/api/v1/tenants/{tenant_id}"),
+        format!("/api/v1/tenants/{tenant_id}/workspaces"),
+        format!("/api/v1/tenants/{tenant_id}/workspaces/{ws_id}"),
+        format!("/api/v1/tenants/{tenant_id}/members"),
+        format!("/api/v1/tenants/{tenant_id}/audit-events"),
+        format!("/api/v1/tenants/{tenant_id}/workspaces/{ws_id}/teams"),
+        format!(
+            "/api/v1/tenants/{}/workspaces/{ws_id}",
+            bob_tenant["id"].as_str().unwrap_or_default()
+        ),
+    ] {
+        let (s, _, body) = h.send(authed("GET", &path, None, &bob, None)).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{path}: {body}");
+        assert_eq!(body["error"]["code"], "not_found");
+    }
+    // Bob's list of tenants doesn't include Alice's.
+    let (_, _, mine) = h
+        .send(authed("GET", "/api/v1/tenants", None, &bob, None))
+        .await;
+    assert_eq!(mine.as_array().map(Vec::len), Some(1));
+
+    // A malformed ID gets the error envelope, not a crash.
+    let (s, _, body) = h
+        .send(authed(
+            "GET",
+            "/api/v1/tenants/not-a-uuid",
+            None,
+            &alice,
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(body["error"]["code"].is_string());
+
+    // Audit events carry the request ID of the change.
+    let (_, _, log) = h
+        .send(authed(
+            "GET",
+            &format!("/api/v1/tenants/{tenant_id}/audit-events"),
+            None,
+            &alice,
+            None,
+        ))
+        .await;
+    assert_eq!(log[0]["action"], "tenant.created");
+    assert!(log[0]["request_id"].is_string());
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn security_events_record_sign_in_outcomes() {
+    let h = Harness::new().await;
+    h.signed_in("events@example.com").await;
+    let _ = h
+        .post(
+            "/api/v1/auth/sign-in",
+            json!({ "email": "events@example.com", "password": "wrong guess here" }),
+        )
+        .await;
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT action, outcome FROM security_events ORDER BY created_at")
+            .fetch_all(&h.pool)
+            .await
+            .unwrap_or_default();
+    assert!(
+        rows.contains(&("auth.email_verified".into(), "success".into())),
+        "{rows:?}"
+    );
+    assert!(rows.contains(&("auth.sign_in".into(), "success".into())));
+    assert!(rows.contains(&("auth.sign_in".into(), "failure".into())));
     h.drop().await;
 }

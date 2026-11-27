@@ -5,7 +5,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware;
 use axum::response::Response;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use platform_core::ErrorCode;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -14,7 +14,7 @@ use crate::config::HttpSettings;
 use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
-use crate::routes::{auth as auth_routes, health};
+use crate::routes::{auth as auth_routes, health, tenancy};
 use crate::state::AppState;
 
 /// The API's routes, without middleware.
@@ -24,6 +24,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/ready", get(health::ready))
         .route("/api/v1/openapi.json", get(openapi::openapi_json))
         .nest("/api/v1/auth", auth_router())
+        .merge(tenancy_router())
         .fallback(not_found)
 }
 
@@ -41,6 +42,47 @@ fn auth_router() -> Router<AppState> {
         .route("/session", get(auth_routes::current_session))
         .route("/password/forgot", post(auth_routes::forgot_password))
         .route("/password/reset", post(auth_routes::reset_password))
+}
+
+/// Tenants, workspaces, members, invitations, teams and audit.
+fn tenancy_router() -> Router<AppState> {
+    const T: &str = "/api/v1/tenants/{tenant_id}";
+    Router::new()
+        .route(
+            "/api/v1/tenants",
+            get(tenancy::list_tenants).post(tenancy::create_tenant),
+        )
+        .route(T, get(tenancy::get_tenant))
+        .route(&format!("{T}/audit-events"), get(tenancy::audit_events))
+        .route(
+            &format!("{T}/workspaces"),
+            get(tenancy::list_workspaces).post(tenancy::create_workspace),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}"),
+            get(tenancy::get_workspace),
+        )
+        .route(&format!("{T}/members"), get(tenancy::list_members))
+        .route(
+            &format!("{T}/invitations"),
+            get(tenancy::list_invitations).post(tenancy::create_invitation),
+        )
+        .route(
+            &format!("{T}/invitations/{{invitation_id}}"),
+            delete(tenancy::revoke_invitation),
+        )
+        .route(
+            "/api/v1/invitations/accept",
+            post(tenancy::accept_invitation),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/teams"),
+            get(tenancy::list_teams).post(tenancy::create_team),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/teams/{{team_id}}/members"),
+            post(tenancy::add_team_member),
+        )
 }
 
 async fn not_found() -> ApiError {

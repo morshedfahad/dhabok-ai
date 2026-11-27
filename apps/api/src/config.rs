@@ -255,17 +255,37 @@ impl AppConfig {
             otlp_endpoint: r.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
         };
 
+        // The site address is set in one place. In order of precedence:
+        // DHABOK_PUBLIC_URL (full URL, e.g. https://app.example.com), else
+        // http://DHABOK_PUBLIC_HOST:DHABOK_WEB_PORT (an IP or host name).
+        // APP_BASE_URL is still accepted as an older name for the full URL.
+        let web_port = r.or("DHABOK_WEB_PORT", "6080");
         let app_base_url = r
-            .or("APP_BASE_URL", "http://localhost:3010")
+            .get("DHABOK_PUBLIC_URL")
+            .or_else(|| r.get("APP_BASE_URL"))
+            .unwrap_or_else(|| {
+                let host = r.or("DHABOK_PUBLIC_HOST", "localhost");
+                format!("http://{}:{web_port}", host.trim())
+            })
+            .trim()
             .trim_end_matches('/')
             .to_owned();
-        let allowed_origins: Vec<String> = r
-            .get("ALLOWED_ORIGINS")
-            .unwrap_or_else(|| app_base_url.clone())
-            .split(',')
-            .map(|o| o.trim().trim_end_matches('/').to_owned())
-            .filter(|o| !o.is_empty())
-            .collect();
+        // The site address is always allowed. Locally, the same port on this
+        // machine is too. ALLOWED_ORIGINS adds extra origins only.
+        let mut allowed_origins = vec![app_base_url.clone()];
+        if !environment.is_deployed() {
+            allowed_origins.push(format!("http://localhost:{web_port}"));
+            allowed_origins.push(format!("http://127.0.0.1:{web_port}"));
+        }
+        allowed_origins.extend(
+            r.get("ALLOWED_ORIGINS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|o| o.trim().trim_end_matches('/').to_owned())
+                .filter(|o| !o.is_empty()),
+        );
+        let mut seen = std::collections::HashSet::new();
+        allowed_origins.retain(|o| seen.insert(o.clone()));
         let cookie_secure = r.flag("COOKIE_SECURE", environment.is_deployed());
         let trust_forwarded_for = r.flag("TRUST_FORWARDED_FOR", false);
         let breach_check = match r.or("PASSWORD_BREACH_CHECK", "offline").as_str() {
@@ -403,10 +423,13 @@ mod tests {
         let cfg = load(&local());
         let auth = cfg.map(|c| c.auth).ok();
         let auth = auth.unwrap_or_else(|| panic!("config should load"));
-        assert_eq!(auth.app_base_url, "http://localhost:3010");
+        assert_eq!(auth.app_base_url, "http://localhost:6080");
         assert_eq!(
             auth.allowed_origins,
-            vec!["http://localhost:3010".to_owned()]
+            vec![
+                "http://localhost:6080".to_owned(),
+                "http://127.0.0.1:6080".to_owned()
+            ]
         );
         assert!(!auth.cookie_secure);
         assert!(!auth.trust_forwarded_for);
@@ -423,9 +446,43 @@ mod tests {
         vars.insert("PASSWORD_BREACH_CHECK", "hibp");
         let auth = load(&vars).map(|c| c.auth).ok();
         let auth = auth.unwrap_or_else(|| panic!("config should load"));
-        assert_eq!(auth.allowed_origins.len(), 2);
-        assert_eq!(auth.allowed_origins[0], "http://localhost:3010");
+        assert_eq!(auth.allowed_origins.len(), 4);
+        assert_eq!(auth.allowed_origins[2], "http://localhost:3010");
         assert!(matches!(auth.breach_check, BreachCheck::Hibp { .. }));
+    }
+
+    #[test]
+    fn site_address_comes_from_one_setting() {
+        let mut vars = local();
+        vars.insert("DHABOK_PUBLIC_HOST", "203.0.113.7");
+        vars.insert("DHABOK_WEB_PORT", "7000");
+        let auth = load(&vars).map(|c| c.auth).ok();
+        let auth = auth.unwrap_or_else(|| panic!("config should load"));
+        assert_eq!(auth.app_base_url, "http://203.0.113.7:7000");
+        assert_eq!(auth.allowed_origins[0], "http://203.0.113.7:7000");
+        assert!(
+            auth.allowed_origins
+                .contains(&"http://localhost:7000".to_owned())
+        );
+
+        // A full URL (a domain with HTTPS) wins over the host and port.
+        vars.insert("DHABOK_PUBLIC_URL", "https://app.example.com/");
+        let auth = load(&vars).map(|c| c.auth).ok();
+        let auth = auth.unwrap_or_else(|| panic!("config should load"));
+        assert_eq!(auth.app_base_url, "https://app.example.com");
+    }
+
+    #[test]
+    fn production_allows_only_the_site_address() {
+        let mut vars = local();
+        vars.insert("APP_ENV", "production");
+        vars.insert("COOKIE_SECURE", "true");
+        vars.insert("S3_ALLOW_HTTP", "false");
+        vars.insert("SMTP_SECURITY", "tls");
+        vars.insert("DHABOK_PUBLIC_URL", "https://app.example.com");
+        let auth = load(&vars).map(|c| c.auth);
+        let auth = auth.unwrap_or_else(|e| panic!("config should load: {e}"));
+        assert_eq!(auth.allowed_origins, vec!["https://app.example.com"]);
     }
 
     #[test]

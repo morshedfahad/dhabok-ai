@@ -106,7 +106,8 @@ async fn migrate(config: &AppConfig) -> Result<(), String> {
 }
 
 async fn serve(config: AppConfig) -> Result<(), String> {
-    let pool = db::connect_lazy(
+    // Runs as the restricted `dhabok_app` role, so row-level security applies.
+    let pool = db::connect_app_lazy(
         config.database_url.expose(),
         config.database_max_connections,
     )
@@ -171,14 +172,28 @@ async fn serve(config: AppConfig) -> Result<(), String> {
 /// Sends queued email until shut down. Several workers can run at once:
 /// rows are claimed with `SKIP LOCKED`, so each mail goes to one worker.
 async fn worker(config: &AppConfig) -> Result<(), String> {
-    let pool = db::connect_lazy(config.database_url.expose(), 4)
+    let pool = db::connect_app_lazy(config.database_url.expose(), 4)
         .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
     let mailer = SmtpMailSender::new(&config.smtp)
         .map_err(|_| "SMTP configuration is invalid".to_owned())?;
     tracing::info!("email worker started");
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
+    // Retention runs at start and then hourly.
+    let mut next_retention = tokio::time::Instant::now();
     loop {
+        if tokio::time::Instant::now() >= next_retention {
+            match identity::retention::purge_expired(&pool).await {
+                Ok(p) => tracing::info!(
+                    sessions = p.sessions,
+                    tokens = p.tokens,
+                    emails = p.emails,
+                    "retention pass"
+                ),
+                Err(err) => tracing::warn!(error = %err, "retention pass failed"),
+            }
+            next_retention = tokio::time::Instant::now() + Duration::from_secs(3600);
+        }
         match identity::email::process_due(&pool, &mailer, 20).await {
             Ok(report) if report.sent + report.retried + report.failed > 0 => {
                 tracing::info!(

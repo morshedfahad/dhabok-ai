@@ -30,6 +30,8 @@ const FORWARD_REQUEST_HEADERS = [
   "traceparent",
   "user-agent",
   "x-csrf-token",
+  // Set by the edge proxy; the API adopts it so one ID spans nginx, web and API.
+  "x-request-id",
 ];
 
 const FORWARD_RESPONSE_HEADERS = [
@@ -41,7 +43,7 @@ const FORWARD_RESPONSE_HEADERS = [
 ];
 
 function apiBase(): string {
-  return process.env.API_INTERNAL_URL ?? "http://localhost:8080";
+  return process.env.API_INTERNAL_URL ?? "http://localhost:8110";
 }
 
 /** The last X-Forwarded-For entry: the address the nearest trusted proxy saw. */
@@ -55,7 +57,10 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
   const { path } = await params;
   // Only plain path segments; never let ".." or encoded slashes through.
   if (path.some((segment) => segment === ".." || segment.includes("/") || segment.includes("\\"))) {
-    return Response.json({ error: { code: "bad_request", message: "Invalid path." } }, { status: 400 });
+    return Response.json(
+      { error: { code: "bad_request", message: "Invalid path." } },
+      { status: 400 },
+    );
   }
   const target = new URL(`/api/v1/${path.map(encodeURIComponent).join("/")}`, apiBase());
   target.search = request.nextUrl.search;
@@ -81,7 +86,9 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     });
   } catch {
     return Response.json(
-      { error: { code: "service_unavailable", message: "The service is temporarily unavailable." } },
+      {
+        error: { code: "service_unavailable", message: "The service is temporarily unavailable." },
+      },
       { status: 503 },
     );
   }
@@ -89,7 +96,8 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
   const responseHeaders = new Headers();
   for (const name of FORWARD_RESPONSE_HEADERS) {
     if (name === "set-cookie") {
-      for (const cookie of upstream.headers.getSetCookie()) responseHeaders.append("set-cookie", cookie);
+      for (const cookie of upstream.headers.getSetCookie())
+        responseHeaders.append("set-cookie", cookie);
     } else {
       const value = upstream.headers.get(name);
       if (value !== null) responseHeaders.set(name, value);

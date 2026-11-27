@@ -165,7 +165,10 @@ pub async fn verify_email(
         }],
     )
     .await?;
-    let user = auth.accounts.verify_email(&body.token).await?;
+    let user = auth
+        .accounts
+        .verify_email(&body.token, &meta.client_info())
+        .await?;
     Ok(Json(user.into()))
 }
 
@@ -229,12 +232,7 @@ pub async fn sign_in(
     .await?;
     let (issued, user) = auth
         .accounts
-        .sign_in(
-            &body.email,
-            body.password,
-            meta.ip,
-            meta.user_agent.as_deref(),
-        )
+        .sign_in(&body.email, body.password, &meta.client_info())
         .await?;
     let cookies = auth.session_cookies(&issued);
     let body = SessionView {
@@ -253,10 +251,13 @@ pub async fn sign_in(
         (status = 403, description = "Missing or wrong CSRF token", body = platform_core::ErrorEnvelope)))]
 pub async fn sign_out(
     State(state): State<AppState>,
+    meta: ClientMeta,
     RequireSession(current): RequireSession,
 ) -> Result<Response, ApiError> {
     let auth = auth_state(&state)?;
-    auth.accounts.sign_out(current.session_id).await?;
+    auth.accounts
+        .sign_out(current.session_id, current.user.id, &meta.client_info())
+        .await?;
     Ok(with_cookies(
         StatusCode::NO_CONTENT.into_response(),
         &auth.clearing_cookies(),
@@ -327,7 +328,7 @@ pub async fn reset_password(
     )
     .await?;
     auth.accounts
-        .reset_password(&body.token, body.new_password)
+        .reset_password(&body.token, body.new_password, &meta.client_info())
         .await?;
     let response = Json(Accepted {
         status: "password_reset".to_owned(),

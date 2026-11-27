@@ -15,6 +15,7 @@ Early development. The engineering foundation is in place: the Rust API with hea
 - **Browser automation:** an isolated Node.js + Playwright worker.
 - **Data:** PostgreSQL (system of record), Redis (cache only), S3-compatible object storage.
 - **Observability:** OpenTelemetry.
+- **Edge:** Nginx (its own container): TLS in production, real client IP, request IDs, static caching, compression, rate limits.
 - **Local development:** Docker Compose. **CI:** GitHub Actions.
 
 ## Principles
@@ -48,24 +49,25 @@ pnpm stack:up             # builds and starts every service, waits until healthy
 
 | URL | What |
 |---|---|
-| http://localhost:3010 | Web app |
-| http://localhost:8080/api/v1/health | API liveness (returns the request ID) |
-| http://localhost:8080/api/v1/ready | API readiness (Postgres, Redis, storage, email) |
-| http://localhost:8080/api/v1/openapi.json | OpenAPI document |
+| http://localhost:6080 | Web app, through Dhabok's Nginx edge proxy |
+| http://localhost:8110/api/v1/health | API liveness (returns the request ID) |
+| http://localhost:8110/api/v1/ready | API readiness (Postgres, Redis, storage, email) |
+| http://localhost:8110/api/v1/openapi.json | OpenAPI document |
 | http://localhost:8025 | Mailpit: every email the platform sends locally |
+
 
 `pnpm stack:up:obs` also starts the OpenTelemetry Collector and Jaeger. Traces are at http://localhost:16686.
 
 `pnpm stack:down` stops the stack. `pnpm stack:down -v` also deletes local data. `pnpm stack:logs api` follows one service's logs.
 
-Host ports avoid the usual defaults, so the stack can run beside other projects: Postgres on 5442, Redis on 6389, web on 3010. Change any of them in `.env`.
+Host ports avoid the usual defaults and the ports your other local projects use: web 6080, API 8110, Postgres 5442, Redis 6389. Change any of them in `.env`. To open the site by IP or domain, set `DHABOK_PUBLIC_HOST` (or `DHABOK_PUBLIC_URL` for HTTPS) in the "Site address" block of `.env`; everything else follows from it.
 
 ### Develop on the host
 
 ```sh
 pnpm infra:up             # Postgres, Redis, SeaweedFS (S3) and Mailpit only
 pnpm migrate              # apply database migrations
-pnpm dev:api              # Rust API on http://localhost:8080
+pnpm dev:api              # Rust API on http://localhost:8110
 pnpm install && pnpm dev:web   # web app on http://localhost:3010
 ```
 
@@ -89,7 +91,7 @@ apps/web/               Next.js web app
 crates/platform-core/   Shared types: IDs, error envelope (no I/O)
 crates/infrastructure/  PostgreSQL, Redis, object storage, mail, telemetry adapters
 migrations/             SQL migrations (SQLx)
-deploy/                 Dockerfiles and the Compose stack
+deploy/                 Dockerfiles, Nginx config and the Compose stack
 scripts/                Cross-platform helper scripts
 ```
 

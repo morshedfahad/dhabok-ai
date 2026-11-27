@@ -30,8 +30,12 @@ x-api-env: &api-env
   OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTLP_ENDPOINT:-}
   # Authentication (ADR-002, ADR-011). The browser reaches the API through the
   # web app's same-origin proxy.
-  APP_BASE_URL: http://localhost:${DHABOK_WEB_PORT:-3010}
-  ALLOWED_ORIGINS: http://localhost:${DHABOK_WEB_PORT:-3010},http://127.0.0.1:${DHABOK_WEB_PORT:-3010}
+  # The site address (email links, allowed origins) is worked out by the API
+  # from these; set them once in .env. See "Site address" in .env.example.
+  DHABOK_PUBLIC_HOST: ${DHABOK_PUBLIC_HOST:-localhost}
+  DHABOK_PUBLIC_URL: ${DHABOK_PUBLIC_URL:-}
+  DHABOK_WEB_PORT: ${DHABOK_WEB_PORT:-6080}
+  ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
   COOKIE_SECURE: "false" # local http only; forced on in staging and production
   # Locally there is no edge proxy, so a client could choose the address seen
   # by per-IP rate limits. Deployed environments must put an edge proxy in
@@ -127,7 +131,7 @@ services:
     image: dhabok-api:local
     command: ["serve"]
     environment: *api-env
-    ports: ["127.0.0.1:${DHABOK_API_PORT:-8080}:8080"]
+    ports: ["127.0.0.1:${DHABOK_API_PORT:-8110}:8080"]
     read_only: true
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -159,13 +163,33 @@ services:
       dockerfile: deploy/docker/web.Dockerfile
     environment:
       API_INTERNAL_URL: http://api:8080
-    ports: ["127.0.0.1:${DHABOK_WEB_PORT:-3010}:3000"]
+    # Not published: only the edge proxy reaches the web app.
+    expose: ["3000"]
     read_only: true
     tmpfs: ["/app/apps/web/.next/cache"]
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     depends_on:
       api: { condition: service_healthy }
+
+  edge:
+    # Nginx in front of everything (deploy/nginx/nginx.conf): the only entry
+    # point for browsers. Runs as a non-root user with a read-only filesystem.
+    image: nginxinc/nginx-unprivileged:1.31.7-alpine
+    volumes: ["../nginx/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    tmpfs: ["/tmp"]
+    # Only this port may be published beyond localhost (DHABOK_WEB_BIND).
+    ports: ["${DHABOK_WEB_BIND:-127.0.0.1}:${DHABOK_WEB_PORT:-6080}:8080"]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/nginx-health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      web: { condition: service_healthy }
 
   otel-collector:
     profiles: [observability]

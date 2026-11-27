@@ -129,34 +129,46 @@ pub async fn authenticate(
     if !token::looks_valid(session_token) {
         return Err(IdentityError::Unauthenticated);
     }
-    // One statement: find a live session and slide its idle expiry, never past
-    // the absolute expiry.
+    // One indexed read returns the session and its user together.
     let row = sqlx::query(
-        "WITH live AS (
-             SELECT s.id FROM sessions s JOIN users u ON u.id = s.user_id
-              WHERE s.token_hash = $1 AND s.revoked_at IS NULL
-                AND s.expires_at > now() AND s.idle_expires_at > now()
-                AND u.status = 'active')
-         UPDATE sessions s
-            SET last_seen_at = now(),
-                idle_expires_at = LEAST(s.expires_at, now() + make_interval(secs => $2))
-           FROM live
-          WHERE s.id = live.id
-         RETURNING s.id, s.user_id, s.csrf_hash, s.mfa_verified_at IS NOT NULL AS mfa_verified",
+        "SELECT s.id, s.user_id, s.csrf_hash, s.mfa_verified_at IS NOT NULL AS mfa_verified,
+                s.last_seen_at < now() - interval '60 seconds' AS needs_touch,
+                u.email::text AS email, u.display_name, u.locale,
+                u.email_verified_at IS NOT NULL AS verified
+           FROM sessions s JOIN users u ON u.id = s.user_id
+          WHERE s.token_hash = $1 AND s.revoked_at IS NULL
+            AND s.expires_at > now() AND s.idle_expires_at > now()
+            AND u.status = 'active'",
     )
     .bind(token::hash(session_token))
-    .bind(secs(policy.idle))
     .fetch_optional(pool)
     .await?
     .ok_or(IdentityError::Unauthenticated)?;
 
-    let user_id: Uuid = row.try_get("user_id")?;
-    let user = load_user(pool, user_id)
-        .await?
-        .ok_or(IdentityError::Unauthenticated)?;
+    let session_id: Uuid = row.try_get("id")?;
+    // Slide the idle expiry at most once a minute, so busy users don't cause
+    // a database write on every request. Never past the absolute expiry.
+    if row.try_get::<bool, _>("needs_touch")? {
+        sqlx::query(
+            "UPDATE sessions
+                SET last_seen_at = now(),
+                    idle_expires_at = LEAST(expires_at, now() + make_interval(secs => $2))
+              WHERE id = $1 AND revoked_at IS NULL",
+        )
+        .bind(session_id)
+        .bind(secs(policy.idle))
+        .execute(pool)
+        .await?;
+    }
     Ok(CurrentSession {
-        session_id: row.try_get("id")?,
-        user,
+        session_id,
+        user: CurrentUser {
+            id: row.try_get("user_id")?,
+            email: row.try_get("email")?,
+            display_name: row.try_get("display_name")?,
+            locale: row.try_get("locale")?,
+            email_verified: row.try_get("verified")?,
+        },
         csrf_hash: row.try_get("csrf_hash")?,
         mfa_verified: row.try_get("mfa_verified")?,
     })

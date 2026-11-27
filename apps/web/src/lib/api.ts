@@ -17,7 +17,7 @@ export type Readiness =
   | { kind: "unreachable"; requestId: string | null };
 
 function baseUrl(): string {
-  return process.env.API_INTERNAL_URL ?? "http://localhost:8080";
+  return process.env.API_INTERNAL_URL ?? "http://localhost:8110";
 }
 
 function isDependency(value: unknown): value is DependencyStatus {

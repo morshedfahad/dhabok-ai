@@ -90,7 +90,7 @@ jobs:
       - name: Every service is healthy and the API is ready
         run: |
           docker compose --env-file .env -f deploy/compose/docker-compose.yml ps
-          curl --fail --silent http://127.0.0.1:8080/api/v1/ready
+          curl --fail --silent http://127.0.0.1:8110/api/v1/ready
       - name: Containers run as non-root
         run: |
           for c in dhabok-api-1 dhabok-web-1; do
@@ -106,7 +106,7 @@ jobs:
       - name: Playwright
         working-directory: apps/web
         env:
-          E2E_BASE_URL: http://127.0.0.1:3010
+          E2E_BASE_URL: http://127.0.0.1:6080
         run: pnpm test:e2e
       - name: Upload the Playwright report
         if: always()

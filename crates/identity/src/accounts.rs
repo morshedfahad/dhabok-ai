@@ -5,7 +5,6 @@
 //! work (password hashing) whether or not the account exists. What differs is
 //! only which email gets queued.
 
-use std::net::IpAddr;
 use std::time::Duration;
 
 use serde_json::json;
@@ -15,6 +14,7 @@ use uuid::Uuid;
 use crate::email::{self, templates};
 use crate::error::{FieldError, IdentityError};
 use crate::password::{self, SharedBreachChecker};
+use crate::security::{self, ClientInfo, actions};
 use crate::session::{self, CurrentUser, IssuedSession, SessionPolicy};
 use crate::token;
 
@@ -287,7 +287,11 @@ impl Accounts {
     ///
     /// # Errors
     /// `InvalidToken` for unknown, used or expired tokens.
-    pub async fn verify_email(&self, plain: &str) -> Result<CurrentUser, IdentityError> {
+    pub async fn verify_email(
+        &self,
+        plain: &str,
+        client: &ClientInfo,
+    ) -> Result<CurrentUser, IdentityError> {
         let mut tx = self.pool.begin().await?;
         let user_id = Self::consume_token(&mut tx, plain, "verify_email").await?;
         sqlx::query(
@@ -298,6 +302,14 @@ impl Accounts {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        security::record(
+            &self.pool,
+            Some(user_id),
+            actions::EMAIL_VERIFIED,
+            true,
+            client,
+        )
+        .await;
         session::load_user(&self.pool, user_id)
             .await?
             .ok_or(IdentityError::InvalidToken)
@@ -337,8 +349,7 @@ impl Accounts {
         &self,
         raw_email: &str,
         password_input: String,
-        ip: Option<IpAddr>,
-        user_agent: Option<&str>,
+        client: &ClientInfo,
     ) -> Result<(IssuedSession, CurrentUser), IdentityError> {
         let email = normalize_email(raw_email);
         let row = match &email {
@@ -365,6 +376,7 @@ impl Accounts {
         };
         let password_ok = password::verify(password_input, stored).await;
         let Some(user_id) = user_id.filter(|_| password_ok && active) else {
+            security::record(&self.pool, user_id, actions::SIGN_IN, false, client).await;
             return Err(IdentityError::InvalidCredentials);
         };
         let user = session::load_user(&self.pool, user_id)
@@ -374,8 +386,15 @@ impl Accounts {
             return Err(IdentityError::EmailNotVerified);
         }
         let mut conn = self.pool.acquire().await?;
-        let issued =
-            session::create(&mut conn, user_id, ip, user_agent, self.config.sessions).await?;
+        let issued = session::create(
+            &mut conn,
+            user_id,
+            client.ip,
+            client.user_agent.as_deref(),
+            self.config.sessions,
+        )
+        .await?;
+        security::record(&self.pool, Some(user_id), actions::SIGN_IN, true, client).await;
         tracing::info!(user_id = %user_id, session_id = %issued.session_id, "signed in");
         Ok((issued, user))
     }
@@ -420,6 +439,7 @@ impl Accounts {
         &self,
         plain: &str,
         new_password: String,
+        client: &ClientInfo,
     ) -> Result<(), IdentityError> {
         if !token::looks_valid(plain) {
             return Err(IdentityError::InvalidToken);
@@ -483,6 +503,14 @@ impl Accounts {
         )
         .await?;
         tx.commit().await?;
+        security::record(
+            &self.pool,
+            Some(user_id),
+            actions::PASSWORD_RESET,
+            true,
+            client,
+        )
+        .await;
         tracing::info!(user_id = %user_id, revoked_sessions = revoked, "password reset");
         Ok(())
     }
@@ -491,8 +519,14 @@ impl Accounts {
     ///
     /// # Errors
     /// Returns a database error.
-    pub async fn sign_out(&self, session_id: Uuid) -> Result<(), IdentityError> {
+    pub async fn sign_out(
+        &self,
+        session_id: Uuid,
+        user_id: Uuid,
+        client: &ClientInfo,
+    ) -> Result<(), IdentityError> {
         session::revoke(&self.pool, session_id).await?;
+        security::record(&self.pool, Some(user_id), actions::SIGN_OUT, true, client).await;
         Ok(())
     }
 }

@@ -1,0 +1,25 @@
+//! Tenancy: tenants, workspaces, memberships, roles, teams, invitations and
+//! the tenant audit log (Phase 2, ADR-001).
+//!
+//! Isolation rules (threats TEN-1 to TEN-4):
+//! - every query runs in a transaction scoped with [`context::scoped`], which
+//!   sets the row-level-security context, and also filters by tenant itself;
+//! - access is computed on the server from role bindings ([`access::Access`]);
+//! - a resource outside the caller's reach is reported as `NotFound`, so its
+//!   existence never leaks; `Forbidden` is used only when the caller can
+//!   already see the resource.
+
+pub mod access;
+pub mod audit;
+pub mod context;
+pub mod error;
+pub mod invitations;
+pub mod members;
+pub mod slug;
+pub mod teams;
+pub mod tenants;
+pub mod workspaces;
+
+pub use access::{Access, Permission};
+pub use context::RequestMeta;
+pub use error::TenancyError;

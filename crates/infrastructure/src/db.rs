@@ -23,6 +23,31 @@ pub fn connect_lazy(database_url: &str, max_connections: u32) -> Result<PgPool, 
         .connect_lazy(database_url)
 }
 
+/// The non-superuser role the application runs as. Row-level security applies
+/// to it (migration `20261127000004_tenancy.sql` creates it).
+pub const APP_ROLE: &str = "dhabok_app";
+
+/// Creates a lazy pool whose connections switch to [`APP_ROLE`], so
+/// row-level security is enforced even when the login user is a superuser.
+/// Use this for serving requests and workers; use [`connect_lazy`] only for
+/// migrations and test setup.
+///
+/// # Errors
+/// Returns an error if the connection URL is malformed.
+pub fn connect_app_lazy(database_url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
+    use sqlx::Executor as _;
+    PgPoolOptions::new()
+        .max_connections(max_connections)
+        .acquire_timeout(Duration::from_secs(3))
+        .after_connect(|conn, _meta| {
+            Box::pin(async move {
+                conn.execute("SET ROLE dhabok_app").await?;
+                Ok(())
+            })
+        })
+        .connect_lazy(database_url)
+}
+
 /// Applies all pending migrations. Already-applied migrations are skipped,
 /// so running this twice is a no-op.
 ///

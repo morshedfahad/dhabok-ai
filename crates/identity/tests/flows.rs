@@ -14,6 +14,7 @@ use identity::IdentityError;
 use identity::accounts::{Accounts, AccountsConfig, SignUp};
 use identity::email;
 use identity::password::OfflineList;
+use identity::security::ClientInfo;
 use identity::session;
 use infrastructure::mail::{MailError, MailSender, OutgoingMail};
 use sqlx::PgPool;
@@ -59,11 +60,15 @@ impl TestDb {
             .await
             .unwrap_or_else(|e| panic!("create db: {e}"));
         let base = url.rsplit_once('/').map(|(b, _)| b).unwrap_or_default();
-        let pool = infrastructure::db::connect_lazy(&format!("{base}/{name}"), 5)
+        let owner = infrastructure::db::connect_lazy(&format!("{base}/{name}"), 2)
             .unwrap_or_else(|e| panic!("{e}"));
-        infrastructure::db::run_migrations(&pool)
+        infrastructure::db::run_migrations(&owner)
             .await
             .unwrap_or_else(|e| panic!("migrate: {e}"));
+        owner.close().await;
+        // The services run as the restricted application role, as in production.
+        let pool = infrastructure::db::connect_app_lazy(&format!("{base}/{name}"), 5)
+            .unwrap_or_else(|e| panic!("{e}"));
         Self { admin, name, pool }
     }
 
@@ -105,7 +110,7 @@ fn accounts(pool: &PgPool) -> Accounts {
     Accounts::new(
         pool.clone(),
         Arc::new(OfflineList),
-        AccountsConfig::new("http://localhost:3010"),
+        AccountsConfig::new("http://localhost:6080"),
     )
 }
 
@@ -158,7 +163,7 @@ async fn sign_up_verify_sign_in_and_sign_out() {
     assert!(
         sent[0]
             .text_body
-            .contains("http://localhost:3010/verify-email?token=")
+            .contains("http://localhost:6080/verify-email?token=")
     );
 
     // Unverified accounts can't sign in, but only after a correct password.
@@ -166,21 +171,20 @@ async fn sign_up_verify_sign_in_and_sign_out() {
         .sign_in(
             "rahim@example.com",
             "a calm river runs at dawn".into(),
-            None,
-            None,
+            &ClientInfo::default(),
         )
         .await;
     assert!(matches!(early, Err(IdentityError::EmailNotVerified)));
 
     let token = token_in(&sent[0]);
     let user = svc
-        .verify_email(&token)
+        .verify_email(&token, &ClientInfo::default())
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(user.email_verified);
     // The token works once.
     assert!(matches!(
-        svc.verify_email(&token).await,
+        svc.verify_email(&token, &ClientInfo::default()).await,
         Err(IdentityError::InvalidToken)
     ));
 
@@ -188,8 +192,10 @@ async fn sign_up_verify_sign_in_and_sign_out() {
         .sign_in(
             "RAHIM@example.com",
             "a calm river runs at dawn".into(),
-            None,
-            Some("test-agent"),
+            &ClientInfo {
+                user_agent: Some("test-agent".into()),
+                ..ClientInfo::default()
+            },
         )
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -202,7 +208,7 @@ async fn sign_up_verify_sign_in_and_sign_out() {
     assert!(!current.csrf_matches(&identity::token::generate().plain));
 
     // Signing out revokes the session immediately.
-    svc.sign_out(issued.session_id)
+    svc.sign_out(issued.session_id, user.id, &ClientInfo::default())
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(matches!(
@@ -222,7 +228,7 @@ async fn wrong_password_and_unknown_email_look_the_same() {
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     let token = token_in(&deliver(&db.pool, &mail).await[0]);
-    svc.verify_email(&token)
+    svc.verify_email(&token, &ClientInfo::default())
         .await
         .unwrap_or_else(|e| panic!("{e}"));
 
@@ -230,16 +236,14 @@ async fn wrong_password_and_unknown_email_look_the_same() {
         .sign_in(
             "karim@example.com",
             "not the password at all".into(),
-            None,
-            None,
+            &ClientInfo::default(),
         )
         .await;
     let unknown = svc
         .sign_in(
             "nobody@example.com",
             "a calm river runs at dawn".into(),
-            None,
-            None,
+            &ClientInfo::default(),
         )
         .await;
     assert!(matches!(wrong, Err(IdentityError::InvalidCredentials)));
@@ -305,15 +309,17 @@ async fn password_reset_revokes_every_session() {
     svc.sign_up(signup("nadia@example.com"))
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    svc.verify_email(&token_in(&deliver(&db.pool, &mail).await[0]))
-        .await
-        .unwrap_or_else(|e| panic!("{e}"));
+    svc.verify_email(
+        &token_in(&deliver(&db.pool, &mail).await[0]),
+        &ClientInfo::default(),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
     let (s1, _) = svc
         .sign_in(
             "nadia@example.com",
             "a calm river runs at dawn".into(),
-            None,
-            None,
+            &ClientInfo::default(),
         )
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -321,8 +327,7 @@ async fn password_reset_revokes_every_session() {
         .sign_in(
             "nadia@example.com",
             "a calm river runs at dawn".into(),
-            None,
-            None,
+            &ClientInfo::default(),
         )
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -342,15 +347,24 @@ async fn password_reset_revokes_every_session() {
 
     // A weak new password is rejected without burning the token.
     assert!(matches!(
-        svc.reset_password(&token, "123456789012".into()).await,
+        svc.reset_password(&token, "123456789012".into(), &ClientInfo::default())
+            .await,
         Err(IdentityError::Validation(_))
     ));
-    svc.reset_password(&token, "the tide brings new shells".into())
-        .await
-        .unwrap_or_else(|e| panic!("{e}"));
+    svc.reset_password(
+        &token,
+        "the tide brings new shells".into(),
+        &ClientInfo::default(),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
     assert!(matches!(
-        svc.reset_password(&token, "another fine passphrase".into())
-            .await,
+        svc.reset_password(
+            &token,
+            "another fine passphrase".into(),
+            &ClientInfo::default()
+        )
+        .await,
         Err(IdentityError::InvalidToken)
     ));
 
@@ -367,8 +381,7 @@ async fn password_reset_revokes_every_session() {
         svc.sign_in(
             "nadia@example.com",
             "a calm river runs at dawn".into(),
-            None,
-            None
+            &ClientInfo::default()
         )
         .await
         .is_err()
@@ -377,8 +390,7 @@ async fn password_reset_revokes_every_session() {
         svc.sign_in(
             "nadia@example.com",
             "the tide brings new shells".into(),
-            None,
-            None
+            &ClientInfo::default()
         )
         .await
         .is_ok()
@@ -401,7 +413,7 @@ async fn expired_tokens_and_sessions_are_refused() {
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(matches!(
-        svc.verify_email(&token).await,
+        svc.verify_email(&token, &ClientInfo::default()).await,
         Err(IdentityError::InvalidToken)
     ));
 
@@ -409,16 +421,18 @@ async fn expired_tokens_and_sessions_are_refused() {
     svc.resend_verification("tania@example.com")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
-    svc.verify_email(&token_in(&deliver(&db.pool, &mail).await[0]))
-        .await
-        .unwrap_or_else(|e| panic!("{e}"));
+    svc.verify_email(
+        &token_in(&deliver(&db.pool, &mail).await[0]),
+        &ClientInfo::default(),
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
 
     let (s, _) = svc
         .sign_in(
             "tania@example.com",
             "a calm river runs at dawn".into(),
-            None,
-            None,
+            &ClientInfo::default(),
         )
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -508,5 +522,133 @@ async fn failed_sends_are_retried_then_given_up() {
         .await
         .unwrap_or_default();
     assert_eq!(status, "failed");
+    db.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn retention_removes_only_long_expired_rows() {
+    let db = TestDb::new().await;
+    let svc = accounts(&db.pool);
+    let mail = Outbox::default();
+    svc.sign_up(signup("old@example.com"))
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let token = token_in(&deliver(&db.pool, &mail).await[0]);
+    svc.verify_email(&token, &ClientInfo::default())
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (fresh, _) = svc
+        .sign_in(
+            "old@example.com",
+            "a calm river runs at dawn".into(),
+            &ClientInfo::default(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (old, _) = svc
+        .sign_in(
+            "old@example.com",
+            "a calm river runs at dawn".into(),
+            &ClientInfo::default(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    // Age one session, the used token and the sent email past their retention.
+    for sql in [
+        "UPDATE sessions SET expires_at = now() - interval '31 days', idle_expires_at = now() - interval '31 days' WHERE id = $1",
+    ] {
+        sqlx::query(sql)
+            .bind(old.session_id)
+            .execute(&db.pool)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
+    sqlx::query("UPDATE auth_tokens SET used_at = now() - interval '8 days'")
+        .execute(&db.pool)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    sqlx::query("UPDATE system_email_outbox SET created_at = now() - interval '31 days'")
+        .execute(&db.pool)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+
+    let purged = identity::retention::purge_expired(&db.pool)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        purged,
+        identity::retention::Purged {
+            sessions: 1,
+            tokens: 1,
+            emails: 1
+        }
+    );
+    // The live session is untouched.
+    assert!(
+        session::authenticate(&db.pool, &fresh.token, svc.config().sessions)
+            .await
+            .is_ok()
+    );
+    // A second run finds nothing.
+    let again = identity::retention::purge_expired(&db.pool)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(again, identity::retention::Purged::default());
+    db.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn active_sessions_extend_their_idle_timeout_at_most_once_a_minute() {
+    let db = TestDb::new().await;
+    let svc = accounts(&db.pool);
+    let mail = Outbox::default();
+    svc.sign_up(signup("idle@example.com"))
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let token = token_in(&deliver(&db.pool, &mail).await[0]);
+    svc.verify_email(&token, &ClientInfo::default())
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (s, _) = svc
+        .sign_in(
+            "idle@example.com",
+            "a calm river runs at dawn".into(),
+            &ClientInfo::default(),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let idle = |pool: PgPool| async move {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT idle_expires_at > now() + interval '6 days' FROM sessions",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap_or(false)
+    };
+
+    // Recently seen: a request doesn't write.
+    sqlx::query("UPDATE sessions SET idle_expires_at = now() + interval '1 hour'")
+        .execute(&db.pool)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    session::authenticate(&db.pool, &s.token, svc.config().sessions)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        !idle(db.pool.clone()).await,
+        "no write within a minute of the last one"
+    );
+
+    // Seen over a minute ago: the idle expiry slides forward.
+    sqlx::query("UPDATE sessions SET last_seen_at = now() - interval '2 minutes'")
+        .execute(&db.pool)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    session::authenticate(&db.pool, &s.token, svc.config().sessions)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(idle(db.pool.clone()).await, "idle expiry extended");
     db.drop().await;
 }

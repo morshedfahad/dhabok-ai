@@ -46,7 +46,7 @@ pub struct AuthState {
     pub pool: PgPool,
     pub limiter: Arc<dyn RateLimiter>,
     pub cookies: CookieSettings,
-    /// Origins allowed to make state-changing requests, e.g. `http://localhost:3010`.
+    /// Origins allowed to make state-changing requests, e.g. `http://localhost:6080`.
     pub allowed_origins: Vec<String>,
     /// Read the client IP from `X-Forwarded-For`. Only behind a trusted proxy.
     pub trust_forwarded_for: bool,
@@ -193,6 +193,25 @@ impl FromRequestParts<AppState> for ClientMeta {
 }
 
 impl ClientMeta {
+    /// Client details plus the current request ID, for security events.
+    #[must_use]
+    pub fn client_info(&self) -> identity::security::ClientInfo {
+        identity::security::ClientInfo {
+            ip: self.ip,
+            user_agent: self.user_agent.clone(),
+            request_id: crate::request_context::current_request_id().map(|id| id.to_string()),
+        }
+    }
+
+    /// Request metadata for tenant audit records.
+    #[must_use]
+    pub fn request_meta(&self) -> tenancy::RequestMeta {
+        tenancy::RequestMeta {
+            request_id: crate::request_context::current_request_id().map(|id| id.to_string()),
+            ip: self.ip,
+        }
+    }
+
     /// A stable rate-limit key for the caller's IP.
     #[must_use]
     pub fn ip_key(&self) -> String {
