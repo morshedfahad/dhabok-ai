@@ -3,6 +3,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 
 import { InviteForm, RevokeInvitationButton } from "@/components/orgs/forms";
 import { Alert } from "@/components/ui/alert";
+import { ScrollRegion } from "@/components/ui/scroll-region";
 import { Card } from "@/components/ui/card";
 import { loose } from "@/lib/i18n-dynamic";
 import { invitableRoles, roleLabel } from "@/lib/roles";
@@ -44,7 +45,7 @@ export default async function MembersPage({ params }: { params: Promise<{ tenant
         {!members.ok ? (
           <Alert tone="danger">{te("generic")}</Alert>
         ) : (
-          <div className="rounded-ui border-border bg-surface overflow-x-auto border">
+          <ScrollRegion labelledBy="members-title">
             <table className="w-full min-w-[36rem] text-left">
               <thead className="bg-surface-muted text-text-muted text-sm">
                 <tr>
@@ -83,7 +84,7 @@ export default async function MembersPage({ params }: { params: Promise<{ tenant
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollRegion>
         )}
       </section>
 

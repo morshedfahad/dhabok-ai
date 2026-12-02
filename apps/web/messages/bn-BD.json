@@ -152,6 +152,7 @@
     "noInvitations": "কোনো অপেক্ষমাণ আমন্ত্রণ নেই।",
     "expires": "মেয়াদ শেষ {date}",
     "revoke": "বাতিল করুন",
+    "revokeLabel": "{email}-এর আমন্ত্রণ বাতিল করুন",
     "revokeConfirm": "{email}-এর আমন্ত্রণ বাতিল করবেন?",
     "inviteTitle": "কাউকে আমন্ত্রণ জানান",
     "inviteEmail": "তাঁর ইমেইল ঠিকানা",

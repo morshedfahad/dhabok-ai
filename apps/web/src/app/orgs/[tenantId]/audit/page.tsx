@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { Alert } from "@/components/ui/alert";
+import { ScrollRegion } from "@/components/ui/scroll-region";
 import { apiGet, loadForPage } from "@/lib/server-api";
 import type { EventView, MemberView } from "@/lib/types";
 
@@ -25,7 +26,9 @@ export default async function AuditPage({ params }: { params: Promise<{ tenantId
 
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold">{t("auditTitle")}</h1>
+      <h1 id="audit-title" className="text-xl font-semibold">
+        {t("auditTitle")}
+      </h1>
       <p className="text-text-muted max-w-prose">{t("auditIntro")}</p>
       {!events.ok ? (
         <Alert tone={events.error.status === 403 ? "info" : "danger"}>
@@ -34,7 +37,7 @@ export default async function AuditPage({ params }: { params: Promise<{ tenantId
       ) : events.data.length === 0 ? (
         <p className="text-text-muted">{t("auditEmpty")}</p>
       ) : (
-        <div className="rounded-ui border-border bg-surface overflow-x-auto border">
+        <ScrollRegion labelledBy="audit-title">
           <table className="w-full min-w-[36rem] text-left">
             <thead className="bg-surface-muted text-text-muted text-sm">
               <tr>
@@ -71,7 +74,7 @@ export default async function AuditPage({ params }: { params: Promise<{ tenantId
               ))}
             </tbody>
           </table>
-        </div>
+        </ScrollRegion>
       )}
     </div>
   );
