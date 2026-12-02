@@ -6,7 +6,7 @@ Individuals, businesses, schools and enterprises subscribe to the modules they n
 
 ## Status
 
-Early development. The engineering foundation is in place: the Rust API with health, readiness, request IDs, tracing and OpenAPI, the responsive web shell in English and Bangla, the local Docker stack and CI. Accounts (sign-up, email confirmation, sign-in, password reset) and organizations (workspaces, members, invitations, teams, audit log) work end to end in the web app. The Admin Portal comes next.
+Early development. The engineering foundation is in place: the Rust API with health, readiness, request IDs, tracing and OpenAPI, the responsive web shell in English and Bangla, the local Docker stack and CI. Accounts (sign-up, email confirmation, sign-in, password reset) and organizations (workspaces, members, invitations, teams, audit log) work end to end in the web app. The admin module's API is in place (platform staff roles, two-step verification, users, organizations, roles, audit log); the Admin Portal web app comes next.
 
 ## Technology
 
@@ -58,6 +58,16 @@ pnpm stack:up             # builds and starts every service, waits until healthy
 
 `pnpm stack:up:obs` also starts the OpenTelemetry Collector and Jaeger. Traces are at http://localhost:16686.
 
+#### The first platform owner
+
+Admin access is never hardcoded. Sign up on the site with the owner's email and confirm it, then run:
+
+```sh
+docker compose -p dhabok exec api dhabok-api create-platform-owner --email owner@example.com
+```
+
+The owner must set up two-step verification (an authenticator app) before any admin endpoint answers. The command is recorded in the platform audit log.
+
 `pnpm stack:down` stops the stack. `pnpm stack:down -v` also deletes local data. `pnpm stack:logs api` follows one service's logs.
 
 Host ports avoid the usual defaults and the ports your other local projects use: web 6080, API 8110, Postgres 5442, Redis 6389. Change any of them in `.env`. To open the site by IP or domain, set `DHABOK_PUBLIC_HOST` (or `DHABOK_PUBLIC_URL` for HTTPS) in the "Site address" block of `.env`; everything else follows from it.
@@ -89,7 +99,10 @@ After an intended API change, refresh the committed OpenAPI document with `UPDAT
 apps/api/               Rust HTTP API (Axum)
 apps/web/               Next.js web app
 crates/platform-core/   Shared types: IDs, error envelope (no I/O)
-crates/infrastructure/  PostgreSQL, Redis, object storage, mail, telemetry adapters
+crates/infrastructure/  PostgreSQL, Redis, object storage, mail, encryption, telemetry adapters
+crates/identity/        Accounts, sessions, passwords, two-step verification
+crates/tenancy/         Organizations, workspaces, members, roles, invitations
+crates/admin/           Admin module: platform staff access, users, organizations, audit
 migrations/             SQL migrations (SQLx)
 deploy/                 Dockerfiles, Nginx config and the Compose stack
 scripts/                Cross-platform helper scripts

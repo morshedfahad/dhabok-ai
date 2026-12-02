@@ -9,6 +9,7 @@ publish.workspace = true
 argon2 = "0.6.0"
 async-trait = "0.1.92"
 base64 = "0.23.1"
+hmac = "0.13.0"
 infrastructure = { version = "0.1.0", path = "../infrastructure" }
 rand = "0.10.4"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }

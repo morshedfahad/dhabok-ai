@@ -102,7 +102,13 @@ pub struct AppConfig {
     pub smtp: SmtpConfig,
     pub telemetry: TelemetryConfig,
     pub auth: AuthSettings,
+    /// Encrypts secrets stored in the database (`DHABOK_MASTER_KEY`).
+    pub master_key: Secret,
 }
+
+/// The placeholder key in `.env.example`. Refused in staging and production.
+pub const EXAMPLE_MASTER_KEY: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// All configuration problems found, by variable name.
 #[derive(Debug, PartialEq, Eq)]
@@ -208,6 +214,15 @@ impl AppConfig {
         let database_url = Secret(r.required("DATABASE_URL"));
         let database_max_connections = r.parse("DATABASE_MAX_CONNECTIONS", 10_u32);
         let redis_url = Secret(r.required("REDIS_URL"));
+        let master_key = Secret(r.required("DHABOK_MASTER_KEY"));
+        if !master_key.0.is_empty()
+            && infrastructure::crypto::SecretBox::from_key_text(&master_key.0).is_err()
+        {
+            r.problems.push(
+                "DHABOK_MASTER_KEY must be 32 random bytes as 64 hex characters (openssl rand -hex 32)"
+                    .to_owned(),
+            );
+        }
 
         let storage = S3Config {
             endpoint: r.required("S3_ENDPOINT"),
@@ -313,6 +328,12 @@ impl AppConfig {
                 r.problems
                     .push("S3_ALLOW_HTTP must be false in staging and production".to_owned());
             }
+            if master_key.0.trim() == EXAMPLE_MASTER_KEY {
+                r.problems.push(
+                    "DHABOK_MASTER_KEY must not be the example key in staging and production"
+                        .to_owned(),
+                );
+            }
             if security == SmtpSecurity::None {
                 r.problems
                     .push("SMTP_SECURITY=none is not allowed in staging and production".to_owned());
@@ -345,6 +366,7 @@ impl AppConfig {
                 trust_forwarded_for,
                 breach_check,
             },
+            master_key,
         })
     }
 }
@@ -371,6 +393,7 @@ mod tests {
             ("SMTP_PORT", "1025"),
             ("SMTP_SECURITY", "none"),
             ("MAIL_FROM", "Dhabok AI <no-reply@localhost>"),
+            ("DHABOK_MASTER_KEY", EXAMPLE_MASTER_KEY),
         ])
     }
 
@@ -403,6 +426,7 @@ mod tests {
             "S3_SECRET_ACCESS_KEY",
             "SMTP_HOST",
             "MAIL_FROM",
+            "DHABOK_MASTER_KEY",
         ] {
             assert!(problems.iter().any(|p| p.starts_with(key)), "missing {key}");
         }
@@ -416,6 +440,19 @@ mod tests {
         assert!(problems.iter().any(|p| p.starts_with("S3_ALLOW_HTTP")));
         assert!(problems.iter().any(|p| p.starts_with("SMTP_SECURITY")));
         assert!(problems.iter().any(|p| p.starts_with("APP_BASE_URL")));
+        assert!(problems.iter().any(|p| p.starts_with("DHABOK_MASTER_KEY")));
+    }
+
+    #[test]
+    fn master_key_must_be_32_bytes_and_is_never_echoed() {
+        let mut vars = local();
+        vars.insert("DHABOK_MASTER_KEY", "too-short-key-value");
+        let problems = load(&vars).err().map(|e| e.0).unwrap_or_default();
+        assert!(problems.iter().any(|p| p.starts_with("DHABOK_MASTER_KEY")));
+        assert!(!problems.join(" ").contains("too-short-key-value"));
+        vars.insert("DHABOK_MASTER_KEY", "ab".repeat(32).leak());
+        assert!(load(&vars).is_ok());
+        assert!(!format!("{:?}", load(&vars)).contains(&"ab".repeat(32)));
     }
 
     #[test]
@@ -480,6 +517,7 @@ mod tests {
         vars.insert("S3_ALLOW_HTTP", "false");
         vars.insert("SMTP_SECURITY", "tls");
         vars.insert("DHABOK_PUBLIC_URL", "https://app.example.com");
+        vars.insert("DHABOK_MASTER_KEY", "7e".repeat(32).leak());
         let auth = load(&vars).map(|c| c.auth);
         let auth = auth.unwrap_or_else(|e| panic!("config should load: {e}"));
         assert_eq!(auth.allowed_origins, vec!["https://app.example.com"]);

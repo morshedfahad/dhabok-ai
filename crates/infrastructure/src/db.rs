@@ -35,13 +35,35 @@ pub const APP_ROLE: &str = "dhabok_app";
 /// # Errors
 /// Returns an error if the connection URL is malformed.
 pub fn connect_app_lazy(database_url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
+    connect_as_lazy(database_url, max_connections, "SET ROLE dhabok_app")
+}
+
+/// The role the admin module runs as (migration `20261202000007_admin_foundation.sql`).
+/// Also NOBYPASSRLS: it reads across tenants only through explicit policies
+/// and writes only the columns that migration grants.
+pub const ADMIN_ROLE: &str = "dhabok_admin";
+
+/// Creates a lazy pool whose connections switch to [`ADMIN_ROLE`]. Only the
+/// admin module (`/api/v1/admin/*`) uses it.
+///
+/// # Errors
+/// Returns an error if the connection URL is malformed.
+pub fn connect_admin_lazy(database_url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
+    connect_as_lazy(database_url, max_connections, "SET ROLE dhabok_admin")
+}
+
+fn connect_as_lazy(
+    database_url: &str,
+    max_connections: u32,
+    set_role: &'static str,
+) -> Result<PgPool, sqlx::Error> {
     use sqlx::Executor as _;
     PgPoolOptions::new()
         .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(3))
-        .after_connect(|conn, _meta| {
+        .after_connect(move |conn, _meta| {
             Box::pin(async move {
-                conn.execute("SET ROLE dhabok_app").await?;
+                conn.execute(set_role).await?;
                 Ok(())
             })
         })

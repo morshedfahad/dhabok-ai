@@ -25,6 +25,15 @@ pub enum IdentityError {
     /// No valid session.
     #[error("not authenticated")]
     Unauthenticated,
+    /// A two-step verification code is wrong, reused or expired.
+    #[error("invalid two-step verification code")]
+    InvalidMfaCode,
+    /// Two-step verification is already set up.
+    #[error("two-step verification already enrolled")]
+    MfaAlreadyEnrolled,
+    /// Two-step verification is not set up (or enrollment wasn't started).
+    #[error("two-step verification not enrolled")]
+    MfaNotEnrolled,
     #[error("database error")]
     Database(#[from] sqlx::Error),
     #[error("password hashing failed")]

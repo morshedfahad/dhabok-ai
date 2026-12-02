@@ -4,6 +4,8 @@
 //! - `dhabok-api` or `dhabok-api serve`: run the HTTP server.
 //! - `dhabok-api migrate`: apply database migrations and exit.
 //! - `dhabok-api worker`: send queued email (the durable outbox, ADR-005).
+//! - `dhabok-api create-platform-owner --email <address>`: give an existing,
+//!   verified account the platform owner role (first admin).
 //! - `dhabok-api healthcheck`: exit 0 if the local server answers
 //!   `/api/v1/health`. Used by the container health check, because the
 //!   runtime image has no shell or curl.
@@ -56,8 +58,9 @@ async fn main() -> ExitCode {
         "serve" => serve(config).await,
         "migrate" => migrate(&config).await,
         "worker" => worker(&config).await,
+        "create-platform-owner" => create_platform_owner(&config).await,
         other => Err(format!(
-            "unknown command {other:?}; use `serve`, `migrate` or `worker`"
+            "unknown command {other:?}; use `serve`, `migrate`, `worker` or `create-platform-owner --email <address>`"
         )),
     };
 
@@ -105,6 +108,37 @@ async fn migrate(config: &AppConfig) -> Result<(), String> {
     Ok(())
 }
 
+/// `create-platform-owner --email <address>`: gives an existing, verified
+/// account the `platform_owner` role. Runs on the owner connection, because
+/// there is no signed-in staff member yet. Recorded in the platform audit log.
+async fn create_platform_owner(config: &AppConfig) -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let email = match args.as_slice() {
+        [flag, email] if flag == "--email" && email.contains('@') => email.clone(),
+        _ => return Err("usage: dhabok-api create-platform-owner --email <address>".to_owned()),
+    };
+    let pool = db::connect_lazy(config.database_url.expose(), 2)
+        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
+    match admin::bootstrap::grant_platform_owner(&pool, &email).await {
+        Ok(admin::bootstrap::OwnerGrant::Granted(id)) => {
+            tracing::info!(user_id = %id, "platform owner role granted");
+            println!(
+                "{email} is now a platform owner. At their next admin sign-in they must set up two-step verification."
+            );
+            Ok(())
+        }
+        Ok(admin::bootstrap::OwnerGrant::AlreadyOwner(_)) => {
+            println!("{email} is already a platform owner. Nothing changed.");
+            Ok(())
+        }
+        Err(admin::AdminError::NotFound) => Err(format!(
+            "no account with the email {email}. Sign up on the site and confirm the email first."
+        )),
+        Err(admin::AdminError::Conflict(reason)) => Err(format!("{email}: {reason}")),
+        Err(err) => Err(format!("could not grant the role: {err}")),
+    }
+}
+
 async fn serve(config: AppConfig) -> Result<(), String> {
     // Runs as the restricted `dhabok_app` role, so row-level security applies.
     let pool = db::connect_app_lazy(
@@ -112,6 +146,11 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         config.database_max_connections,
     )
     .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
+    // The admin module gets its own small pool on the `dhabok_admin` role.
+    let admin_pool = db::connect_admin_lazy(config.database_url.expose(), 4)
+        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(config.master_key.expose())
+        .map_err(|_| "DHABOK_MASTER_KEY is invalid".to_owned())?;
     let redis = RedisCheck::new(config.redis_url.expose())
         .map_err(|_| "REDIS_URL is not a valid Redis URL".to_owned())?;
     let storage = S3ObjectStore::new(&config.storage)
@@ -141,6 +180,10 @@ async fn serve(config: AppConfig) -> Result<(), String> {
             AccountsConfig::new(config.auth.app_base_url.clone()),
         ),
         pool: pool.clone(),
+        admin_pool,
+        mfa: identity::mfa::Mfa::new(pool.clone(), secrets),
+        // Moves to the admin-managed site settings in the settings step.
+        mfa_issuer: "Dhabok AI".to_owned(),
         limiter: Arc::new(limiter),
         cookies: CookieSettings {
             secure: config.auth.cookie_secure,

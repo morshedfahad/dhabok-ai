@@ -1,0 +1,23 @@
+[package]
+name = "admin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "time", "ipnetwork", "json"] }
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["serde"] }
+tracing = "0.1.44"
+utoipa = { version = "6.0.0", features = ["uuid", "time"] }
+uuid = { version = "1.29.3", features = ["v7", "serde"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+infrastructure = { path = "../infrastructure" }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

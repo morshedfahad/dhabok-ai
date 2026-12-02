@@ -407,3 +407,21 @@ pub async fn add_team_member(
     .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+// ---------- role catalogue ----------
+
+/// Roles that can be given to members, from the database (not hardcoded).
+#[utoipa::path(get, path = "/api/v1/roles", tag = "tenancy",
+    responses(
+        (status = 200, body = [tenancy::catalog::AssignableRole]),
+        (status = 401, body = platform_core::ErrorEnvelope)))]
+pub async fn list_roles(
+    State(state): State<AppState>,
+    RequireSession(_current): RequireSession,
+) -> Result<Json<Vec<tenancy::catalog::AssignableRole>>, ApiError> {
+    let auth = auth_state(&state)?;
+    tenancy::catalog::assignable_roles(&auth.pool)
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::internal(&e))
+}
