@@ -36,7 +36,17 @@ if (observability) {
 
 const commands = {
   infra: [["up", "-d", "--wait", "postgres", "redis", "storage", "mailpit"], ["up", "storage-init"]],
-  up: [["up", "-d", "--build", "--wait", ...extra]],
+  // Start everything, then wait for the edge proxy. Its health depends on the
+  // web app, which depends on a healthy API, database, cache, storage and mail,
+  // so "edge healthy" means the stack is ready. Waiting on every service would
+  // fail on newer Compose versions, because the worker has no HTTP server and
+  // therefore no healthcheck (Compose restarts it if it exits).
+  up: extra.length
+    ? [["up", "-d", "--build", "--wait", ...extra]]
+    : [
+        ["up", "-d", "--build"],
+        ["up", "-d", "--wait", "edge"],
+      ],
   // Include the observability profile so "down" also stops the Collector and Jaeger.
   down: [["--profile", "observability", "down", ...extra]],
   logs: [["logs", "-f", ...extra]],

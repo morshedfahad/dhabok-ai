@@ -26,6 +26,9 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME=0.0.0.0
 WORKDIR /app
+# Take the latest Alpine security fixes (e.g. busybox, openssl) published
+# after the pinned base image was built; image scans fail on fixed HIGH CVEs.
+RUN apk upgrade --no-cache
 # The server needs only `node`. Removing npm, npx and corepack shrinks the
 # attack surface; their bundled dependencies (for example npm's own undici)
 # would otherwise show up in image scans.
