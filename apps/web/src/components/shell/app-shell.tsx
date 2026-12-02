@@ -1,9 +1,13 @@
-import { Settings2 } from "lucide-react";
+import { Settings2, UserRound } from "lucide-react";
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
+import { SignOutButton } from "@/components/auth/token-forms";
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import type { Preferences as Prefs } from "@/lib/preferences";
+import { getSession } from "@/lib/server-api";
 
 import { BottomNav } from "./bottom-nav";
 import { Preferences } from "./preferences";
@@ -14,6 +18,7 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
   const t = await getTranslations();
   const preferences = <Preferences theme={prefs.theme} locale={prefs.locale} />;
   const expanded = prefs.sidebar === "expanded";
+  const user = (await getSession())?.user ?? null;
 
   return (
     <div className="min-h-dvh">
@@ -37,15 +42,33 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
             <p className="truncate font-semibold md:hidden">{t("app.name")}</p>
             <p className="text-text-muted hidden truncate text-sm md:block">{t("app.tagline")}</p>
           </div>
-          <details className="relative hidden md:block">
-            <summary className="rounded-ui border-border hover:bg-surface-muted flex h-11 cursor-pointer list-none items-center gap-2 border px-3 text-sm [&::-webkit-details-marker]:hidden">
-              <Settings2 aria-hidden="true" className="size-4" />
-              {t("preferences.title")}
-            </summary>
-            <div className="rounded-ui border-border bg-surface absolute right-0 mt-2 w-72 border p-4 shadow-lg">
-              {preferences}
-            </div>
-          </details>
+          <div className="flex shrink-0 items-center gap-2">
+            {user ? (
+              <>
+                <Link
+                  href="/account"
+                  className="rounded-ui hover:bg-surface-muted hidden h-11 max-w-48 items-center gap-2 px-3 text-sm sm:flex"
+                >
+                  <UserRound aria-hidden="true" className="size-4 shrink-0" />
+                  <span className="truncate">{user.display_name}</span>
+                </Link>
+                <SignOutButton />
+              </>
+            ) : (
+              <Link href="/sign-in" className={buttonVariants({ size: "sm" })}>
+                {t("auth.signIn")}
+              </Link>
+            )}
+            <details className="relative hidden md:block">
+              <summary className="rounded-ui border-border hover:bg-surface-muted flex h-11 cursor-pointer list-none items-center gap-2 border px-3 text-sm [&::-webkit-details-marker]:hidden">
+                <Settings2 aria-hidden="true" className="size-4" />
+                {t("preferences.title")}
+              </summary>
+              <div className="rounded-ui border-border bg-surface absolute right-0 mt-2 w-72 border p-4 shadow-lg">
+                {preferences}
+              </div>
+            </details>
+          </div>
         </header>
 
         <main

@@ -6,7 +6,7 @@ Individuals, businesses, schools and enterprises subscribe to the modules they n
 
 ## Status
 
-Early development. The engineering foundation is in place: the Rust API with health, readiness, request IDs, tracing and OpenAPI, the responsive web shell in English and Bangla, the local Docker stack and CI. Sign-in, tenants and workspaces come next.
+Early development. The engineering foundation is in place: the Rust API with health, readiness, request IDs, tracing and OpenAPI, the responsive web shell in English and Bangla, the local Docker stack and CI. Accounts (sign-up, email confirmation, sign-in, password reset) and organizations (workspaces, members, invitations, teams, audit log) work end to end in the web app. The Admin Portal comes next.
 
 ## Technology
 

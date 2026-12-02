@@ -28,8 +28,12 @@ describe("primary navigation", () => {
   });
 
   it("marks only the matching item as active", () => {
-    const [home, status] = primaryNav;
-    if (!home || !status) throw new Error("navigation is empty");
+    const home = primaryNav.find((i) => i.id === "home");
+    const status = primaryNav.find((i) => i.id === "status");
+    const orgs = primaryNav.find((i) => i.id === "orgs");
+    if (!home || !status || !orgs) throw new Error("navigation is missing an item");
+    expect(isActive(orgs, "/orgs/abc/members")).toBe(true);
+    expect(isActive(orgs, "/")).toBe(false);
     expect(isActive(home, "/")).toBe(true);
     expect(isActive(home, "/status")).toBe(false);
     expect(isActive(status, "/status")).toBe(true);
