@@ -20,13 +20,13 @@ function useRefreshingSubmit() {
   const form = useApiForm();
   const ref = useRef<HTMLFormElement>(null);
 
-  async function run<T>(request: () => ReturnType<typeof apiCall<T>>): Promise<T | null> {
-    const data = await form.submit(request);
-    if (data !== null) {
+  async function run<T>(request: () => ReturnType<typeof apiCall<T>>): Promise<{ data: T } | null> {
+    const result = await form.submit(request);
+    if (result) {
       ref.current?.reset();
       router.refresh();
     }
-    return data;
+    return result;
   }
   return { form, ref, run, router };
 }
@@ -38,8 +38,8 @@ export function CreateOrgForm() {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = formString(new FormData(event.currentTarget), "name");
-    const tenant = await run(() => apiCall<TenantView>("POST", "/tenants", { name }));
-    if (tenant) router.push(`/orgs/${tenant.id}`);
+    const created = await run(() => apiCall<TenantView>("POST", "/tenants", { name }));
+    if (created) router.push(`/orgs/${created.data.id}`);
   }
 
   return (
@@ -184,9 +184,14 @@ export function RevokeInvitationButton({
 
   return (
     <div className="flex flex-col items-start gap-2">
-      <Button variant="outline" size="sm" onClick={revoke} disabled={form.pending}>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={revoke}
+        disabled={form.pending}
+        aria-label={t("revokeLabel", { email })}
+      >
         {t("revoke")}
-        <span className="sr-only">: {email}</span>
       </Button>
       {form.message ? <p className="text-danger text-sm">{form.message}</p> : null}
     </div>

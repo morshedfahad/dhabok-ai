@@ -206,8 +206,24 @@ test.describe("signed in", () => {
     await expect(page.getByText(`Invitation sent to ${guest}.`)).toBeVisible();
     await expect(page.getByText(guest, { exact: true })).toBeVisible();
     page.once("dialog", (d) => void d.accept());
-    await page.getByRole("button", { name: `Revoke: ${guest}` }).click();
+    await page.getByRole("button", { name: `Revoke invitation for ${guest}` }).click();
     await expect(page.getByText(guest, { exact: true })).toBeHidden();
+    await context.close();
+  });
+
+  test("an owner can add a member to a team, and the page updates", async ({ browser }) => {
+    const context = await browser.newContext({ storageState: storage });
+    const page = await context.newPage();
+    await page.goto(`/orgs/${tenantId}/workspaces/${workspaceId}`);
+    const team = page.getByRole("listitem").filter({ hasText: "Teachers" });
+    await expect(team.getByText("No members yet.")).toBeVisible();
+    await team
+      .getByLabel("Add a member to Teachers")
+      .selectOption({ label: `E2E Owner (${email})` });
+    await team.getByRole("button", { name: "Add" }).click();
+    // The API answers 204 No Content; the page must still refresh without a reload.
+    await expect(team.getByText("E2E Owner", { exact: true })).toBeVisible();
+    await expect(team.getByText("No members yet.")).toBeHidden();
     await context.close();
   });
 

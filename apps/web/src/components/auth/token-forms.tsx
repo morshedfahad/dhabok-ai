@@ -153,11 +153,11 @@ export function AcceptInvitationButton({ token }: { token: string }) {
   const form = useApiForm();
 
   async function accept() {
-    const tenant = await form.submit(() =>
+    const accepted = await form.submit(() =>
       apiCall<TenantView>("POST", "/invitations/accept", { token }),
     );
-    if (tenant) {
-      router.push(`/orgs/${tenant.id}`);
+    if (accepted) {
+      router.push(`/orgs/${accepted.data.id}`);
       router.refresh();
     }
   }

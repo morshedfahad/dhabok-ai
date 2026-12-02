@@ -18,12 +18,17 @@ export function useApiForm() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
 
-  async function submit<T>(request: () => Promise<ApiResult<T>>): Promise<T | null> {
+  /**
+   * Runs the request. Resolves to `{ data }` on success (data may be null for
+   * "204 No Content" responses) and to `null` on failure, so callers check
+   * success with `if (result)` regardless of the response body.
+   */
+  async function submit<T>(request: () => Promise<ApiResult<T>>): Promise<{ data: T } | null> {
     setPending(true);
     setError(null);
     const res = await request();
     setPending(false);
-    if (res.ok) return res.data;
+    if (res.ok) return { data: res.data };
     setError(res.error);
     return null;
   }

@@ -152,6 +152,7 @@
     "noInvitations": "No pending invitations.",
     "expires": "expires {date}",
     "revoke": "Revoke",
+    "revokeLabel": "Revoke invitation for {email}",
     "revokeConfirm": "Revoke the invitation for {email}?",
     "inviteTitle": "Invite someone",
     "inviteEmail": "Their email address",
