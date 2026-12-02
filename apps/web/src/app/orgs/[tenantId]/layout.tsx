@@ -1,0 +1,43 @@
+import type { ReactNode } from "react";
+import { getTranslations } from "next-intl/server";
+import Link from "next/link";
+
+import { OrgTabs } from "@/components/orgs/org-tabs";
+import { loose } from "@/lib/i18n-dynamic";
+import { roleLabel } from "@/lib/roles";
+import { loadForPage } from "@/lib/server-api";
+import type { TenantView } from "@/lib/types";
+
+export default async function OrgLayout({
+  params,
+  children,
+}: {
+  params: Promise<{ tenantId: string }>;
+  children: ReactNode;
+}) {
+  const { tenantId } = await params;
+  const t = await getTranslations("orgs");
+  const tr = loose(await getTranslations("roles"));
+  const res = await loadForPage<TenantView>(`/tenants/${tenantId}`, `/orgs/${tenantId}`);
+  const org = res.ok ? res.data : null;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <Link href="/orgs" className="text-primary text-sm underline-offset-4 hover:underline">
+          {t("allOrgs")}
+        </Link>
+        <p className="text-2xl font-semibold tracking-tight break-words md:text-3xl">
+          {org?.name ?? t("title")}
+        </p>
+        {org ? (
+          <p className="text-text-muted text-sm">
+            {t("yourRoles")}: {org.my_roles.map((r) => roleLabel(tr, r)).join(", ")}
+          </p>
+        ) : null}
+      </div>
+      <OrgTabs tenantId={tenantId} />
+      {children}
+    </div>
+  );
+}
