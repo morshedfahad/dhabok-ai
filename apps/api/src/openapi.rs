@@ -4,7 +4,7 @@ use axum::Json;
 use platform_core::{ErrorBody, ErrorCode, ErrorEnvelope};
 use utoipa::OpenApi;
 
-use crate::routes::{auth, health, tenancy};
+use crate::routes::{admin, auth, health, mfa, tenancy};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -23,6 +23,10 @@ use crate::routes::{auth, health, tenancy};
         auth::current_session,
         auth::forgot_password,
         auth::reset_password,
+        mfa::status,
+        mfa::enroll,
+        mfa::confirm,
+        mfa::verify,
         tenancy::list_tenants,
         tenancy::create_tenant,
         tenancy::get_tenant,
@@ -37,12 +41,22 @@ use crate::routes::{auth, health, tenancy};
         tenancy::accept_invitation,
         tenancy::list_teams,
         tenancy::create_team,
-        tenancy::add_team_member
+        tenancy::add_team_member,
+        tenancy::list_roles,
+        admin::me,
+        admin::list_users,
+        admin::get_user,
+        admin::set_user_status,
+        admin::list_tenants,
+        admin::set_tenant_status,
+        admin::list_roles,
+        admin::audit_events
     ),
     components(schemas(ErrorEnvelope, ErrorBody, ErrorCode)),
     tags(
         (name = "system", description = "Health and readiness"),
         (name = "tenancy", description = "Tenants, workspaces, members, invitations, teams and the audit log. Resources outside the caller's reach answer 404."),
+        (name = "admin", description = "Platform administration (the admin module). Platform staff only, and the session must have passed two-step verification. Each operation also needs its own `admin.*` permission."),
         (name = "auth", description = "Accounts and sessions. State-changing requests need an allowed Origin; authenticated ones also need the X-CSRF-Token header.")
     )
 )]

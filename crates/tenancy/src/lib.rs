@@ -11,6 +11,7 @@
 
 pub mod access;
 pub mod audit;
+pub mod catalog;
 pub mod context;
 pub mod error;
 pub mod invitations;

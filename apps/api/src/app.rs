@@ -14,7 +14,7 @@ use crate::config::HttpSettings;
 use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
-use crate::routes::{auth as auth_routes, health, tenancy};
+use crate::routes::{admin as admin_routes, auth as auth_routes, health, mfa, tenancy};
 use crate::state::AppState;
 
 /// The API's routes, without middleware.
@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/openapi.json", get(openapi::openapi_json))
         .nest("/api/v1/auth", auth_router())
         .merge(tenancy_router())
+        .nest("/api/v1/admin", admin_router())
         .fallback(not_found)
 }
 
@@ -42,6 +43,29 @@ fn auth_router() -> Router<AppState> {
         .route("/session", get(auth_routes::current_session))
         .route("/password/forgot", post(auth_routes::forgot_password))
         .route("/password/reset", post(auth_routes::reset_password))
+        .route("/mfa", get(mfa::status))
+        .route("/mfa/enroll", post(mfa::enroll))
+        .route("/mfa/enroll/confirm", post(mfa::confirm))
+        .route("/mfa/verify", post(mfa::verify))
+}
+
+/// `/api/v1/admin`: the admin module. Staff only, with two-step verification.
+fn admin_router() -> Router<AppState> {
+    Router::new()
+        .route("/me", get(admin_routes::me))
+        .route("/users", get(admin_routes::list_users))
+        .route("/users/{user_id}", get(admin_routes::get_user))
+        .route(
+            "/users/{user_id}/status",
+            post(admin_routes::set_user_status),
+        )
+        .route("/tenants", get(admin_routes::list_tenants))
+        .route(
+            "/tenants/{tenant_id}/status",
+            post(admin_routes::set_tenant_status),
+        )
+        .route("/roles", get(admin_routes::list_roles))
+        .route("/audit-events", get(admin_routes::audit_events))
 }
 
 /// Tenants, workspaces, members, invitations, teams and audit.
@@ -71,6 +95,7 @@ fn tenancy_router() -> Router<AppState> {
             &format!("{T}/invitations/{{invitation_id}}"),
             delete(tenancy::revoke_invitation),
         )
+        .route("/api/v1/roles", get(tenancy::list_roles))
         .route(
             "/api/v1/invitations/accept",
             post(tenancy::accept_invitation),

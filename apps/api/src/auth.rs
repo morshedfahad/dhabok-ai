@@ -43,7 +43,14 @@ pub struct CookieSettings {
 /// Everything the auth endpoints need.
 pub struct AuthState {
     pub accounts: Accounts,
+    /// Runs as `dhabok_app` (customer side, row-level security).
     pub pool: PgPool,
+    /// Runs as `dhabok_admin`; used only by `/api/v1/admin/*`.
+    pub admin_pool: PgPool,
+    /// Two-step verification.
+    pub mfa: identity::mfa::Mfa,
+    /// Name authenticator apps show next to the code.
+    pub mfa_issuer: String,
     pub limiter: Arc<dyn RateLimiter>,
     pub cookies: CookieSettings,
     /// Origins allowed to make state-changing requests, e.g. `http://localhost:6080`.
@@ -311,6 +318,10 @@ impl From<IdentityError> for ApiError {
             IdentityError::EmailNotVerified => Self::new(ErrorCode::EmailNotVerified),
             IdentityError::InvalidToken => Self::new(ErrorCode::InvalidToken),
             IdentityError::Unauthenticated => Self::new(ErrorCode::Unauthenticated),
+            IdentityError::InvalidMfaCode => Self::new(ErrorCode::InvalidMfaCode),
+            IdentityError::MfaAlreadyEnrolled | IdentityError::MfaNotEnrolled => {
+                Self::new(ErrorCode::Conflict)
+            }
             IdentityError::Database(e) => Self::internal(&e),
             IdentityError::Hashing => {
                 tracing::error!("password hashing failed");

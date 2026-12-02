@@ -5,6 +5,7 @@
 //! `DependencyCheck`), never on a specific vendor SDK.
 
 pub mod cache;
+pub mod crypto;
 pub mod db;
 pub mod health;
 pub mod mail;

@@ -26,6 +26,8 @@ x-api-env: &api-env
   SMTP_PORT: "1025"
   SMTP_SECURITY: none
   MAIL_FROM: ${MAIL_FROM}
+  # Required. Encrypts secrets stored in the database (MFA secrets, later API keys).
+  DHABOK_MASTER_KEY: ${DHABOK_MASTER_KEY:?set DHABOK_MASTER_KEY in .env (openssl rand -hex 32)}
   OTEL_SERVICE_NAME: dhabok-api
   OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTLP_ENDPOINT:-}
   # Authentication (ADR-002, ADR-011). The browser reaches the API through the

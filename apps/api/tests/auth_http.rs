@@ -53,7 +53,11 @@ fn database_url() -> String {
 struct Harness {
     admin: PgPool,
     name: String,
+    /// Database owner: test setup and the command-line bootstrap only.
+    owner: PgPool,
     pool: PgPool,
+    /// The admin module's role, `dhabok_admin`.
+    admin_pool: PgPool,
     app: Router,
     mail: Capture,
 }
@@ -87,9 +91,12 @@ impl Harness {
         infrastructure::db::run_migrations_serialized(&admin, &owner)
             .await
             .unwrap_or_else(|e| panic!("{e}"));
-        owner.close().await;
         // Serve as the restricted application role, as in production.
         let pool = infrastructure::db::connect_app_lazy(&format!("{base}/{name}"), 5)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let admin_pool = infrastructure::db::connect_admin_lazy(&format!("{base}/{name}"), 3)
+            .unwrap_or_else(|e| panic!("{e}"));
+        let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
             .unwrap_or_else(|e| panic!("{e}"));
 
         let auth = AuthState {
@@ -99,6 +106,9 @@ impl Harness {
                 AccountsConfig::new(ORIGIN),
             ),
             pool: pool.clone(),
+            admin_pool: admin_pool.clone(),
+            mfa: identity::mfa::Mfa::new(pool.clone(), secrets),
+            mfa_issuer: "Dhabok AI".to_owned(),
             limiter: Arc::new(MemoryRateLimiter::default()),
             cookies: CookieSettings { secure: false },
             allowed_origins: vec![ORIGIN.to_owned()],
@@ -115,7 +125,9 @@ impl Harness {
         Self {
             admin,
             name,
+            owner,
             pool,
+            admin_pool,
             app: app::build(state, &http),
             mail: Capture::default(),
         }
@@ -123,6 +135,8 @@ impl Harness {
 
     async fn drop(self) {
         self.pool.close().await;
+        self.admin_pool.close().await;
+        self.owner.close().await;
         let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DROP DATABASE IF EXISTS {} WITH (FORCE)",
             self.name
@@ -651,5 +665,462 @@ async fn security_events_record_sign_in_outcomes() {
     );
     assert!(rows.contains(&("auth.sign_in".into(), "success".into())));
     assert!(rows.contains(&("auth.sign_in".into(), "failure".into())));
+    h.drop().await;
+}
+
+// ---------- two-step verification and the admin module ----------
+
+fn get(path: &str, session: &str) -> Request<Body> {
+    authed("GET", path, None, session, None)
+}
+
+/// The 6-digit code `offset` steps from now for a base32 secret.
+fn totp(secret_b32: &str, offset: i64) -> String {
+    let secret = identity::mfa::base32_decode(secret_b32).unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let step = identity::mfa::step_at(now).saturating_add_signed(offset);
+    format!("{:06}", identity::mfa::code_at(&secret, step))
+}
+
+impl Harness {
+    async fn sign_in_again(&self, email: &str) -> (String, String) {
+        let (s, headers, body) = self
+            .post(
+                "/api/v1/auth/sign-in",
+                json!({ "email": email, "password": PASSWORD }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{body}");
+        let session =
+            cookie_value(&headers, "dhabok_session").unwrap_or_else(|| panic!("no session cookie"));
+        (
+            session,
+            body["csrf_token"].as_str().unwrap_or_default().to_owned(),
+        )
+    }
+
+    /// Enrolls the signed-in user; returns (secret, recovery codes).
+    async fn enroll(&self, session: &str, csrf: &str) -> (String, Vec<String>) {
+        let (s, _, e) = self
+            .send(authed(
+                "POST",
+                "/api/v1/auth/mfa/enroll",
+                None,
+                session,
+                Some(csrf),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{e}");
+        let secret = e["secret"].as_str().unwrap_or_default().to_owned();
+        let (s, _, codes) = self
+            .send(authed(
+                "POST",
+                "/api/v1/auth/mfa/enroll/confirm",
+                Some(json!({ "code": totp(&secret, 0) })),
+                session,
+                Some(csrf),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{codes}");
+        let codes = codes["recovery_codes"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|c| c.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        (secret, codes)
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn mfa_enrollment_codes_and_recovery_codes_over_http() {
+    let h = Harness::new().await;
+    let email = "mfa@example.com";
+    let (session, csrf) = h.signed_in(email).await;
+
+    let (s, _, status) = h.send(get("/api/v1/auth/mfa", &session)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(status["enrolled"], false);
+
+    // Confirming before starting is a conflict; a wrong code is refused.
+    let confirm = |code: &str| {
+        authed(
+            "POST",
+            "/api/v1/auth/mfa/enroll/confirm",
+            Some(json!({ "code": code })),
+            &session,
+            Some(&csrf),
+        )
+    };
+    assert_eq!(h.send(confirm("123456")).await.0, StatusCode::CONFLICT);
+    let (s, _, e) = h
+        .send(authed(
+            "POST",
+            "/api/v1/auth/mfa/enroll",
+            None,
+            &session,
+            Some(&csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let secret = e["secret"].as_str().unwrap_or_default().to_owned();
+    assert!(
+        e["otpauth_uri"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("otpauth://totp/Dhabok%20AI:mfa@example.com?secret=")
+    );
+    let wrong = if totp(&secret, 0) == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
+    let (s, _, body) = h.send(confirm(wrong)).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["code"], "invalid_mfa_code");
+
+    // The secret is stored sealed, never in clear.
+    let sealed: Vec<u8> = sqlx::query_scalar("SELECT secret_sealed FROM user_mfa_totp")
+        .fetch_one(&h.owner)
+        .await
+        .unwrap_or_default();
+    let plain = identity::mfa::base32_decode(&secret).unwrap_or_default();
+    assert!(!sealed.windows(plain.len()).any(|w| w == plain.as_slice()));
+
+    let (s, _, codes) = h.send(confirm(&totp(&secret, 0))).await;
+    assert_eq!(s, StatusCode::OK, "{codes}");
+    let codes: Vec<String> = codes["recovery_codes"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(codes.len(), 10);
+    let (_, _, status) = h.send(get("/api/v1/auth/mfa", &session)).await;
+    assert_eq!(status["enrolled"], true);
+    assert_eq!(status["session_verified"], true);
+    // A second enrollment is refused.
+    let (s, _, _) = h
+        .send(authed(
+            "POST",
+            "/api/v1/auth/mfa/enroll",
+            None,
+            &session,
+            Some(&csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // A new sign-in starts unverified. The code already used is refused
+    // (replay); the next step's code works once.
+    let (second, second_csrf) = h.sign_in_again(email).await;
+    let (_, _, status) = h.send(get("/api/v1/auth/mfa", &second)).await;
+    assert_eq!(status["session_verified"], false);
+    let verify = |s: &str, c: &str, code: &str| {
+        authed(
+            "POST",
+            "/api/v1/auth/mfa/verify",
+            Some(json!({ "code": code })),
+            s,
+            Some(c),
+        )
+    };
+    assert_eq!(
+        h.send(verify(&second, &second_csrf, &totp(&secret, 0)))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        h.send(verify(&second, &second_csrf, &totp(&secret, 1)))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, _, status) = h.send(get("/api/v1/auth/mfa", &second)).await;
+    assert_eq!(status["session_verified"], true);
+
+    // A recovery code works once, in any letter case.
+    let (third, third_csrf) = h.sign_in_again(email).await;
+    let code = codes[0].to_uppercase();
+    assert_eq!(
+        h.send(verify(&third, &third_csrf, &code)).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (fourth, fourth_csrf) = h.sign_in_again(email).await;
+    assert_eq!(
+        h.send(verify(&fourth, &fourth_csrf, &code)).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let (_, _, status) = h.send(get("/api/v1/auth/mfa", &fourth)).await;
+    assert_eq!(status["recovery_codes_left"], 9);
+
+    // Every outcome is in the security log.
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action || ':' || outcome FROM security_events WHERE action LIKE 'mfa.%' ORDER BY created_at",
+    )
+    .fetch_all(&h.owner)
+    .await
+    .unwrap_or_default();
+    for expected in [
+        "mfa.enroll_started:success",
+        "mfa.failed:failure",
+        "mfa.enrolled:success",
+        "mfa.verified:success",
+        "mfa.recovery_code_used:success",
+    ] {
+        assert!(
+            actions.iter().any(|a| a == expected),
+            "missing {expected} in {actions:?}"
+        );
+    }
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn admin_needs_a_staff_role_and_two_step_verification() {
+    let h = Harness::new().await;
+    let (owner, owner_csrf) = h.signed_in("owner@example.com").await;
+    let (member, member_csrf) = h.signed_in("member@example.com").await;
+
+    // Not signed in: 401. Signed in without a staff role: 403 forbidden.
+    let (s, _, _) = h
+        .send(
+            Request::get("/api/v1/admin/me")
+                .body(Body::empty())
+                .unwrap_or_default(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _, body) = h.send(get("/api/v1/admin/me", &member)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["code"], "forbidden");
+
+    // The first owner comes from the command line, for a verified account only.
+    use admin::bootstrap::{OwnerGrant, grant_platform_owner};
+    assert!(matches!(
+        grant_platform_owner(&h.owner, "nobody@example.com").await,
+        Err(admin::AdminError::NotFound)
+    ));
+    let granted = grant_platform_owner(&h.owner, "OWNER@example.com").await;
+    assert!(matches!(granted, Ok(OwnerGrant::Granted(_))), "{granted:?}");
+    assert!(matches!(
+        grant_platform_owner(&h.owner, "owner@example.com").await,
+        Ok(OwnerGrant::AlreadyOwner(_))
+    ));
+
+    // Staff without two-step verification: 403 mfa_required, telling the app
+    // whether to show setup or the code prompt.
+    let (s, _, body) = h.send(get("/api/v1/admin/me", &owner)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["code"], "mfa_required");
+    assert_eq!(body["error"]["details"]["enrolled"], false);
+    h.enroll(&owner, &owner_csrf).await;
+
+    let (s, _, me) = h.send(get("/api/v1/admin/me", &owner)).await;
+    assert_eq!(s, StatusCode::OK, "{me}");
+    assert_eq!(me["roles"], json!(["platform_owner"]));
+    assert!(me["permissions"].as_array().is_some_and(|p| p.len() == 10));
+
+    // Users: search, details.
+    let (s, _, users) = h.send(get("/api/v1/admin/users?q=member%40", &owner)).await;
+    assert_eq!(s, StatusCode::OK, "{users}");
+    assert_eq!(users["total"], 1);
+    let member_id = users["items"][0]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let (s, _, detail) = h
+        .send(get(&format!("/api/v1/admin/users/{member_id}"), &owner))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(detail["active_sessions"], 1);
+    let (_, _, all) = h.send(get("/api/v1/admin/users", &owner)).await;
+    assert_eq!(all["total"], 2);
+
+    // The member creates an organization; staff see it across tenants.
+    let (s, _, tenant) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Rivers School" })),
+            &member,
+            Some(&member_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED);
+    let tenant_id = tenant["id"].as_str().unwrap_or_default().to_owned();
+    let (_, _, tenants) = h.send(get("/api/v1/admin/tenants?q=rivers", &owner)).await;
+    assert_eq!(tenants["total"], 1);
+    assert_eq!(tenants["items"][0]["member_count"], 1);
+
+    // Suspending hides it from its members; reactivating brings it back.
+    let status = |path: String, value: &str| {
+        authed(
+            "POST",
+            &path,
+            Some(json!({ "status": value })),
+            &owner,
+            Some(&owner_csrf),
+        )
+    };
+    let tenant_status = format!("/api/v1/admin/tenants/{tenant_id}/status");
+    assert_eq!(
+        h.send(status(tenant_status.clone(), "suspended")).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        h.send(get(&format!("/api/v1/tenants/{tenant_id}"), &member))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.send(status(tenant_status.clone(), "active")).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        h.send(get(&format!("/api/v1/tenants/{tenant_id}"), &member))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        h.send(status(tenant_status, "deleted")).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    // Without the CSRF header, a change is refused.
+    let (s, _, _) = h
+        .send(authed(
+            "POST",
+            &format!("/api/v1/admin/users/{member_id}/status"),
+            Some(json!({ "status": "disabled" })),
+            &owner,
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    // Staff can't disable themselves.
+    let owner_id = me["user"]["id"].as_str().unwrap_or_default().to_owned();
+    let (s, _, _) = h
+        .send(status(
+            format!("/api/v1/admin/users/{owner_id}/status"),
+            "disabled",
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    // Disabling an account signs it out at once.
+    let (s, _, _) = h
+        .send(status(
+            format!("/api/v1/admin/users/{member_id}/status"),
+            "disabled",
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(
+        h.send(get("/api/v1/auth/session", &member)).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Roles come from the database; the customer list has no platform roles.
+    let (_, _, roles) = h.send(get("/api/v1/admin/roles", &owner)).await;
+    assert_eq!(roles[0]["key"], "billing_admin");
+    let (s, _, assignable) = h.send(get("/api/v1/roles", &owner)).await;
+    assert_eq!(s, StatusCode::OK);
+    let keys: Vec<&str> = assignable
+        .as_array()
+        .map(|a| a.iter().filter_map(|r| r["key"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(keys.first(), Some(&"tenant_owner"));
+    assert!(keys.contains(&"member") && keys.contains(&"builder"));
+    assert!(!keys.iter().any(|k| k.starts_with("platform")));
+
+    // Every change is in the platform audit log, newest first, with the actor.
+    let (_, _, events) = h.send(get("/api/v1/admin/audit-events", &owner)).await;
+    let actions: Vec<&str> = events
+        .as_array()
+        .map(|a| a.iter().filter_map(|e| e["action"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(
+        actions,
+        [
+            "admin.user.status_changed",
+            "admin.tenant.status_changed",
+            "admin.tenant.status_changed",
+            "admin.staff_role.granted"
+        ]
+    );
+    assert_eq!(events[0]["actor_email"], "owner@example.com");
+    assert_eq!(events[0]["details"]["sessions_revoked"], 1);
+    assert_eq!(events[3]["actor_label"], "cli");
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn database_roles_keep_admin_and_app_apart() {
+    let h = Harness::new().await;
+    let fails = |pool: &PgPool, sql: &'static str| {
+        let pool = pool.clone();
+        async move { sqlx::query(sql).fetch_all(&pool).await.is_err() }
+    };
+    // The admin role can't read secrets or tokens, or change other columns.
+    assert!(fails(&h.admin_pool, "SELECT secret_sealed FROM user_mfa_totp").await);
+    assert!(fails(&h.admin_pool, "SELECT code_hash FROM mfa_recovery_codes").await);
+    assert!(fails(&h.admin_pool, "SELECT token_hash FROM sessions").await);
+    assert!(fails(&h.admin_pool, "SELECT password_hash FROM user_identities").await);
+    assert!(fails(&h.admin_pool, "UPDATE users SET email = 'x@example.com'").await);
+    assert!(fails(&h.admin_pool, "DELETE FROM tenants").await);
+    assert!(fails(&h.admin_pool, "SELECT * FROM teams").await);
+    assert!(
+        !fails(
+            &h.admin_pool,
+            "SELECT user_id, confirmed_at FROM user_mfa_totp"
+        )
+        .await
+    );
+    // The audit log is append-only, even for the owner connection.
+    sqlx::query(
+        "INSERT INTO platform_audit_events (id, actor_label, action) VALUES ($1, 'cli', 'test')",
+    )
+    .bind(Uuid::now_v7())
+    .execute(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(fails(&h.owner, "DELETE FROM platform_audit_events").await);
+    assert!(fails(&h.owner, "UPDATE platform_audit_events SET action = 'x'").await);
+    assert!(
+        fails(
+            &h.admin_pool,
+            "UPDATE platform_audit_events SET action = 'x'"
+        )
+        .await
+    );
+    // The customer app's queries can't see staff records.
+    assert!(fails(&h.pool, "SELECT * FROM platform_audit_events").await);
+    // Note: both pools log in as the database owner and then `SET ROLE`, so
+    // the roles guard against mistakes in our own queries, not against
+    // injected SQL (which could `RESET ROLE`). Production should log in as
+    // separate LOGIN users per role; see the go-live checklist.
+    // Row-level security is unchanged for the app: no tenant context, no rows.
+    sqlx::query("INSERT INTO users (id, email, display_name) VALUES ($1, 'x@example.com', 'X')")
+        .bind(Uuid::now_v7())
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM tenants")
+        .fetch_one(&h.pool)
+        .await
+        .unwrap_or(-1);
+    assert_eq!(n, 0);
     h.drop().await;
 }

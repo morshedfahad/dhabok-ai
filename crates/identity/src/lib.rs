@@ -9,6 +9,7 @@
 pub mod accounts;
 pub mod email;
 pub mod error;
+pub mod mfa;
 pub mod password;
 pub mod retention;
 pub mod security;

@@ -44,6 +44,11 @@ expression = "LicenseRef-Proprietary"
 license-files = []
 
 [[licenses.clarify]]
+crate = "admin"
+expression = "LicenseRef-Proprietary"
+license-files = []
+
+[[licenses.clarify]]
 crate = "infrastructure"
 expression = "LicenseRef-Proprietary"
 license-files = []
