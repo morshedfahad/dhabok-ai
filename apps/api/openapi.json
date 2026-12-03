@@ -66,6 +66,184 @@
         }
       }
     },
+    "/api/v1/admin/branding": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Brand colours and which logos are set. Needs `admin.settings.read`.",
+        "operationId": "get_branding",
+        "responses": {
+          "200": {
+            "description": "Branding",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrandingView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/branding/colors": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Save the brand colours. Each must be readable on the page and card\nbackgrounds of its theme (WCAG AA). Needs `admin.settings.manage`.",
+        "operationId": "update_colors",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ColorsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invalid` or `low_contrast`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/branding/logo/{variant}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Upload a logo: the request body is the file itself, with its\n`Content-Type` (`image/png`, `image/webp` or `image/svg+xml`), up to\n256 KB. Needs `admin.settings.manage`.",
+        "operationId": "upload_logo",
+        "parameters": [
+          {
+            "name": "variant",
+            "in": "path",
+            "description": "`light` or `dark`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`unsupported_type`, `too_large` or `unsafe_svg`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Remove a logo; the site shows its name instead. Needs `admin.settings.manage`.",
+        "operationId": "delete_logo",
+        "parameters": [
+          {
+            "name": "variant",
+            "in": "path",
+            "description": "`light` or `dark`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such logo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/email-templates": {
       "get": {
         "tags": [
@@ -1731,6 +1909,44 @@
         }
       }
     },
+    "/api/v1/site/logo/{variant}": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "A logo image. Served with a strict sandbox policy, so even an SVG opened\ndirectly can't run anything (SVGs are also checked on upload).",
+        "operationId": "logo",
+        "parameters": [
+          {
+            "name": "variant",
+            "in": "path",
+            "description": "`light` or `dark`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image: PNG, WebP or SVG",
+            "content": {
+              "image/png": {}
+            }
+          },
+          "404": {
+            "description": "No logo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants": {
       "get": {
         "tags": [
@@ -2779,6 +2995,45 @@
           }
         }
       },
+      "BrandingView": {
+        "type": "object",
+        "description": "Branding as the settings page shows it.",
+        "required": [
+          "logo_max_bytes"
+        ],
+        "properties": {
+          "logo_dark": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logo_light": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The logo's public address, or none."
+          },
+          "logo_max_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "primary_dark": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "primary_light": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`#rrggbb`, or none for the built-in colour."
+          }
+        }
+      },
       "CheckStatus": {
         "type": "string",
         "description": "State of one dependency.",
@@ -2796,6 +3051,25 @@
           "code": {
             "type": "string",
             "description": "Six digits from the app, or a recovery code like `abcd-efgh-ijkl`."
+          }
+        }
+      },
+      "ColorsRequest": {
+        "type": "object",
+        "properties": {
+          "primary_dark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`#rrggbb` for dark mode; empty or missing for the built-in colour."
+          },
+          "primary_light": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`#rrggbb` for light mode; empty or missing for the built-in colour."
           }
         }
       },
@@ -3478,6 +3752,47 @@
           }
         }
       },
+      "SiteBrand": {
+        "type": "object",
+        "properties": {
+          "dark": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SiteColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "light": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SiteColor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SiteColor": {
+        "type": "object",
+        "description": "Brand colour for one theme, with the text colour for buttons filled with it.",
+        "required": [
+          "primary",
+          "primary_fg"
+        ],
+        "properties": {
+          "primary": {
+            "type": "string"
+          },
+          "primary_fg": {
+            "type": "string"
+          }
+        }
+      },
       "SiteLanguage": {
         "type": "object",
         "description": "A language people can choose.",
@@ -3493,6 +3808,23 @@
           "native_name": {
             "type": "string",
             "description": "The name in the language itself, for language menus."
+          }
+        }
+      },
+      "SiteLogos": {
+        "type": "object",
+        "properties": {
+          "dark": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "light": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -3528,9 +3860,15 @@
           "name",
           "languages",
           "default_language",
-          "sign_up"
+          "sign_up",
+          "brand",
+          "logo"
         ],
         "properties": {
+          "brand": {
+            "$ref": "#/components/schemas/SiteBrand",
+            "description": "Brand colours that replace the built-in ones; absent for the default."
+          },
           "default_language": {
             "type": "string"
           },
@@ -3540,6 +3878,10 @@
               "$ref": "#/components/schemas/SiteLanguage"
             },
             "description": "Languages that are turned on, in menu order."
+          },
+          "logo": {
+            "$ref": "#/components/schemas/SiteLogos",
+            "description": "Logo addresses (versioned, so they can be cached); absent for none."
           },
           "name": {
             "type": "string"

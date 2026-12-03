@@ -9,6 +9,7 @@
     "./api-client": "./src/api-client.ts",
     "./api-error": "./src/api-error.ts",
     "./api-proxy": "./src/api-proxy.ts",
+    "./brand": "./src/brand.ts",
     "./button": "./src/button.tsx",
     "./card": "./src/card.tsx",
     "./cn": "./src/cn.ts",
@@ -18,6 +19,7 @@
     "./safe-next": "./src/safe-next.ts",
     "./scroll-region": "./src/scroll-region.tsx",
     "./secure-cookie": "./src/secure-cookie.ts",
+    "./site-logo": "./src/site-logo.tsx",
     "./types": "./src/types.ts",
     "./use-api-form": "./src/use-api-form.ts"
   },

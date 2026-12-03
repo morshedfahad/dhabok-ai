@@ -6,12 +6,16 @@
 
 use std::time::Duration;
 
+use admin::branding::BrandingView;
 use admin::languages::LanguageView;
 use admin::settings::{EmailUpdate, PasswordChange, SettingsView, TestEmailResult};
 use admin::templates::{TemplateDetail, TemplateDraft, TemplatePreview, TemplateSummary};
 use axum::Json;
+use axum::body::Bytes;
 use axum::extract::{Path, State};
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
+use axum::http::header::CONTENT_TYPE;
 use axum::response::{IntoResponse as _, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -382,6 +386,115 @@ pub async fn update_language(
         &request_meta(&meta),
     )
     .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Brand colours and which logos are set. Needs `admin.settings.read`.
+#[utoipa::path(get, path = "/api/v1/admin/branding", tag = "admin",
+    responses(
+        (status = 200, description = "Branding", body = BrandingView),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn get_branding(
+    State(state): State<AppState>,
+    staff: Staff,
+) -> Result<Json<BrandingView>, ApiError> {
+    let mut conn = admin_conn(&state).await?;
+    Ok(Json(admin::branding::get(&mut conn, &staff.access).await?))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ColorsRequest {
+    /// `#rrggbb` for light mode; empty or missing for the built-in colour.
+    pub primary_light: Option<String>,
+    /// `#rrggbb` for dark mode; empty or missing for the built-in colour.
+    pub primary_dark: Option<String>,
+}
+
+/// Save the brand colours. Each must be readable on the page and card
+/// backgrounds of its theme (WCAG AA). Needs `admin.settings.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/branding/colors", tag = "admin", request_body = ColorsRequest,
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 422, description = "`invalid` or `low_contrast`", body = platform_core::ErrorEnvelope)))]
+pub async fn update_colors(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Json(body): Json<ColorsRequest>,
+) -> Result<Response, ApiError> {
+    let mut tx = admin_tx(&state).await?;
+    admin::branding::update_colors(
+        &mut tx,
+        &staff.access,
+        body.primary_light.as_deref(),
+        body.primary_dark.as_deref(),
+        &request_meta(&meta),
+    )
+    .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+fn variant(value: &str) -> Result<settings::branding::LogoVariant, ApiError> {
+    settings::branding::LogoVariant::parse(value)
+        .ok_or_else(|| ApiError::new(platform_core::ErrorCode::NotFound))
+}
+
+/// Upload a logo: the request body is the file itself, with its
+/// `Content-Type` (`image/png`, `image/webp` or `image/svg+xml`), up to
+/// 256 KB. Needs `admin.settings.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/branding/logo/{variant}", tag = "admin",
+    params(("variant" = String, Path, description = "`light` or `dark`")),
+    request_body(content = Vec<u8>, content_type = "image/png"),
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 422, description = "`unsupported_type`, `too_large` or `unsafe_svg`", body = platform_core::ErrorEnvelope)))]
+pub async fn upload_logo(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Path(which): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let which = variant(&which)?;
+    let declared = headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let mut tx = admin_tx(&state).await?;
+    admin::branding::upload_logo(
+        &mut tx,
+        &staff.access,
+        which,
+        declared,
+        &body,
+        &request_meta(&meta),
+    )
+    .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Remove a logo; the site shows its name instead. Needs `admin.settings.manage`.
+#[utoipa::path(delete, path = "/api/v1/admin/branding/logo/{variant}", tag = "admin",
+    params(("variant" = String, Path, description = "`light` or `dark`")),
+    responses(
+        (status = 204, description = "Removed"),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 404, description = "No such logo", body = platform_core::ErrorEnvelope)))]
+pub async fn delete_logo(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Path(which): Path<String>,
+) -> Result<Response, ApiError> {
+    let which = variant(&which)?;
+    let mut tx = admin_tx(&state).await?;
+    admin::branding::delete_logo(&mut tx, &staff.access, which, &request_meta(&meta)).await?;
     tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

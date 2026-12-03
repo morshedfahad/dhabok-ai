@@ -75,6 +75,25 @@
   }
 }
 
+/* Logos: show the one for the active theme (see site-logo.tsx). */
+.logo-dark {
+  display: none;
+}
+:root[data-theme="dark"] .logo-light {
+  display: none;
+}
+:root[data-theme="dark"] .logo-dark {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] .logo-light {
+    display: none;
+  }
+  :root[data-theme="system"] .logo-dark {
+    display: block;
+  }
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);

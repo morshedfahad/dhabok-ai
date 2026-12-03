@@ -32,6 +32,29 @@ pub struct SiteView {
     pub default_language: String,
     /// `open` or `invite_only`.
     pub sign_up: String,
+    /// Brand colours that replace the built-in ones; absent for the default.
+    pub brand: SiteBrand,
+    /// Logo addresses (versioned, so they can be cached); absent for none.
+    pub logo: SiteLogos,
+}
+
+/// Brand colour for one theme, with the text colour for buttons filled with it.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SiteColor {
+    pub primary: String,
+    pub primary_fg: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SiteBrand {
+    pub light: Option<SiteColor>,
+    pub dark: Option<SiteColor>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SiteLogos {
+    pub light: Option<String>,
+    pub dark: Option<String>,
 }
 
 fn settings_error(err: settings::SettingsError) -> ApiError {
@@ -54,6 +77,18 @@ pub async fn site(State(state): State<AppState>) -> Result<Response, ApiError> {
         .await
         .map_err(settings_error)?;
     let sign_up = settings::sign_up(pool).await.map_err(settings_error)?;
+    let (light, dark) = settings::branding::brand_colors(pool)
+        .await
+        .map_err(settings_error)?
+        .resolved();
+    let logos = settings::branding::logo_versions(pool)
+        .await
+        .map_err(settings_error)?;
+    let color = |c: settings::branding::ThemeColor| SiteColor {
+        primary: c.primary,
+        primary_fg: c.primary_fg,
+    };
+
     let default_language = languages
         .iter()
         .find(|l| l.is_default)
@@ -70,6 +105,54 @@ pub async fn site(State(state): State<AppState>) -> Result<Response, ApiError> {
             .collect(),
         default_language,
         sign_up: sign_up.mode.as_str().to_owned(),
+        brand: SiteBrand {
+            light: light.map(color),
+            dark: dark.map(color),
+        },
+        logo: SiteLogos {
+            light: logos.url(settings::branding::LogoVariant::Light),
+            dark: logos.url(settings::branding::LogoVariant::Dark),
+        },
     };
     Ok(([(CACHE_CONTROL, "public, max-age=15")], Json(view)).into_response())
+}
+
+/// A logo image. Served with a strict sandbox policy, so even an SVG opened
+/// directly can't run anything (SVGs are also checked on upload).
+#[utoipa::path(get, path = "/api/v1/site/logo/{variant}", tag = "system",
+    params(("variant" = String, Path, description = "`light` or `dark`")),
+    responses(
+        (status = 200, description = "The image: PNG, WebP or SVG", content_type = "image/png"),
+        (status = 404, description = "No logo", body = platform_core::ErrorEnvelope)))]
+pub async fn logo(
+    State(state): State<AppState>,
+    axum::extract::Path(variant): axum::extract::Path<String>,
+    headers: axum::http::HeaderMap,
+) -> Result<Response, ApiError> {
+    use axum::http::StatusCode;
+    use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
+    let not_found = || ApiError::new(platform_core::ErrorCode::NotFound);
+    let variant = settings::branding::LogoVariant::parse(&variant).ok_or_else(not_found)?;
+    let pool = &auth_state(&state)?.pool;
+    let logo = settings::branding::logo(pool, variant)
+        .await
+        .map_err(settings_error)?
+        .ok_or_else(not_found)?;
+    let etag = format!("\"{}\"", logo.sha256_hex);
+    let cache = [
+        (CACHE_CONTROL, "public, max-age=300".to_owned()),
+        (ETAG, etag.clone()),
+        (
+            CONTENT_SECURITY_POLICY,
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox".to_owned(),
+        ),
+    ];
+    if headers
+        .get(IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v == etag)
+    {
+        return Ok((StatusCode::NOT_MODIFIED, cache).into_response());
+    }
+    Ok((cache, [(CONTENT_TYPE, logo.content_type)], logo.data).into_response())
 }

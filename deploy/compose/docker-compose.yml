@@ -52,6 +52,10 @@ services:
   postgres:
     # PostgreSQL 18 with pgvector available for Phase 6.
     image: pgvector/pgvector:0.8.7-pg18-trixie
+    # A small init as process 1 reaps orphaned processes. Without it, a health
+    # check that times out leaves pg_isready to the postmaster, which treats
+    # its exit as a crashed backend and restarts every connection.
+    init: true
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -59,7 +63,8 @@ services:
     ports: ["127.0.0.1:${DHABOK_POSTGRES_PORT:-5442}:5432"]
     volumes: [postgres-data:/var/lib/postgresql]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # `exec` so no shell stays behind as the check's parent.
+      test: ["CMD-SHELL", "exec pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 20

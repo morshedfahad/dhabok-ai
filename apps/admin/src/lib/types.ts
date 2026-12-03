@@ -147,3 +147,11 @@ export interface LanguageView {
   is_default: boolean;
   account_count: number;
 }
+
+export interface BrandingView {
+  primary_light: string | null;
+  primary_dark: string | null;
+  logo_light: string | null;
+  logo_dark: string | null;
+  logo_max_bytes: number;
+}
