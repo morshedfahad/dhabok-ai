@@ -17,6 +17,9 @@ pub enum TenancyError {
     /// The invitation is unknown, used, revoked, expired or for another email.
     #[error("invalid invitation")]
     InvalidInvitation,
+    /// The organization doesn't have this module (or it is switched off).
+    #[error("module not enabled")]
+    ModuleNotEnabled(&'static str),
     #[error("database error")]
     Database(#[from] sqlx::Error),
 }

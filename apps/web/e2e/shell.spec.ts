@@ -28,6 +28,8 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 async function expectAccessible(page: Page) {
+  // After router.refresh() the title is briefly absent while it streams back.
+  await expect(page).toHaveTitle(/\S/);
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();

@@ -15,7 +15,8 @@ use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
-    admin as admin_routes, admin_settings, auth as auth_routes, health, mfa, site, tenancy,
+    admin as admin_routes, admin_modules, admin_settings, auth as auth_routes, health, mfa, site,
+    tenancy,
 };
 use crate::state::AppState;
 
@@ -68,6 +69,28 @@ fn admin_router() -> Router<AppState> {
             "/tenants/{tenant_id}/status",
             post(admin_routes::set_tenant_status),
         )
+        .route(
+            "/tenants/{tenant_id}/modules",
+            get(admin_modules::tenant_modules),
+        )
+        .route(
+            "/tenants/{tenant_id}/bundles/{bundle_id}",
+            put(admin_modules::grant_bundle).delete(admin_modules::revoke_bundle),
+        )
+        .route(
+            "/tenants/{tenant_id}/modules/{key}",
+            put(admin_modules::grant_module).delete(admin_modules::revoke_module),
+        )
+        .route("/modules", get(admin_modules::list_modules))
+        .route("/modules/{key}", put(admin_modules::update_module))
+        .route(
+            "/bundles",
+            get(admin_modules::list_bundles).post(admin_modules::create_bundle),
+        )
+        .route(
+            "/bundles/{bundle_id}",
+            get(admin_modules::get_bundle).put(admin_modules::update_bundle),
+        )
         .route("/roles", get(admin_routes::list_roles))
         .route("/audit-events", get(admin_routes::audit_events))
         .route("/settings", get(admin_settings::get_settings))
@@ -107,6 +130,8 @@ fn tenancy_router() -> Router<AppState> {
         )
         .route(T, get(tenancy::get_tenant))
         .route(&format!("{T}/audit-events"), get(tenancy::audit_events))
+        .route(&format!("{T}/modules"), get(tenancy::tenant_modules))
+        .route(&format!("{T}/navigation"), get(tenancy::tenant_navigation))
         .route(
             &format!("{T}/workspaces"),
             get(tenancy::list_workspaces).post(tenancy::create_workspace),

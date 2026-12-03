@@ -244,6 +244,221 @@
         }
       }
     },
+    "/api/v1/admin/bundles": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every bundle. Needs `admin.modules.read`.",
+        "operationId": "list_bundles",
+        "responses": {
+          "200": {
+            "description": "Bundles: active first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BundleView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Create a bundle. Needs `admin.modules.manage`.",
+        "operationId": "create_bundle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BundleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`key_taken`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/bundles/{bundle_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One bundle. Needs `admin.modules.read`.",
+        "operationId": "get_bundle",
+        "parameters": [
+          {
+            "name": "bundle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Change a bundle. Organizations that have it get the new set of modules\nat once. The key can't change. Needs `admin.modules.manage`.",
+        "operationId": "update_bundle",
+        "parameters": [
+          {
+            "name": "bundle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BundleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/email-templates": {
       "get": {
         "tags": [
@@ -642,6 +857,104 @@
         }
       }
     },
+    "/api/v1/admin/modules": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The module catalogue. Needs `admin.modules.read`.",
+        "operationId": "list_modules",
+        "responses": {
+          "200": {
+            "description": "Modules, in order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminModuleView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/modules/{key}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Edit a module's names, description, order, and whether it is switched on.\nSwitching a module off removes it from every organization until it is\nswitched on again. Needs `admin.modules.manage`.",
+        "operationId": "update_module",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such module",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid name or description",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/roles": {
       "get": {
         "tags": [
@@ -972,6 +1285,278 @@
           },
           "403": {
             "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tenants/{tenant_id}/bundles/{bundle_id}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Give an organization a bundle. Needs `admin.tenants.manage`.",
+        "operationId": "grant_bundle",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bundle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Given (or already had it)"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization or bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`bundle_archived`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Take a bundle away from an organization. Needs `admin.tenants.manage`.",
+        "operationId": "revoke_bundle",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bundle_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "It doesn't have that bundle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tenants/{tenant_id}/modules": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "An organization's bundles and modules. Needs `admin.tenants.read`.",
+        "operationId": "tenant_modules",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the organization has",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantModulesView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tenants/{tenant_id}/modules/{key}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Give an organization one module on its own. Needs `admin.tenants.manage`.",
+        "operationId": "grant_module",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Given (or already had it)"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such organization or module",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Take a single module away. Modules that come with a bundle stay until\nthe bundle is removed. Needs `admin.tenants.manage`.",
+        "operationId": "revoke_module",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "It doesn't have that module on its own",
             "content": {
               "application/json": {
                 "schema": {
@@ -2372,6 +2957,89 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/modules": {
+      "get": {
+        "tags": [
+          "tenancy"
+        ],
+        "summary": "The organization's bundles, and every module with whether it has it.\nAny member may look.",
+        "operationId": "tenant_modules",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantModules"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/navigation": {
+      "get": {
+        "tags": [
+          "tenancy"
+        ],
+        "summary": "The organization's menu for the caller, from their permissions and the\norganization's modules.",
+        "operationId": "tenant_navigation",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NavEntry"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/workspaces": {
       "get": {
         "tags": [
@@ -2764,6 +3432,47 @@
           }
         }
       },
+      "AdminModuleView": {
+        "type": "object",
+        "description": "A module, as staff see it.",
+        "required": [
+          "key",
+          "name",
+          "description",
+          "shipped",
+          "available",
+          "sort_order",
+          "tenant_count"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Switched on: organizations that have it can use it."
+          },
+          "description": {
+            "type": "object"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "object"
+          },
+          "shipped": {
+            "type": "boolean",
+            "description": "This version contains the module's code."
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "tenant_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Organizations that have it, through a bundle or on its own."
+          }
+        }
+      },
       "AdminTenantView": {
         "type": "object",
         "description": "One organization.",
@@ -3034,6 +3743,119 @@
           }
         }
       },
+      "BundleInput": {
+        "type": "object",
+        "description": "A new bundle, or a change to one (`key` is set only on creation).",
+        "required": [
+          "name",
+          "modules"
+        ],
+        "properties": {
+          "description": {
+            "type": "object"
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short address-safe name, like `starter`. Fixed once created."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "object"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`active` (default) or `archived`."
+          }
+        }
+      },
+      "BundleRef": {
+        "type": "object",
+        "description": "A bundle, as members see it.",
+        "required": [
+          "key",
+          "name"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "object"
+          }
+        }
+      },
+      "BundleView": {
+        "type": "object",
+        "description": "A bundle, as staff see it.",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "description",
+          "status",
+          "is_default",
+          "sort_order",
+          "modules",
+          "tenant_count"
+        ],
+        "properties": {
+          "description": {
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "Given to every new organization."
+          },
+          "key": {
+            "type": "string"
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Module keys, in catalogue order."
+          },
+          "name": {
+            "type": "object"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "description": "`active` or `archived`."
+          },
+          "tenant_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Organizations that have it."
+          }
+        }
+      },
       "CheckStatus": {
         "type": "string",
         "description": "State of one dependency.",
@@ -3300,6 +4122,7 @@
           "mfa_required",
           "invalid_mfa_code",
           "sign_up_closed",
+          "module_not_enabled",
           "forbidden",
           "not_found",
           "conflict",
@@ -3544,6 +4367,81 @@
           "session_verified": {
             "type": "boolean",
             "description": "This session has passed two-step verification."
+          }
+        }
+      },
+      "ModuleUpdate": {
+        "type": "object",
+        "description": "A change to a module.",
+        "required": [
+          "name",
+          "description",
+          "available",
+          "sort_order"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "object"
+          },
+          "name": {
+            "type": "object"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ModuleView": {
+        "type": "object",
+        "description": "One module of the catalogue, and whether this organization has it.",
+        "required": [
+          "key",
+          "name",
+          "description",
+          "enabled",
+          "bundles",
+          "direct"
+        ],
+        "properties": {
+          "bundles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundleRef"
+            },
+            "description": "The organization's bundles that include it."
+          },
+          "description": {
+            "type": "object"
+          },
+          "direct": {
+            "type": "boolean",
+            "description": "Given on its own, outside a bundle."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "object"
+          }
+        }
+      },
+      "NavEntry": {
+        "type": "object",
+        "description": "One entry of an organization's menu.",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "`workspaces`, `members`, `modules`, `audit`, or `module:<key>`."
           }
         }
       },
@@ -4096,6 +4994,112 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "TenantBundle": {
+        "type": "object",
+        "description": "A bundle an organization has.",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "source",
+          "since"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "object"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "description": "`default` (at sign-up) or `staff`."
+          }
+        }
+      },
+      "TenantModule": {
+        "type": "object",
+        "description": "A module an organization has on its own.",
+        "required": [
+          "key",
+          "source",
+          "since"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
+      "TenantModules": {
+        "type": "object",
+        "description": "What an organization's modules page shows.",
+        "required": [
+          "bundles",
+          "modules"
+        ],
+        "properties": {
+          "bundles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundleRef"
+            },
+            "description": "The organization's bundles."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleView"
+            },
+            "description": "Every module this version offers, in catalogue order."
+          }
+        }
+      },
+      "TenantModulesView": {
+        "type": "object",
+        "description": "What an organization has.",
+        "required": [
+          "bundles",
+          "modules",
+          "enabled"
+        ],
+        "properties": {
+          "bundles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantBundle"
+            }
+          },
+          "enabled": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Modules it can use now: shipped, switched on, and reached either way."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantModule"
+            }
           }
         }
       },

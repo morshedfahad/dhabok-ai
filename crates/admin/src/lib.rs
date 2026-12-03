@@ -19,6 +19,7 @@ pub mod bootstrap;
 pub mod branding;
 pub mod error;
 pub mod languages;
+pub mod modules;
 pub mod roles;
 pub mod settings;
 pub mod templates;

@@ -16,6 +16,7 @@ pub mod context;
 pub mod error;
 pub mod invitations;
 pub mod members;
+pub mod modules;
 pub mod slug;
 pub mod teams;
 pub mod tenants;

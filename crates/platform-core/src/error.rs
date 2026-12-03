@@ -25,6 +25,8 @@ pub enum ErrorCode {
     InvalidMfaCode,
     /// New accounts need an invitation (the sign-up policy).
     SignUpClosed,
+    /// The organization doesn't have the module this belongs to.
+    ModuleNotEnabled,
     Forbidden,
     NotFound,
     Conflict,
@@ -45,7 +47,7 @@ impl ErrorCode {
             Self::Unauthenticated | Self::InvalidCredentials => 401,
             Self::EmailNotVerified | Self::MfaRequired => 403,
             Self::InvalidMfaCode => 400,
-            Self::SignUpClosed | Self::Forbidden => 403,
+            Self::SignUpClosed | Self::ModuleNotEnabled | Self::Forbidden => 403,
             Self::NotFound => 404,
             Self::Conflict => 409,
             Self::PayloadTooLarge => 413,
@@ -69,6 +71,7 @@ impl ErrorCode {
             Self::MfaRequired => "Confirm it's you with two-step verification first.",
             Self::InvalidMfaCode => "That code is incorrect or has expired.",
             Self::SignUpClosed => "New accounts can only be created from an invitation.",
+            Self::ModuleNotEnabled => "Your organization doesn't have this module.",
             Self::Forbidden => "You don't have permission to do this.",
             Self::NotFound => "The requested resource was not found.",
             Self::Conflict => "The request conflicts with the current state.",

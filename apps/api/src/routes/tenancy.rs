@@ -39,6 +39,8 @@ impl From<TenancyError> for ApiError {
             })),
             TenancyError::Conflict(reason) => Self::new(ErrorCode::Conflict).with_details(json!({ "reason": reason })),
             TenancyError::InvalidInvitation => Self::new(ErrorCode::InvalidToken),
+            TenancyError::ModuleNotEnabled(module) => Self::new(ErrorCode::ModuleNotEnabled)
+                .with_details(json!({ "module": module })),
             TenancyError::Database(e) => Self::internal(&e),
         }
     }
@@ -163,6 +165,38 @@ pub async fn audit_events(
     let auth = auth_state(&state)?;
     Ok(Json(
         tenants::audit_log(&auth.pool, s.user.id, tenant_id, q.limit.unwrap_or(50)).await?,
+    ))
+}
+
+/// The organization's bundles, and every module with whether it has it.
+/// Any member may look.
+#[utoipa::path(get, path = "/api/v1/tenants/{tenant_id}/modules", tag = "tenancy",
+    params(("tenant_id" = Uuid, Path)),
+    responses((status = 200, body = tenancy::modules::TenantModules), (status = 404, body = platform_core::ErrorEnvelope)))]
+pub async fn tenant_modules(
+    State(state): State<AppState>,
+    RequireSession(s): RequireSession,
+    Path(tenant_id): Path<Uuid>,
+) -> Result<Json<tenancy::modules::TenantModules>, ApiError> {
+    let auth = auth_state(&state)?;
+    Ok(Json(
+        tenancy::modules::list(&auth.pool, s.user.id, tenant_id).await?,
+    ))
+}
+
+/// The organization's menu for the caller, from their permissions and the
+/// organization's modules.
+#[utoipa::path(get, path = "/api/v1/tenants/{tenant_id}/navigation", tag = "tenancy",
+    params(("tenant_id" = Uuid, Path)),
+    responses((status = 200, body = [tenancy::modules::NavEntry]), (status = 404, body = platform_core::ErrorEnvelope)))]
+pub async fn tenant_navigation(
+    State(state): State<AppState>,
+    RequireSession(s): RequireSession,
+    Path(tenant_id): Path<Uuid>,
+) -> Result<Json<Vec<tenancy::modules::NavEntry>>, ApiError> {
+    let auth = auth_state(&state)?;
+    Ok(Json(
+        tenancy::modules::navigation(&auth.pool, s.user.id, tenant_id).await?,
     ))
 }
 
