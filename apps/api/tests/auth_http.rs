@@ -2043,6 +2043,9 @@ async fn modules_bundles_and_entitlements() {
     h.drop().await;
 }
 
+/// The stand-in provider's key: obviously fake, low entropy.
+const FAKE_AZURE_KEY: &str = "fakefakefakefake";
+
 /// A stand-in for Azure OpenAI's v1 chat completions: checks the key and
 /// answers with fixed usage. Deployment `missing` answers 404.
 async fn fake_azure() -> String {
@@ -2052,7 +2055,7 @@ async fn fake_azure() -> String {
         axum::Json(body): axum::Json<Value>,
     ) -> axum::response::Response {
         use axum::response::IntoResponse as _;
-        if headers.get("api-key").and_then(|v| v.to_str().ok()) != Some("test-key-123456") {
+        if headers.get("api-key").and_then(|v| v.to_str().ok()) != Some(FAKE_AZURE_KEY) {
             return (
                 StatusCode::UNAUTHORIZED,
                 axum::Json(json!({ "error": { "code": "401" } })),
@@ -2114,7 +2117,7 @@ async fn ai_providers_models_and_usage() {
             .send(admin(
                 "POST",
                 "/api/v1/admin/ai/providers",
-                Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": bad, "api_key": "test-key-123456" })),
+                Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": bad, "api_key": FAKE_AZURE_KEY })),
             ))
             .await;
         assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
@@ -2206,7 +2209,7 @@ async fn ai_providers_models_and_usage() {
         .send(admin(
             "PUT",
             &format!("/api/v1/admin/ai/providers/{provider_id}"),
-            Some(json!({ "name": "Azure", "endpoint": endpoint, "enabled": true, "api_key": "test-key-123456" })),
+            Some(json!({ "name": "Azure", "endpoint": endpoint, "enabled": true, "api_key": FAKE_AZURE_KEY })),
         ))
         .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
