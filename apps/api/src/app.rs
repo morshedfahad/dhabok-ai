@@ -15,8 +15,8 @@ use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
-    admin as admin_routes, admin_modules, admin_settings, auth as auth_routes, health, mfa, site,
-    tenancy,
+    admin as admin_routes, admin_ai, admin_modules, admin_settings, auth as auth_routes, health,
+    mfa, site, tenancy,
 };
 use crate::state::AppState;
 
@@ -91,6 +91,23 @@ fn admin_router() -> Router<AppState> {
             "/bundles/{bundle_id}",
             get(admin_modules::get_bundle).put(admin_modules::update_bundle),
         )
+        .route(
+            "/ai/providers",
+            get(admin_ai::list_providers).post(admin_ai::create_provider),
+        )
+        .route(
+            "/ai/providers/{provider_id}",
+            get(admin_ai::get_provider).put(admin_ai::update_provider),
+        )
+        .route(
+            "/ai/models",
+            get(admin_ai::list_models).post(admin_ai::create_model),
+        )
+        .route(
+            "/ai/models/{model_id}",
+            get(admin_ai::get_model).put(admin_ai::update_model),
+        )
+        .route("/ai/models/{model_id}/test", post(admin_ai::test_model))
         .route("/roles", get(admin_routes::list_roles))
         .route("/audit-events", get(admin_routes::audit_events))
         .route("/settings", get(admin_settings::get_settings))

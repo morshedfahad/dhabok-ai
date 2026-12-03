@@ -19,7 +19,7 @@ use crate::tenants::require_member;
 
 /// Module keys, as in the `modules` table.
 pub mod keys {
-    pub const DOOTS: &str = "doots";
+    pub const AGENTS: &str = "agents";
     pub const KNOWLEDGE: &str = "knowledge";
     pub const WORKFLOWS: &str = "workflows";
     pub const TOOLS: &str = "tools";

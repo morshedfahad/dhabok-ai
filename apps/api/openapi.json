@@ -10,6 +10,484 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/admin/ai/models": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every model with its last 30 days of usage. Needs `admin.ai.read`.",
+        "operationId": "list_models",
+        "responses": {
+          "200": {
+            "description": "Models, default first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ModelView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Add a provider's deployment as a model. Needs `admin.ai.manage`.",
+        "operationId": "create_model",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`deployment_taken`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/models/{model_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One model. Needs `admin.ai.read`.",
+        "operationId": "get_model",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Change a model's name, prices, limits, on/off and default. Needs\n`admin.ai.manage`.",
+        "operationId": "update_model",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/models/{model_id}/test": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Send a short test message to the model and show its reply, tokens and\ncost. Works for switched-off models too. The call is recorded as usage.\nNeeds `admin.ai.manage`. At most 10 every 15 minutes.",
+        "operationId": "test_model",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tried; see `ok`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelTestResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such model",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`key_unreadable`: enter the key again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/providers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every AI provider. API keys are never returned. Needs `admin.ai.read`.",
+        "operationId": "list_providers",
+        "responses": {
+          "200": {
+            "description": "Providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Connect a provider. Azure OpenAI only: the endpoint must be an\n`https://<resource>.openai.azure.com` (or `.cognitiveservices.azure.com`)\naddress. The key is stored encrypted. Needs `admin.ai.manage`.",
+        "operationId": "create_provider",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/providers/{provider_id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One provider. Needs `admin.ai.read`.",
+        "operationId": "get_provider",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Change a provider. Leave `api_key` empty to keep the saved key; a new\nendpoint needs the key again. Needs `admin.ai.manage`.",
+        "operationId": "update_provider",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/audit-events": {
       "get": {
         "tags": [
@@ -4370,6 +4848,178 @@
           }
         }
       },
+      "ModelInput": {
+        "type": "object",
+        "description": "A model's settings, for create and update.",
+        "required": [
+          "name",
+          "enabled",
+          "is_default",
+          "input_price",
+          "output_price",
+          "max_output_tokens"
+        ],
+        "properties": {
+          "deployment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "input_price": {
+            "type": "string",
+            "description": "Decimal string, US dollars per million tokens."
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "output_price": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required on create; ignored on update (a deployment name can't change)."
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ModelTestResult": {
+        "type": "object",
+        "description": "The outcome of a test call.",
+        "required": [
+          "ok",
+          "reply",
+          "input_tokens",
+          "output_tokens",
+          "latency_ms",
+          "cost_usd"
+        ],
+        "properties": {
+          "cost_usd": {
+            "type": "string",
+            "description": "US dollars, as a decimal string."
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On failure: `key_rejected`, `deployment_not_found`, `rate_limited`,\n`rejected`, `unavailable` or `bad_response`."
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "provider_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider's own code, when it refused the request."
+          },
+          "reply": {
+            "type": "string",
+            "description": "The model's reply, shortened. Empty on failure."
+          }
+        }
+      },
+      "ModelView": {
+        "type": "object",
+        "description": "A model, as staff see it, with the last 30 days of usage.",
+        "required": [
+          "id",
+          "provider_id",
+          "provider_name",
+          "provider_enabled",
+          "deployment",
+          "name",
+          "enabled",
+          "is_default",
+          "input_price",
+          "output_price",
+          "max_output_tokens",
+          "sort_order",
+          "usage"
+        ],
+        "properties": {
+          "deployment": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "input_price": {
+            "type": "string",
+            "description": "US dollars per million input tokens, as a decimal string."
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "output_price": {
+            "type": "string",
+            "description": "US dollars per million output tokens, as a decimal string."
+          },
+          "provider_enabled": {
+            "type": "boolean"
+          },
+          "provider_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider_name": {
+            "type": "string"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/UsageSummary"
+          }
+        }
+      },
       "ModuleUpdate": {
         "type": "object",
         "description": "A change to a module.",
@@ -4442,6 +5092,123 @@
           "key": {
             "type": "string",
             "description": "`workspaces`, `members`, `modules`, `audit`, or `module:<key>`."
+          }
+        }
+      },
+      "ProviderInput": {
+        "type": "object",
+        "description": "A new provider.",
+        "required": [
+          "kind",
+          "name",
+          "endpoint",
+          "api_key"
+        ],
+        "properties": {
+          "api_key": {
+            "type": "string"
+          },
+          "api_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave empty for the v1 API, or a dated version like `2025-04-01-preview`."
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "Like `https://my-resource.openai.azure.com`."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`azure_openai`."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ProviderUpdate": {
+        "type": "object",
+        "description": "Changes to a provider. `api_key` empty or missing keeps the saved key.",
+        "required": [
+          "name",
+          "endpoint",
+          "enabled"
+        ],
+        "properties": {
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "api_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ProviderView": {
+        "type": "object",
+        "description": "A provider connection, as staff see it. The key is never returned.",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "endpoint",
+          "enabled",
+          "key_set",
+          "model_count",
+          "updated_at"
+        ],
+        "properties": {
+          "api_version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty: the provider's v1 API."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key_set": {
+            "type": "boolean",
+            "description": "Always true: a provider can't be saved without a key."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`azure_openai`."
+          },
+          "model_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -5218,6 +5985,39 @@
         "properties": {
           "token": {
             "type": "string"
+          }
+        }
+      },
+      "UsageSummary": {
+        "type": "object",
+        "description": "Totals for the last 30 days.",
+        "required": [
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd"
+        ],
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cost_usd": {
+            "type": "string",
+            "description": "US dollars, as a decimal string."
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },

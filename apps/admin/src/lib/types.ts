@@ -186,3 +186,48 @@ export interface TenantModulesView {
   modules: { key: string; source: string; since: string }[];
   enabled: string[];
 }
+
+export interface ProviderView {
+  id: string;
+  kind: "azure_openai";
+  name: string;
+  endpoint: string;
+  api_version: string | null;
+  enabled: boolean;
+  key_set: boolean;
+  model_count: number;
+  updated_at: string;
+}
+
+export interface ModelView {
+  id: string;
+  provider_id: string;
+  provider_name: string;
+  provider_enabled: boolean;
+  deployment: string;
+  name: string;
+  enabled: boolean;
+  is_default: boolean;
+  input_price: string;
+  output_price: string;
+  max_output_tokens: number;
+  sort_order: number;
+  usage: {
+    calls: number;
+    errors: number;
+    input_tokens: number;
+    output_tokens: number;
+    cost_usd: string;
+  };
+}
+
+export interface ModelTestResult {
+  ok: boolean;
+  reply: string;
+  error: string | null;
+  provider_code: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  latency_ms: number;
+  cost_usd: string;
+}

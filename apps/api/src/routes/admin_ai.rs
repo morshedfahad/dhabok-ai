@@ -1,0 +1,255 @@
+//! Admin Portal: AI providers and models (roadmap step 4, part A).
+
+use std::time::{Duration, Instant};
+
+use admin::ai::{
+    ModelInput, ModelTestResult, ModelView, ProviderInput, ProviderUpdate, ProviderView,
+};
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse as _, Response};
+use uuid::Uuid;
+
+use crate::auth::{ClientMeta, Limit, auth_state, enforce};
+use crate::error::ApiError;
+use crate::routes::admin::{DENIED, Staff, db_error, request_meta};
+use crate::routes::admin_settings::{admin_conn, admin_tx};
+use crate::state::AppState;
+
+/// Every AI provider. API keys are never returned. Needs `admin.ai.read`.
+#[utoipa::path(get, path = "/api/v1/admin/ai/providers", tag = "admin",
+    responses(
+        (status = 200, description = "Providers", body = [ProviderView]),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn list_providers(
+    State(state): State<AppState>,
+    staff: Staff,
+) -> Result<Json<Vec<ProviderView>>, ApiError> {
+    let mut conn = admin_conn(&state).await?;
+    Ok(Json(
+        admin::ai::list_providers(&mut conn, &staff.access).await?,
+    ))
+}
+
+/// Connect a provider. Azure OpenAI only: the endpoint must be an
+/// `https://<resource>.openai.azure.com` (or `.cognitiveservices.azure.com`)
+/// address. The key is stored encrypted. Needs `admin.ai.manage`.
+#[utoipa::path(post, path = "/api/v1/admin/ai/providers", tag = "admin", request_body = ProviderInput,
+    responses(
+        (status = 201, description = "Created", body = ProviderView),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 422, description = "Invalid field", body = platform_core::ErrorEnvelope)))]
+pub async fn create_provider(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Json(body): Json<ProviderInput>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    let mut tx = admin_tx(&state).await?;
+    let id = admin::ai::create_provider(
+        &mut tx,
+        &staff.access,
+        &auth.secrets,
+        auth.ai_endpoints,
+        &body,
+        &request_meta(&meta),
+    )
+    .await?;
+    let view = admin::ai::get_provider(&mut tx, &staff.access, id).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok((StatusCode::CREATED, Json(view)).into_response())
+}
+
+/// One provider. Needs `admin.ai.read`.
+#[utoipa::path(get, path = "/api/v1/admin/ai/providers/{provider_id}", tag = "admin",
+    params(("provider_id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "Provider", body = ProviderView),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 404, description = "No such provider", body = platform_core::ErrorEnvelope)))]
+pub async fn get_provider(
+    State(state): State<AppState>,
+    staff: Staff,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ProviderView>, ApiError> {
+    let mut conn = admin_conn(&state).await?;
+    Ok(Json(
+        admin::ai::get_provider(&mut conn, &staff.access, id).await?,
+    ))
+}
+
+/// Change a provider. Leave `api_key` empty to keep the saved key; a new
+/// endpoint needs the key again. Needs `admin.ai.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/ai/providers/{provider_id}", tag = "admin",
+    request_body = ProviderUpdate, params(("provider_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 404, description = "No such provider", body = platform_core::ErrorEnvelope),
+        (status = 422, description = "Invalid field", body = platform_core::ErrorEnvelope)))]
+pub async fn update_provider(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ProviderUpdate>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    let mut tx = admin_tx(&state).await?;
+    admin::ai::update_provider(
+        &mut tx,
+        &staff.access,
+        &auth.secrets,
+        auth.ai_endpoints,
+        id,
+        &body,
+        &request_meta(&meta),
+    )
+    .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Every model with its last 30 days of usage. Needs `admin.ai.read`.
+#[utoipa::path(get, path = "/api/v1/admin/ai/models", tag = "admin",
+    responses(
+        (status = 200, description = "Models, default first", body = [ModelView]),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn list_models(
+    State(state): State<AppState>,
+    staff: Staff,
+) -> Result<Json<Vec<ModelView>>, ApiError> {
+    let mut conn = admin_conn(&state).await?;
+    Ok(Json(
+        admin::ai::list_models(&mut conn, &staff.access).await?,
+    ))
+}
+
+/// Add a provider's deployment as a model. Needs `admin.ai.manage`.
+#[utoipa::path(post, path = "/api/v1/admin/ai/models", tag = "admin", request_body = ModelInput,
+    responses(
+        (status = 201, description = "Created", body = ModelView),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 409, description = "`deployment_taken`", body = platform_core::ErrorEnvelope),
+        (status = 422, description = "Invalid field", body = platform_core::ErrorEnvelope)))]
+pub async fn create_model(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Json(body): Json<ModelInput>,
+) -> Result<Response, ApiError> {
+    let mut tx = admin_tx(&state).await?;
+    let id = admin::ai::create_model(&mut tx, &staff.access, &body, &request_meta(&meta)).await?;
+    let view = admin::ai::get_model(&mut tx, &staff.access, id).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok((StatusCode::CREATED, Json(view)).into_response())
+}
+
+/// One model. Needs `admin.ai.read`.
+#[utoipa::path(get, path = "/api/v1/admin/ai/models/{model_id}", tag = "admin",
+    params(("model_id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "Model", body = ModelView),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 404, description = "No such model", body = platform_core::ErrorEnvelope)))]
+pub async fn get_model(
+    State(state): State<AppState>,
+    staff: Staff,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ModelView>, ApiError> {
+    let mut conn = admin_conn(&state).await?;
+    Ok(Json(
+        admin::ai::get_model(&mut conn, &staff.access, id).await?,
+    ))
+}
+
+/// Change a model's name, prices, limits, on/off and default. Needs
+/// `admin.ai.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/ai/models/{model_id}", tag = "admin",
+    request_body = ModelInput, params(("model_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 404, description = "No such model", body = platform_core::ErrorEnvelope),
+        (status = 422, description = "Invalid field", body = platform_core::ErrorEnvelope)))]
+pub async fn update_model(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Path(id): Path<Uuid>,
+    Json(body): Json<ModelInput>,
+) -> Result<Response, ApiError> {
+    let mut tx = admin_tx(&state).await?;
+    admin::ai::update_model(&mut tx, &staff.access, id, &body, &request_meta(&meta)).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Send a short test message to the model and show its reply, tokens and
+/// cost. Works for switched-off models too. The call is recorded as usage.
+/// Needs `admin.ai.manage`. At most 10 every 15 minutes.
+#[utoipa::path(post, path = "/api/v1/admin/ai/models/{model_id}/test", tag = "admin",
+    params(("model_id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "Tried; see `ok`", body = ModelTestResult),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 404, description = "No such model", body = platform_core::ErrorEnvelope),
+        (status = 409, description = "`key_unreadable`: enter the key again", body = platform_core::ErrorEnvelope),
+        (status = 429, description = "Too many tests", body = platform_core::ErrorEnvelope)))]
+pub async fn test_model(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Path(id): Path<Uuid>,
+) -> Result<Json<ModelTestResult>, ApiError> {
+    let auth = auth_state(&state)?;
+    staff.access.require(admin::AdminPermission::AiManage)?;
+    enforce(
+        auth,
+        &[Limit {
+            key: format!("ai-test:{}", staff.session.user.id),
+            max: 10,
+            window: Duration::from_secs(15 * 60),
+        }],
+    )
+    .await?;
+    // No transaction is held during the provider call.
+    let target = {
+        let mut conn = admin_conn(&state).await?;
+        admin::ai::target_for_test(&mut conn, &staff.access, &auth.secrets, id).await?
+    };
+    let request = ai::ChatRequest {
+        messages: vec![
+            ai::Message {
+                role: ai::Role::System,
+                content: "You are checking that a connection works. Answer in one short line."
+                    .to_owned(),
+            },
+            ai::Message {
+                role: ai::Role::User,
+                content: "Say hello in English and in Bangla.".to_owned(),
+            },
+        ],
+        max_output_tokens: 1024,
+    };
+    let started = Instant::now();
+    let outcome = target
+        .client
+        .complete(&auth.ai_http, &target.deployment, &request)
+        .await;
+    let latency = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+    let mut tx = admin_tx(&state).await?;
+    let result = admin::ai::record_test(
+        &mut tx,
+        &staff.access,
+        target.model_id,
+        &outcome,
+        latency,
+        &request_meta(&meta),
+    )
+    .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(result))
+}

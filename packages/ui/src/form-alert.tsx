@@ -13,9 +13,7 @@ export function FormAlert({ message, error }: { message: string | null; error: A
     <Alert tone="danger">
       <p>{message}</p>
       {error?.requestId ? (
-        <p className="mt-1 text-sm break-all opacity-80">
-          {t("reference", { id: error.requestId })}
-        </p>
+        <p className="mt-1 text-sm break-all">{t("reference", { id: error.requestId })}</p>
       ) : null}
     </Alert>
   );

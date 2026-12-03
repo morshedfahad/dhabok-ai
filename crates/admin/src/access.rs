@@ -21,6 +21,8 @@ pub enum AdminPermission {
     SettingsManage,
     ModulesRead,
     ModulesManage,
+    AiRead,
+    AiManage,
     AuditRead,
 }
 
@@ -39,6 +41,8 @@ impl AdminPermission {
             Self::SettingsManage => "admin.settings.manage",
             Self::ModulesRead => "admin.modules.read",
             Self::ModulesManage => "admin.modules.manage",
+            Self::AiRead => "admin.ai.read",
+            Self::AiManage => "admin.ai.manage",
             Self::AuditRead => "admin.audit.read",
         }
     }

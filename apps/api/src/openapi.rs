@@ -4,7 +4,9 @@ use axum::Json;
 use platform_core::{ErrorBody, ErrorCode, ErrorEnvelope};
 use utoipa::OpenApi;
 
-use crate::routes::{admin, admin_modules, admin_settings, auth, health, mfa, site, tenancy};
+use crate::routes::{
+    admin, admin_ai, admin_modules, admin_settings, auth, health, mfa, site, tenancy,
+};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -63,6 +65,15 @@ use crate::routes::{admin, admin_modules, admin_settings, auth, health, mfa, sit
         admin_settings::update_sign_up,
         admin_settings::list_languages,
         admin_settings::update_language,
+        admin_ai::list_providers,
+        admin_ai::create_provider,
+        admin_ai::get_provider,
+        admin_ai::update_provider,
+        admin_ai::list_models,
+        admin_ai::create_model,
+        admin_ai::get_model,
+        admin_ai::update_model,
+        admin_ai::test_model,
         admin_modules::list_modules,
         admin_modules::update_module,
         admin_modules::list_bundles,

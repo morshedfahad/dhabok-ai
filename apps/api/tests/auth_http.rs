@@ -121,6 +121,9 @@ impl Harness {
                 },
                 allow_insecure: true,
             },
+            ai_http: ai::azure::http_client(Duration::from_secs(10))
+                .unwrap_or_else(|e| panic!("{e}")),
+            ai_endpoints: ai::endpoint::EndpointPolicy::AllowLocalForTests,
             limiter: Arc::new(MemoryRateLimiter::default()),
             cookies: CookieSettings { secure: false },
             allowed_origins: vec![ORIGIN.to_owned()],
@@ -955,7 +958,7 @@ async fn admin_needs_a_staff_role_and_two_step_verification() {
     assert!(
         me["permissions"]
             .as_array()
-            .is_some_and(|p| p.len() == 12 && p.contains(&json!("admin.modules.manage")))
+            .is_some_and(|p| p.len() == 14 && p.contains(&json!("admin.ai.manage")))
     );
 
     // Users: search, details.
@@ -1768,7 +1771,7 @@ async fn branding_colours_and_logos() {
 async fn modules_bundles_and_entitlements() {
     let h = Harness::new().await;
     // Pretend this version ships two modules.
-    sqlx::query("UPDATE modules SET shipped = true WHERE key IN ('doots', 'knowledge')")
+    sqlx::query("UPDATE modules SET shipped = true WHERE key IN ('agents', 'knowledge')")
         .execute(&h.owner)
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -1805,9 +1808,9 @@ async fn modules_bundles_and_entitlements() {
         .as_array()
         .map(|a| a.iter().filter_map(|m| m["key"].as_str()).collect())
         .unwrap_or_default();
-    assert_eq!(keys, ["doots", "knowledge"]);
+    assert_eq!(keys, ["agents", "knowledge"]);
     assert_eq!(body["modules"][0]["enabled"], false);
-    assert_eq!(body["modules"][0]["name"]["bn-BD"], "দূত");
+    assert_eq!(body["modules"][0]["name"]["bn-BD"], "এজেন্ট");
     let (_, _, nav) = h
         .send(get(&format!("/api/v1/tenants/{first}/navigation"), &alice))
         .await;
@@ -1863,12 +1866,12 @@ async fn modules_bundles_and_entitlements() {
             Some(bundle(
                 "starter",
                 json!({ "en": "Starter", "bn-BD": "স্টার্টার" }),
-                json!(["doots"]),
+                json!(["agents"]),
             )),
         ))
         .await;
     assert_eq!(s, StatusCode::CREATED, "{starter}");
-    assert_eq!(starter["modules"], json!(["doots"]));
+    assert_eq!(starter["modules"], json!(["agents"]));
     let starter_id = id(&starter);
     let (s, _, _) = h
         .send(admin(
@@ -1893,7 +1896,7 @@ async fn modules_bundles_and_entitlements() {
     let (_, _, nav) = h
         .send(get(&format!("/api/v1/tenants/{second}/navigation"), &alice))
         .await;
-    assert_eq!(nav[1]["key"], "module:doots");
+    assert_eq!(nav[1]["key"], "module:agents");
     let alice_id: Uuid =
         sqlx::query_scalar("SELECT id FROM users WHERE email = 'alice@example.com'")
             .fetch_one(&h.owner)
@@ -1911,7 +1914,7 @@ async fn modules_bundles_and_entitlements() {
                 .is_ok()
         }
     };
-    assert!(check(tenancy::modules::keys::DOOTS).await);
+    assert!(check(tenancy::modules::keys::AGENTS).await);
     assert!(!check(tenancy::modules::keys::KNOWLEDGE).await);
 
     // Customers can't give themselves bundles, even with the database role.
@@ -1942,7 +1945,7 @@ async fn modules_bundles_and_entitlements() {
         StatusCode::NO_CONTENT
     );
     let (_, _, view) = h.send(get(&path("modules"), &staff)).await;
-    assert_eq!(view["enabled"], json!(["doots", "knowledge"]));
+    assert_eq!(view["enabled"], json!(["agents", "knowledge"]));
     assert_eq!(view["tenant"]["name"], "First");
     assert_eq!(view["bundles"][0]["source"], "staff");
     assert_eq!(
@@ -1962,7 +1965,7 @@ async fn modules_bundles_and_entitlements() {
     let switch = |available: bool| {
         admin(
             "PUT",
-            "/api/v1/admin/modules/doots",
+            "/api/v1/admin/modules/agents",
             Some(json!({
                 "name": { "en": "Doots", "bn-BD": "দূত" },
                 "description": { "en": "Agents." },
@@ -1972,13 +1975,13 @@ async fn modules_bundles_and_entitlements() {
         )
     };
     assert_eq!(h.send(switch(false)).await.0, StatusCode::NO_CONTENT);
-    assert!(!check(tenancy::modules::keys::DOOTS).await);
+    assert!(!check(tenancy::modules::keys::AGENTS).await);
     let (_, _, modules) = h.send(get("/api/v1/admin/modules", &staff)).await;
     assert_eq!(modules[0]["available"], false);
     assert_eq!(modules[0]["tenant_count"], 2);
     assert_eq!(modules[2]["shipped"], false);
     assert_eq!(h.send(switch(true)).await.0, StatusCode::NO_CONTENT);
-    assert!(check(tenancy::modules::keys::DOOTS).await);
+    assert!(check(tenancy::modules::keys::AGENTS).await);
 
     // Archived bundles stay with the organizations that have them, but can't
     // be given again.
@@ -1987,7 +1990,7 @@ async fn modules_bundles_and_entitlements() {
             "PUT",
             &format!("/api/v1/admin/bundles/{starter_id}"),
             Some(json!({
-                "name": { "en": "Starter" }, "modules": ["doots", "knowledge"],
+                "name": { "en": "Starter" }, "modules": ["agents", "knowledge"],
                 "status": "archived", "is_default": false
             })),
         ))
@@ -2038,4 +2041,232 @@ async fn modules_bundles_and_entitlements() {
         ]
     );
     h.drop().await;
+}
+
+/// A stand-in for Azure OpenAI's v1 chat completions: checks the key and
+/// answers with fixed usage. Deployment `missing` answers 404.
+async fn fake_azure() -> String {
+    use axum::routing::post as axum_post;
+    async fn chat(
+        headers: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse as _;
+        if headers.get("api-key").and_then(|v| v.to_str().ok()) != Some("test-key-123456") {
+            return (
+                StatusCode::UNAUTHORIZED,
+                axum::Json(json!({ "error": { "code": "401" } })),
+            )
+                .into_response();
+        }
+        if body["model"] == "missing" {
+            return (
+                StatusCode::NOT_FOUND,
+                axum::Json(json!({ "error": { "code": "DeploymentNotFound" } })),
+            )
+                .into_response();
+        }
+        assert!(body.get("temperature").is_none());
+        assert_eq!(body["max_completion_tokens"], 1024);
+        axum::Json(json!({
+            "choices": [{ "message": { "role": "assistant", "content": "Hello! হ্যালো!" }, "finish_reason": "stop" }],
+            "usage": { "prompt_tokens": 1000, "completion_tokens": 2000, "total_tokens": 3000 }
+        }))
+        .into_response()
+    }
+    let app = axum::Router::new().route("/openai/v1/chat/completions", axum_post(chat));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn ai_providers_models_and_usage() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+
+    // The agent module was renamed from doots.
+    let (_, _, modules) = h.send(admin("GET", "/api/v1/admin/modules", None)).await;
+    assert_eq!(modules[0]["key"], "agents", "{modules}");
+    assert_eq!(modules[0]["name"]["en"], "Agents");
+
+    // Endpoints must be the provider's own HTTPS addresses.
+    for bad in [
+        "https://evil.example",
+        "http://10.0.0.1:80",
+        "http://localhost:1",
+    ] {
+        let (s, _, body) = h
+            .send(admin(
+                "POST",
+                "/api/v1/admin/ai/providers",
+                Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": bad, "api_key": "test-key-123456" })),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {body}");
+        assert_eq!(body["error"]["details"]["fields"][0]["field"], "endpoint");
+    }
+    let (s, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": "wrong-key-0000" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{provider}");
+    assert!(provider.get("api_key").is_none());
+    assert_eq!(provider["key_set"], true);
+    let provider_id = provider["id"].as_str().unwrap_or_default().to_owned();
+    // The key is stored sealed, never in clear.
+    let sealed: Vec<u8> = sqlx::query_scalar("SELECT key_sealed FROM ai_providers")
+        .fetch_one(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(!sealed.windows(4).any(|w| w == b"wron"));
+
+    let model = |deployment: &str, default: bool| {
+        json!({
+            "provider_id": provider_id, "deployment": deployment, "name": "GPT-5 mini",
+            "enabled": true, "is_default": default, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })
+    };
+    let (s, _, m1) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("gpt-5-mini", true)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{m1}");
+    assert_eq!(m1["is_default"], true);
+    assert_eq!(m1["input_price"], "0.25");
+    let m1_id = m1["id"].as_str().unwrap_or_default().to_owned();
+    let (s, _, _) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("gpt-5-mini", false)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, _, m2) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("missing", true)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{m2}");
+    let m2_id = m2["id"].as_str().unwrap_or_default().to_owned();
+    // Only one default.
+    let (_, _, list) = h.send(admin("GET", "/api/v1/admin/ai/models", None)).await;
+    let defaults: Vec<&Value> = list
+        .as_array()
+        .map(|a| a.iter().filter(|m| m["is_default"] == true).collect())
+        .unwrap_or_default();
+    assert_eq!(defaults.len(), 1);
+    assert_eq!(defaults[0]["id"], m2_id.as_str());
+
+    // Wrong key: the test says so and is still recorded.
+    let test = format!("/api/v1/admin/ai/models/{m1_id}/test");
+    let (s, _, r) = h.send(admin("POST", &test, None)).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["ok"], false);
+    assert_eq!(r["error"], "key_rejected");
+
+    // A new key; a new endpoint without the key is refused.
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/ai/providers/{provider_id}"),
+            Some(json!({ "name": "Azure", "endpoint": "http://127.0.0.1:1", "enabled": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body["error"]["details"]["fields"][0]["code"],
+        "required_for_new_endpoint"
+    );
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/ai/providers/{provider_id}"),
+            Some(json!({ "name": "Azure", "endpoint": endpoint, "enabled": true, "api_key": "test-key-123456" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+
+    let (_, _, r) = h.send(admin("POST", &test, None)).await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["reply"], "Hello! হ্যালো!");
+    assert_eq!(r["input_tokens"], 1000);
+    assert_eq!(r["output_tokens"], 2000);
+    // 1000 × $0.25/M + 2000 × $2/M = $0.00425
+    assert_eq!(r["cost_usd"], "0.00425000");
+    let (_, _, r) = h
+        .send(admin(
+            "POST",
+            &format!("/api/v1/admin/ai/models/{m2_id}/test"),
+            None,
+        ))
+        .await;
+    assert_eq!(r["error"], "deployment_not_found", "{r}");
+
+    let (_, _, m1) = h
+        .send(admin(
+            "GET",
+            &format!("/api/v1/admin/ai/models/{m1_id}"),
+            None,
+        ))
+        .await;
+    assert_eq!(m1["usage"]["calls"], 2, "{m1}");
+    assert_eq!(m1["usage"]["errors"], 1);
+    assert_eq!(m1["usage"]["cost_usd"], "0.00425");
+
+    // A model can't be the default while switched off.
+    let mut off = model("gpt-5-mini", true);
+    off["enabled"] = json!(false);
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/ai/models/{m1_id}"),
+            Some(off),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // Usage can't be changed, even by the admin role.
+    let tampered = sqlx::query("UPDATE ai_usage SET cost_usd = 0")
+        .execute(&h.admin_pool)
+        .await;
+    assert!(tampered.is_err());
+
+    // Customers can't reach these routes.
+    let (member, _) = h.signed_in("member@example.com").await;
+    let (s, _, _) = h.send(get("/api/v1/admin/ai/models", &member)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (_, _, audit) = h
+        .send(admin(
+            "GET",
+            "/api/v1/admin/audit-events?action=ai_model.tested",
+            None,
+        ))
+        .await;
+    assert!(audit.to_string().contains("ai_model.tested"), "{audit}");
 }

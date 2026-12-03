@@ -1,0 +1,119 @@
+"use client";
+
+import { Alert } from "@dhabok/ui/alert";
+import { apiCall } from "@dhabok/ui/api-client";
+import { Button } from "@dhabok/ui/button";
+import { TextField } from "@dhabok/ui/field";
+import { FormAlert } from "@dhabok/ui/form-alert";
+import { formRaw, formString, useApiForm } from "@dhabok/ui/use-api-form";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { type FormEvent, useState } from "react";
+
+import { adminFieldCodes } from "@/lib/field-codes";
+import type { ProviderView } from "@/lib/types";
+
+/**
+ * Connect an Azure OpenAI resource, or change one. The saved key is never
+ * shown: leave the field empty to keep it.
+ */
+export function ProviderForm({ provider }: { provider?: ProviderView }) {
+  const t = useTranslations("ai");
+  const router = useRouter();
+  const form = useApiForm({ fieldCodes: adminFieldCodes });
+  const [saved, setSaved] = useState(false);
+  const p = provider ? `provider-${provider.id}` : "provider-new";
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaved(false);
+    const element = event.currentTarget;
+    const data = new FormData(element);
+    const key = formRaw(data, `${p}-key`);
+    const common = {
+      name: formString(data, `${p}-name`),
+      endpoint: formString(data, `${p}-endpoint`),
+      api_version: formString(data, `${p}-version`) || null,
+    };
+    const ok = await form.submit(() =>
+      provider
+        ? apiCall("PUT", `/admin/ai/providers/${provider.id}`, {
+            ...common,
+            enabled: data.get(`${p}-enabled`) === "on",
+            api_key: key === "" ? null : key,
+          })
+        : apiCall("POST", "/admin/ai/providers", { ...common, kind: "azure_openai", api_key: key }),
+    );
+    if (ok) {
+      setSaved(true);
+      element.reset();
+      router.refresh();
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="flex max-w-xl flex-col gap-4">
+      <FormAlert message={form.message} error={form.error} />
+      {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+      <TextField
+        id={`${p}-name`}
+        label={t("providerName")}
+        hint={t("providerNameHint")}
+        defaultValue={provider?.name ?? "Azure OpenAI"}
+        maxLength={80}
+        required
+        error={form.fieldError("name")}
+      />
+      <TextField
+        id={`${p}-endpoint`}
+        type="url"
+        label={t("endpoint")}
+        hint={t("endpointHint")}
+        defaultValue={provider?.endpoint ?? ""}
+        placeholder="https://your-resource.openai.azure.com"
+        autoComplete="off"
+        spellCheck={false}
+        required
+        error={form.fieldError("endpoint")}
+      />
+      <TextField
+        id={`${p}-version`}
+        label={t("apiVersion")}
+        hint={t("apiVersionHint")}
+        defaultValue={provider?.api_version ?? ""}
+        autoComplete="off"
+        spellCheck={false}
+        className="max-w-64"
+        error={form.fieldError("api_version")}
+      />
+      <TextField
+        id={`${p}-key`}
+        type="password"
+        label={t("apiKey")}
+        hint={provider ? t("apiKeyKept") : t("apiKeyHint")}
+        autoComplete="new-password"
+        required={!provider}
+        error={form.fieldError("api_key")}
+      />
+      {provider ? (
+        <label className="flex items-start gap-3">
+          <input
+            type="checkbox"
+            name={`${p}-enabled`}
+            defaultChecked={provider.enabled}
+            className="mt-1 size-4 accent-[var(--color-primary)]"
+          />
+          <span className="flex flex-col">
+            <span className="font-medium">{t("providerEnabled")}</span>
+            <span className="text-text-muted text-sm">{t("providerEnabledHint")}</span>
+          </span>
+        </label>
+      ) : null}
+      <div>
+        <Button type="submit" disabled={form.pending}>
+          {form.pending ? t("saving") : provider ? t("save") : t("connect")}
+        </Button>
+      </div>
+    </form>
+  );
+}

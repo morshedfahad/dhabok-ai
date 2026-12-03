@@ -1,6 +1,7 @@
 //! HTTP routes.
 
 pub mod admin;
+pub mod admin_ai;
 pub mod admin_modules;
 pub mod admin_settings;
 pub mod auth;
