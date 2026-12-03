@@ -5,7 +5,12 @@ import type { FieldCodes } from "@dhabok/ui/api-error";
  * shared ones (`fieldErrors.<field>.<code>` in the catalogues).
  */
 export const adminFieldCodes: FieldCodes = {
-  name: ["invalid"],
+  name: ["invalid", "missing_default_language"],
+  description: ["invalid"],
+  key: ["invalid"],
+  modules: ["invalid"],
+  status: ["invalid"],
+  is_default: ["archived"],
   host: ["invalid"],
   port: ["invalid"],
   security: ["invalid", "insecure"],

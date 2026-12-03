@@ -68,3 +68,25 @@ export interface AssignableRole {
   scope_level: string;
   permissions: string[];
 }
+
+/** One entry of an organization's menu, built by the API. */
+export interface NavEntry {
+  key: string;
+}
+
+export interface BundleRef {
+  key: string;
+  name: Record<string, string>;
+}
+
+export interface TenantModules {
+  bundles: BundleRef[];
+  modules: {
+    key: string;
+    name: Record<string, string>;
+    description: Record<string, string>;
+    enabled: boolean;
+    bundles: BundleRef[];
+    direct: boolean;
+  }[];
+}

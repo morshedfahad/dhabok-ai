@@ -5,8 +5,9 @@ import Link from "next/link";
 import { OrgTabs } from "@/components/orgs/org-tabs";
 import { loose } from "@dhabok/ui/i18n-dynamic";
 import { roleLabel } from "@/lib/roles";
-import { loadForPage } from "@/lib/server-api";
-import type { TenantView } from "@/lib/types";
+import { fallbackEntries } from "@/lib/org-tabs";
+import { apiGet, loadForPage } from "@/lib/server-api";
+import type { NavEntry, TenantView } from "@/lib/types";
 
 export default async function OrgLayout({
   params,
@@ -18,8 +19,12 @@ export default async function OrgLayout({
   const { tenantId } = await params;
   const t = await getTranslations("orgs");
   const tr = loose(await getTranslations("roles"));
-  const res = await loadForPage<TenantView>(`/tenants/${tenantId}`, `/orgs/${tenantId}`);
+  const [res, nav] = await Promise.all([
+    loadForPage<TenantView>(`/tenants/${tenantId}`, `/orgs/${tenantId}`),
+    apiGet<NavEntry[]>(`/tenants/${tenantId}/navigation`),
+  ]);
   const org = res.ok ? res.data : null;
+  const entries = nav.ok ? nav.data.map((e) => e.key) : fallbackEntries;
 
   return (
     <div className="flex flex-col gap-6">
@@ -36,7 +41,7 @@ export default async function OrgLayout({
           </p>
         ) : null}
       </div>
-      <OrgTabs tenantId={tenantId} />
+      <OrgTabs tenantId={tenantId} entries={entries} />
       {children}
     </div>
   );

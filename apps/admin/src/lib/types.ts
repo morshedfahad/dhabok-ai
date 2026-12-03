@@ -155,3 +155,34 @@ export interface BrandingView {
   logo_dark: string | null;
   logo_max_bytes: number;
 }
+
+export type Localized = Record<string, string>;
+
+export interface AdminModuleView {
+  key: string;
+  name: Localized;
+  description: Localized;
+  shipped: boolean;
+  available: boolean;
+  sort_order: number;
+  tenant_count: number;
+}
+
+export interface BundleView {
+  id: string;
+  key: string;
+  name: Localized;
+  description: Localized;
+  status: "active" | "archived";
+  is_default: boolean;
+  sort_order: number;
+  modules: string[];
+  tenant_count: number;
+}
+
+export interface TenantModulesView {
+  tenant: { id: string; name: string; slug: string; status: string };
+  bundles: { id: string; key: string; name: Localized; source: string; since: string }[];
+  modules: { key: string; source: string; since: string }[];
+  enabled: string[];
+}

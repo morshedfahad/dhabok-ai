@@ -26,6 +26,8 @@ export async function AdminShell({ prefs, children }: { prefs: Prefs; children: 
     users: t("nav.users"),
     organizations: t("nav.organizations"),
     roles: t("nav.roles"),
+    modules: t("nav.modules"),
+    bundles: t("nav.bundles"),
     settings: t("nav.settings"),
     languages: t("nav.languages"),
     branding: t("nav.branding"),

@@ -5077,6 +5077,7 @@
         "type": "object",
         "description": "What an organization has.",
         "required": [
+          "tenant",
           "bundles",
           "modules",
           "enabled"
@@ -5100,6 +5101,9 @@
             "items": {
               "$ref": "#/components/schemas/TenantModule"
             }
+          },
+          "tenant": {
+            "$ref": "#/components/schemas/TenantSummary"
           }
         }
       },
@@ -5120,6 +5124,31 @@
           "total": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "TenantSummary": {
+        "type": "object",
+        "description": "The organization, for the page heading.",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
           }
         }
       },

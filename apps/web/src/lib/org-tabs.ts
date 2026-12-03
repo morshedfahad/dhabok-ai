@@ -1,0 +1,42 @@
+/** Tabs this app has pages for, keyed by the API's navigation entries. */
+const KNOWN = {
+  workspaces: { path: "", label: "tabOverview", also: "/workspaces" },
+  members: { path: "/members", label: "tabMembers" },
+  modules: { path: "/modules", label: "tabModules" },
+  audit: { path: "/audit", label: "tabAudit" },
+} as const;
+
+export type OrgTabLabel = (typeof KNOWN)[keyof typeof KNOWN]["label"];
+
+/** Used when the menu can't be loaded: every page still checks access itself. */
+export const fallbackEntries = ["workspaces", "members", "modules", "audit"];
+
+export interface OrgTab {
+  href: string;
+  label: OrgTabLabel;
+  match: (pathname: string) => boolean;
+}
+
+/**
+ * The organization's tabs, in the API's order. Entries this app has no page
+ * for yet (for example a module that ships in a later version) are skipped.
+ */
+export function orgTabs(tenantId: string, entries: readonly string[]): OrgTab[] {
+  const base = `/orgs/${tenantId}`;
+  return entries.flatMap((key) => {
+    if (!Object.hasOwn(KNOWN, key)) return [];
+    const k = KNOWN[key as keyof typeof KNOWN];
+    const href = `${base}${k.path}`;
+    const also = "also" in k ? `${base}${k.also}` : null;
+    return [
+      {
+        href,
+        label: k.label,
+        match: (p: string) =>
+          k.path === ""
+            ? p === base || (also !== null && p.startsWith(also))
+            : p === href || p.startsWith(`${href}/`),
+      },
+    ];
+  });
+}

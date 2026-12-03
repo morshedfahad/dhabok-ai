@@ -507,9 +507,19 @@ pub struct TenantModule {
     pub since: OffsetDateTime,
 }
 
+/// The organization, for the page heading.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct TenantSummary {
+    pub id: Uuid,
+    pub name: String,
+    pub slug: String,
+    pub status: String,
+}
+
 /// What an organization has.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct TenantModulesView {
+    pub tenant: TenantSummary,
     pub bundles: Vec<TenantBundle>,
     pub modules: Vec<TenantModule>,
     /// Modules it can use now: shipped, switched on, and reached either way.
@@ -538,7 +548,17 @@ pub async fn tenant_modules(
     tenant_id: Uuid,
 ) -> Result<TenantModulesView, AdminError> {
     access.require(AdminPermission::TenantsRead)?;
-    tenant_exists(&mut *conn, tenant_id).await?;
+    let tenant = sqlx::query("SELECT id, name, slug, status FROM tenants WHERE id = $1")
+        .bind(tenant_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(AdminError::NotFound)?;
+    let tenant = TenantSummary {
+        id: tenant.try_get("id")?,
+        name: tenant.try_get("name")?,
+        slug: tenant.try_get("slug")?,
+        status: tenant.try_get("status")?,
+    };
     let bundles = sqlx::query(
         "SELECT b.id, b.key, b.name, tb.source, tb.created_at
            FROM tenant_bundles tb JOIN bundles b ON b.id = tb.bundle_id
@@ -589,6 +609,7 @@ pub async fn tenant_modules(
     .fetch_all(&mut *conn)
     .await?;
     Ok(TenantModulesView {
+        tenant,
         bundles,
         modules,
         enabled,

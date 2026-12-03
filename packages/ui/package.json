@@ -16,6 +16,7 @@
     "./field": "./src/field.tsx",
     "./form-alert": "./src/form-alert.tsx",
     "./i18n-dynamic": "./src/i18n-dynamic.ts",
+    "./localized": "./src/localized.ts",
     "./safe-next": "./src/safe-next.ts",
     "./scroll-region": "./src/scroll-region.tsx",
     "./secure-cookie": "./src/secure-cookie.ts",
