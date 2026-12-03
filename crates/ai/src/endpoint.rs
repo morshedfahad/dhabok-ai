@@ -29,7 +29,12 @@ pub fn check_azure(value: &str, policy: EndpointPolicy) -> Result<String, ()> {
         return Err(());
     }
     let host = url.host_str().ok_or(())?.to_ascii_lowercase();
-    let path_ok = matches!(url.path(), "" | "/");
+    // Azure shows the address in several forms; the server adds the API
+    // path itself, so these are accepted and dropped.
+    let path_ok = matches!(
+        url.path().trim_end_matches('/'),
+        "" | "/openai" | "/openai/v1"
+    );
     let allowed = match url.scheme() {
         "https" => {
             url.port().is_none()

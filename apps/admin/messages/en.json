@@ -249,7 +249,7 @@
     "providerName": "Name",
     "providerNameHint": "For you, like “Azure OpenAI (Sweden)”.",
     "endpoint": "Endpoint",
-    "endpointHint": "Like https://your-resource.openai.azure.com. Only Azure addresses are accepted.",
+    "endpointHint": "Like https://your-resource.openai.azure.com (an ending like /openai/v1 is fine). Only Azure addresses are accepted.",
     "apiVersion": "API version",
     "apiVersionHint": "Leave empty to use Azure's v1 API (recommended), or enter a dated version like 2025-04-01-preview.",
     "v1": "v1 (latest)",

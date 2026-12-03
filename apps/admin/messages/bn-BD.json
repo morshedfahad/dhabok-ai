@@ -249,7 +249,7 @@
     "providerName": "নাম",
     "providerNameHint": "আপনার জন্য, যেমন “Azure OpenAI (Sweden)”।",
     "endpoint": "এন্ডপয়েন্ট",
-    "endpointHint": "যেমন https://your-resource.openai.azure.com। শুধু Azure-এর ঠিকানা গ্রহণ করা হয়।",
+    "endpointHint": "যেমন https://your-resource.openai.azure.com (শেষে /openai/v1 থাকলেও চলবে)। শুধু Azure-এর ঠিকানা গ্রহণ করা হয়।",
     "apiVersion": "API ভার্সন",
     "apiVersionHint": "Azure-এর v1 API ব্যবহার করতে খালি রাখুন (প্রস্তাবিত), অথবা 2025-04-01-preview-এর মতো তারিখসহ ভার্সন লিখুন।",
     "v1": "v1 (সর্বশেষ)",
