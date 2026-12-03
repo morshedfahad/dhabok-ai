@@ -43,7 +43,7 @@ impl From<AdminError> for ApiError {
     }
 }
 
-fn db_error(e: sqlx::Error) -> ApiError {
+pub(crate) fn db_error(e: sqlx::Error) -> ApiError {
     ApiError::internal(&e)
 }
 
@@ -77,7 +77,7 @@ impl FromRequestParts<AppState> for Staff {
     }
 }
 
-fn request_meta(meta: &ClientMeta) -> admin::RequestMeta {
+pub(crate) fn request_meta(meta: &ClientMeta) -> admin::RequestMeta {
     admin::RequestMeta {
         request_id: crate::request_context::current_request_id().map(|id| id.to_string()),
         ip: meta.ip,
@@ -151,7 +151,7 @@ impl From<Page<AdminTenantView>> for TenantPage {
     }
 }
 
-const DENIED: &str = "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)";
+pub(crate) const DENIED: &str = "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)";
 
 /// The signed-in staff member and what they may do.
 #[utoipa::path(get, path = "/api/v1/admin/me", tag = "admin",

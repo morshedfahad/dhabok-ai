@@ -3,7 +3,7 @@
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { errorMessageKey, fieldMessageKey } from "./api-error";
+import { errorMessageKey, type FieldCodes, fieldMessageKey } from "./api-error";
 import { loose } from "./i18n-dynamic";
 import type { ApiError, ApiResult } from "./types";
 
@@ -11,8 +11,9 @@ import type { ApiError, ApiResult } from "./types";
  * Pending state and translated errors for a form that calls the API.
  * `submit` runs the request; on failure the form shows a summary message and
  * per-field messages. Field names follow the API (`email`, `password`, …).
+ * `fieldCodes` adds the app's own fields and codes to the shared ones.
  */
-export function useApiForm() {
+export function useApiForm({ fieldCodes }: { fieldCodes?: FieldCodes } = {}) {
   const te = loose(useTranslations("errors"));
   const tf = loose(useTranslations("fieldErrors"));
   const [pending, setPending] = useState(false);
@@ -35,7 +36,7 @@ export function useApiForm() {
 
   function fieldError(name: string): string | undefined {
     const f = error?.fields.find((e) => e.field === name);
-    return f ? tf(fieldMessageKey(f)) : undefined;
+    return f ? tf(fieldMessageKey(f, fieldCodes)) : undefined;
   }
 
   const message = error ? te(errorMessageKey(error)) : null;

@@ -5,7 +5,7 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
 import { SignOutButton } from "@/components/auth/sign-out-button";
-import { visibleNav } from "@/lib/permissions";
+import { type NavIconName, visibleNav } from "@/lib/permissions";
 import type { Preferences as Prefs } from "@/lib/preferences";
 import { getStaffState } from "@/lib/server-api";
 
@@ -21,11 +21,13 @@ export async function AdminShell({ prefs, children }: { prefs: Prefs; children: 
   const t = await getTranslations();
   const state = await getStaffState();
   const staff = state.kind === "staff" ? state.staff : null;
-  const labels = {
+  const labels: Record<NavIconName, string> = {
     overview: t("nav.overview"),
     users: t("nav.users"),
     organizations: t("nav.organizations"),
     roles: t("nav.roles"),
+    settings: t("nav.settings"),
+    emails: t("nav.emails"),
     audit: t("nav.audit"),
   };
   const nav: NavLink[] = staff

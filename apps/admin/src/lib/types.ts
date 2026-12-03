@@ -81,3 +81,59 @@ export interface AuditEventView {
   request_id?: string | null;
   created_at: string;
 }
+
+/** `GET /admin/settings`. The SMTP password is never sent. */
+export interface SettingsView {
+  site: { name: string };
+  email: EmailSettingsView;
+}
+
+export interface EmailSettingsView {
+  /** `admin`: saved in the portal. `environment`: the server's SMTP_* settings. */
+  source: "admin" | "environment";
+  host: string;
+  port: number;
+  security: "none" | "starttls" | "tls";
+  username?: string | null;
+  from: string;
+  password_set: boolean;
+  /** Plain SMTP (`none`) is allowed: only outside staging and production. */
+  allow_insecure: boolean;
+  updated_at?: string | null;
+}
+
+export interface TestEmailResult {
+  delivered: boolean;
+  to: string;
+  reason?: "settings_unusable" | "send_failed" | null;
+}
+
+export interface TemplateSummary {
+  key: string;
+  locale: string;
+  version: number;
+  subject: string;
+  published_at: string;
+}
+
+export interface TemplateVersion {
+  version: number;
+  subject: string;
+  body_text: string;
+  body_html: string;
+  published_at: string;
+  published_by_name?: string | null;
+}
+
+export interface TemplateDetail {
+  key: string;
+  locale: string;
+  placeholders: string[];
+  versions: TemplateVersion[];
+}
+
+export interface TemplatePreview {
+  subject: string;
+  body_text: string;
+  body_html: string;
+}

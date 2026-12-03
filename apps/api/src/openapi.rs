@@ -4,7 +4,7 @@ use axum::Json;
 use platform_core::{ErrorBody, ErrorCode, ErrorEnvelope};
 use utoipa::OpenApi;
 
-use crate::routes::{admin, auth, health, mfa, tenancy};
+use crate::routes::{admin, admin_settings, auth, health, mfa, tenancy};
 
 #[derive(OpenApi)]
 #[openapi(
@@ -50,7 +50,16 @@ use crate::routes::{admin, auth, health, mfa, tenancy};
         admin::list_tenants,
         admin::set_tenant_status,
         admin::list_roles,
-        admin::audit_events
+        admin::audit_events,
+        admin_settings::get_settings,
+        admin_settings::update_site,
+        admin_settings::update_email,
+        admin_settings::reset_email,
+        admin_settings::test_email,
+        admin_settings::list_templates,
+        admin_settings::get_template,
+        admin_settings::preview_template,
+        admin_settings::publish_template
     ),
     components(schemas(ErrorEnvelope, ErrorBody, ErrorCode)),
     tags(

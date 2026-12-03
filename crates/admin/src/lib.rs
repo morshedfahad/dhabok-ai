@@ -18,6 +18,8 @@ pub mod audit;
 pub mod bootstrap;
 pub mod error;
 pub mod roles;
+pub mod settings;
+pub mod templates;
 pub mod tenants;
 pub mod users;
 

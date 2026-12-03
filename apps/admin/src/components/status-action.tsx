@@ -9,10 +9,12 @@ import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 
 /**
- * A status change that asks first: the button opens a short confirmation
- * with what will happen, then posts `{ status }` and reloads the page data.
+ * A change that asks first: the button opens a short confirmation with what
+ * will happen, then sends the request (by default POST `{ status }`) and
+ * reloads the page data.
  */
 export function StatusAction({
+  method = "POST",
   path,
   status,
   label,
@@ -20,10 +22,11 @@ export function StatusAction({
   warning,
   danger = false,
 }: {
+  method?: "POST" | "DELETE";
   /** API path, for example `/admin/users/<id>/status`. */
   path: string;
-  /** The status to set. */
-  status: string;
+  /** The status to set; leave out to send no body. */
+  status?: string;
   label: string;
   ariaLabel?: string;
   /** What will happen, shown before the change is made. */
@@ -37,7 +40,9 @@ export function StatusAction({
   const warningId = useId();
 
   async function apply() {
-    const ok = await form.submit(() => apiCall("POST", path, { status }));
+    const ok = await form.submit(() =>
+      apiCall(method, path, status === undefined ? undefined : { status }),
+    );
     if (ok) {
       setAsking(false);
       router.refresh();

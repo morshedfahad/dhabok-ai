@@ -19,6 +19,42 @@ pub mod templates {
     pub const RESET_PASSWORD: &str = "reset_password";
     pub const ACCOUNT_EXISTS: &str = "account_exists";
     pub const PASSWORD_CHANGED: &str = "password_changed";
+    /// Sent by the tenancy module.
+    pub const INVITATION: &str = "invitation";
+}
+
+/// Filled in for every email: the site name from the admin settings.
+pub const SITE_NAME_PLACEHOLDER: &str = "site_name";
+
+/// The placeholders each template may use, besides [`SITE_NAME_PLACEHOLDER`].
+/// `None` for an unknown template. Every template has `link`, and it must
+/// stay in both bodies, or the email would be useless.
+#[must_use]
+pub fn placeholders(template_key: &str) -> Option<&'static [&'static str]> {
+    use templates::{ACCOUNT_EXISTS, INVITATION, PASSWORD_CHANGED, RESET_PASSWORD, VERIFY_EMAIL};
+    match template_key {
+        VERIFY_EMAIL | RESET_PASSWORD => Some(&["display_name", "link", "expires_minutes"]),
+        ACCOUNT_EXISTS | PASSWORD_CHANGED => Some(&["display_name", "link"]),
+        INVITATION => Some(&["inviter_name", "tenant_name", "link", "expires_days"]),
+        _ => None,
+    }
+}
+
+/// The placeholder names used in `template`, in order of first use.
+#[must_use]
+pub fn used_placeholders(template: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut rest = template;
+    while let Some(start) = rest.find("{{") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find("}}") else { break };
+        let key = after[..end].trim().to_owned();
+        if !out.contains(&key) {
+            out.push(key);
+        }
+        rest = &after[end + 2..];
+    }
+    out
 }
 
 /// Replaces `{{name}}` placeholders. With `escape_html`, every value is
@@ -139,11 +175,21 @@ pub async fn process_due(
     .await?;
 
     let mut report = PassReport::default();
+    if rows.is_empty() {
+        return Ok(report);
+    }
+    let site_name = match settings::site(pool).await {
+        Ok(site) => site.name,
+        Err(err) => {
+            tracing::warn!(error = %err, "could not read the site settings; using the default name");
+            settings::DEFAULT_SITE_NAME.to_owned()
+        }
+    };
     for row in rows {
         let id: Uuid = row.try_get("id")?;
         let attempts: i32 = row.try_get("attempts")?;
         let max_attempts: i32 = row.try_get("max_attempts")?;
-        let outcome = send_one(pool, mailer, &row).await;
+        let outcome = send_one(pool, mailer, &row, &site_name).await;
         match outcome {
             Ok(()) => {
                 sqlx::query(
@@ -189,6 +235,7 @@ async fn send_one(
     pool: &PgPool,
     mailer: &dyn MailSender,
     row: &sqlx::postgres::PgRow,
+    site_name: &str,
 ) -> Result<(), String> {
     let key: String = row.try_get("template_key").map_err(|_| "bad row")?;
     let version: i32 = row.try_get("template_version").map_err(|_| "bad row")?;
@@ -207,7 +254,7 @@ async fn send_one(
     .await
     .map_err(|_| "template missing".to_owned())?;
 
-    let values: HashMap<String, String> = payload
+    let mut values: HashMap<String, String> = payload
         .as_object()
         .map(|m| {
             m.iter()
@@ -220,6 +267,9 @@ async fn send_one(
                 .collect()
         })
         .unwrap_or_default();
+    values
+        .entry(SITE_NAME_PLACEHOLDER.to_owned())
+        .or_insert_with(|| site_name.to_owned());
     let subject: String = template.try_get("subject").map_err(|_| "bad template")?;
     let text: String = template.try_get("body_text").map_err(|_| "bad template")?;
     let html: String = template.try_get("body_html").map_err(|_| "bad template")?;
@@ -263,6 +313,31 @@ mod tests {
             out,
             "<p>&lt;script&gt;alert(1)&lt;/script&gt;&quot;&amp;&#39;</p>"
         );
+    }
+
+    #[test]
+    fn lists_used_placeholders_once_in_order() {
+        assert_eq!(
+            used_placeholders("{{ link }} {{site_name}} {{link}} {{open"),
+            vec!["link".to_owned(), "site_name".to_owned()]
+        );
+    }
+
+    #[test]
+    fn every_template_has_a_link() {
+        for key in [
+            templates::VERIFY_EMAIL,
+            templates::RESET_PASSWORD,
+            templates::ACCOUNT_EXISTS,
+            templates::PASSWORD_CHANGED,
+            templates::INVITATION,
+        ] {
+            assert!(
+                placeholders(key).is_some_and(|p| p.contains(&"link")),
+                "{key}"
+            );
+        }
+        assert_eq!(placeholders("nope"), None);
     }
 
     #[test]

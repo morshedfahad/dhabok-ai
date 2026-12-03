@@ -47,6 +47,29 @@ pub enum SmtpSecurity {
     Tls,
 }
 
+impl SmtpSecurity {
+    /// The setting's name: `none`, `starttls` or `tls`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::StartTls => "starttls",
+            Self::Tls => "tls",
+        }
+    }
+
+    /// Reads a setting name from [`SmtpSecurity::as_str`].
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "none" => Some(Self::None),
+            "starttls" => Some(Self::StartTls),
+            "tls" => Some(Self::Tls),
+            _ => None,
+        }
+    }
+}
+
 /// SMTP settings.
 #[derive(Clone)]
 pub struct SmtpConfig {
@@ -106,6 +129,12 @@ impl SmtpMailSender {
             from,
         })
     }
+
+    /// Opens a connection and says hello. `false` when the server can't be
+    /// reached or refuses the connection.
+    pub async fn test_connection(&self) -> bool {
+        matches!(self.transport.test_connection().await, Ok(true))
+    }
 }
 
 #[async_trait]
@@ -157,9 +186,10 @@ impl DependencyCheck for SmtpCheck {
     }
 
     async fn check(&self) -> Result<(), CheckError> {
-        match self.sender.transport.test_connection().await {
-            Ok(true) => Ok(()),
-            _ => Err(CheckError("SMTP server unreachable".into())),
+        if self.sender.test_connection().await {
+            Ok(())
+        } else {
+            Err(CheckError("SMTP server unreachable".into()))
         }
     }
 }
@@ -180,6 +210,18 @@ mod tests {
         };
         let out = format!("{cfg:?}");
         assert!(!out.contains("user-secret") && !out.contains("pass-secret"));
+    }
+
+    #[test]
+    fn security_names_round_trip() {
+        for s in [
+            SmtpSecurity::None,
+            SmtpSecurity::StartTls,
+            SmtpSecurity::Tls,
+        ] {
+            assert_eq!(SmtpSecurity::parse(s.as_str()), Some(s));
+        }
+        assert_eq!(SmtpSecurity::parse("ssl"), None);
     }
 
     #[test]

@@ -95,7 +95,7 @@ test("the customer site does not pass admin API calls on", async ({ request }) =
   expect(res.status()).toBe(404);
 });
 
-test("staff set up two-step verification, then manage accounts and organizations", async ({
+test("staff set up two-step verification, then manage accounts, organizations and settings", async ({
   page,
   baseURL,
 }) => {
@@ -164,6 +164,83 @@ test("staff set up two-step verification, then manage accounts and organizations
   await page.getByRole("group").getByRole("button", { name: "Reactivate" }).click();
   await expect(page.getByRole("button", { name: `Suspend ${orgName}` })).toBeVisible();
 
+  // Settings: rename the site, then put the name back (this may run against a
+  // shared test site, so every change here is undone).
+  await page
+    .getByRole("navigation", { name: "Admin sections" })
+    .getByRole("link", { name: "Settings" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+  const siteName = page.getByLabel("Site name");
+  const originalName = await siteName.inputValue();
+  await siteName.fill(" ");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Enter a name (up to 100 characters).")).toBeVisible();
+  await siteName.fill(`${originalName} (test)`);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Site name")).toHaveValue(`${originalName} (test)`);
+  await page.getByLabel("Site name").fill(originalName);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+
+  // Email: save the settings in use here, send a test email, switch back.
+  await expect(page.getByText(/server's own email settings/)).toBeVisible();
+  await page.getByLabel("Port").fill("0");
+  await page.getByRole("button", { name: "Save email settings" }).click();
+  await expect(page.getByText("Enter a port from 1 to 65535.")).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Save email settings" }).click();
+  await expect(page.getByText(/^Saved\. New emails use/)).toBeVisible();
+  await expect(page.getByText(/were saved here and are in use/)).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Send test email" }).click();
+  await expect(page.getByText(`Sent to ${staff.email}.`, { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Switch back" }).click();
+  await page.getByRole("group").getByRole("button", { name: "Switch back" }).click();
+  await expect(page.getByText(/server's own email settings/)).toBeVisible();
+
+  // Email templates: preview safely, publish, then publish the old text again.
+  await page
+    .getByRole("navigation", { name: "Admin sections" })
+    .getByRole("link", { name: "Emails" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Email templates", level: 1 })).toBeVisible();
+  await page
+    .getByRole("link", { name: /Language: en/ })
+    .first()
+    .click();
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const subject = page.getByLabel("Subject");
+  const originalSubject = await subject.inputValue();
+  const html = page.getByLabel("HTML body");
+  await html.fill("<p>No link here</p>");
+  await page.getByRole("button", { name: "Preview" }).click();
+  await expect(page.getByText(/Include \{\{link\}\}/)).toBeVisible();
+  await html.fill(
+    '<p>{{site_name}}</p><a href="{{link}}">Open</a><script>parent.document.title="x"</script>',
+  );
+  await subject.fill("E2E subject for {{site_name}}");
+  await page.getByRole("button", { name: "Preview" }).click();
+  await expect(page.getByTestId("preview-subject")).toHaveText(`E2E subject for ${originalName}`);
+  const frame = page.frameLocator('iframe[title="HTML preview"]');
+  await expect(frame.getByRole("link", { name: "Open" })).toBeVisible();
+  expect(await page.title()).not.toBe("x");
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Publish new version" }).click();
+  const published = page.getByText(/^Published as version \d+\.$/);
+  await expect(published).toBeVisible();
+  const version = Number((await published.textContent())?.match(/\d+/)?.[0]);
+  // Wait for the history to list the new version, then load the one before it.
+  await expect(page.getByText(`Version ${version} · in use`)).toBeVisible();
+  await page.getByRole("button", { name: `Load version ${version - 1}` }).click();
+  await expect(subject).toHaveValue(originalSubject);
+  await page.getByRole("button", { name: "Publish new version" }).click();
+  await expect(page.getByText(/^Published as version \d+\.$/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Subject")).toHaveValue(originalSubject);
+
   // Roles and the audit log show the catalogue and every change made above.
   await page.goto("/roles");
   await expect(page.getByRole("heading", { name: "platform_owner" })).toBeVisible();
@@ -171,6 +248,8 @@ test("staff set up two-step verification, then manage accounts and organizations
   await expect(page.getByText("Changed an account's status").first()).toBeVisible();
   await expect(page.getByText("Changed an organization's status").first()).toBeVisible();
   await expect(page.getByText("Gave a staff role").first()).toBeVisible();
+  await expect(page.getByText("Renamed the site").first()).toBeVisible();
+  await expect(page.getByText("Published an email template").first()).toBeVisible();
 
   // Every section at phone and desktop widths, both languages and themes.
   for (const width of [375, 1440]) {
@@ -181,7 +260,16 @@ test("staff set up two-step verification, then manage accounts and organizations
           { name: "dhabok_theme", value: theme, url: baseURL! },
         ]);
         await page.setViewportSize({ width, height: 900 });
-        for (const path of ["/", "/users", "/organizations", "/roles", "/audit"]) {
+        for (const path of [
+          "/",
+          "/users",
+          "/organizations",
+          "/roles",
+          "/settings",
+          "/email-templates",
+          "/email-templates/verify_email/en",
+          "/audit",
+        ]) {
           await page.goto(path);
           await expect(page.locator("html")).toHaveAttribute("lang", locale);
           await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

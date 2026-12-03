@@ -12,6 +12,13 @@ describe("admin menu", () => {
       "audit",
     ]);
     expect(visibleNav({ permissions: [] })).toEqual([]);
+    const security = { permissions: [P.access, P.settingsRead, P.auditRead] };
+    expect(visibleNav(security).map((i) => i.id)).toEqual([
+      "overview",
+      "settings",
+      "emails",
+      "audit",
+    ]);
   });
 
   it("marks the current section, including pages inside it", () => {

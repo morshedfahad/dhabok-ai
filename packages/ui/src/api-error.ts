@@ -66,8 +66,14 @@ export const knownFieldCodes: Record<string, readonly string[]> = {
   role: ["invalid", "not_allowed_for_workspace"],
 };
 
-/** The `fieldErrors.*` key for one field error. Unknown codes fall back to `fieldErrors.invalid`. */
-export function fieldMessageKey(error: FieldError): string {
-  const codes = knownFieldCodes[error.field];
+/** Field codes one app adds to {@link knownFieldCodes} for its own forms. */
+export type FieldCodes = Record<string, readonly string[]>;
+
+/**
+ * The `fieldErrors.*` key for one field error. Unknown codes fall back to
+ * `fieldErrors.invalid`. `extra` adds an app's own fields and codes.
+ */
+export function fieldMessageKey(error: FieldError, extra: FieldCodes = {}): string {
+  const codes = extra[error.field] ?? knownFieldCodes[error.field];
   return codes?.includes(error.code) ? `${error.field}.${error.code}` : "invalid";
 }

@@ -23,7 +23,7 @@ use identity::password::{HibpRange, OfflineList, SharedBreachChecker};
 use infrastructure::DependencyCheck;
 use infrastructure::cache::RedisCheck;
 use infrastructure::db::{self, PostgresCheck};
-use infrastructure::mail::{SmtpCheck, SmtpMailSender};
+use infrastructure::mail::SmtpMailSender;
 use infrastructure::ratelimit::RedisRateLimiter;
 use infrastructure::storage::{S3ObjectStore, StorageCheck};
 use infrastructure::telemetry;
@@ -155,14 +155,20 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         .map_err(|_| "REDIS_URL is not a valid Redis URL".to_owned())?;
     let storage = S3ObjectStore::new(&config.storage)
         .map_err(|_| "object storage configuration is invalid".to_owned())?;
-    let mail = SmtpMailSender::new(&config.smtp)
-        .map_err(|_| "SMTP configuration is invalid".to_owned())?;
+    // Checks the environment's SMTP settings once; the Admin Portal can
+    // replace them later (`settings::DynamicMailer`).
+    SmtpMailSender::new(&config.smtp).map_err(|_| "SMTP configuration is invalid".to_owned())?;
+    let mail = Arc::new(settings::DynamicMailer::new(
+        pool.clone(),
+        secrets.clone(),
+        config.smtp.clone(),
+    ));
 
     let checks: Vec<Arc<dyn DependencyCheck>> = vec![
         Arc::new(PostgresCheck::new(pool.clone())),
         Arc::new(redis),
         Arc::new(StorageCheck::new(storage)),
-        Arc::new(SmtpCheck::new(mail)),
+        Arc::new(settings::DynamicSmtpCheck::new(mail)),
     ];
     let breach: SharedBreachChecker = match &config.auth.breach_check {
         BreachCheck::Offline => Arc::new(OfflineList),
@@ -181,9 +187,12 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         ),
         pool: pool.clone(),
         admin_pool,
-        mfa: identity::mfa::Mfa::new(pool.clone(), secrets),
-        // Moves to the admin-managed site settings in the settings step.
-        mfa_issuer: "Dhabok AI".to_owned(),
+        mfa: identity::mfa::Mfa::new(pool.clone(), secrets.clone()),
+        secrets,
+        email_policy: admin::settings::EmailPolicy {
+            fallback: config.smtp.clone(),
+            allow_insecure: !config.environment.is_deployed(),
+        },
         limiter: Arc::new(limiter),
         cookies: CookieSettings {
             secure: config.auth.cookie_secure,
@@ -217,8 +226,11 @@ async fn serve(config: AppConfig) -> Result<(), String> {
 async fn worker(config: &AppConfig) -> Result<(), String> {
     let pool = db::connect_app_lazy(config.database_url.expose(), 4)
         .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
-    let mailer = SmtpMailSender::new(&config.smtp)
-        .map_err(|_| "SMTP configuration is invalid".to_owned())?;
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(config.master_key.expose())
+        .map_err(|_| "DHABOK_MASTER_KEY is invalid".to_owned())?;
+    SmtpMailSender::new(&config.smtp).map_err(|_| "SMTP configuration is invalid".to_owned())?;
+    // Follows the email settings saved in the Admin Portal, else the environment.
+    let mailer = settings::DynamicMailer::new(pool.clone(), secrets, config.smtp.clone());
     tracing::info!("email worker started");
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);

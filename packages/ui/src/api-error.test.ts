@@ -46,6 +46,12 @@ describe("message keys", () => {
   it("uses field.code for known field errors and `invalid` for others", () => {
     expect(fieldMessageKey({ field: "password", code: "breached" })).toBe("password.breached");
     expect(fieldMessageKey({ field: "email", code: "brand_new_code" })).toBe("invalid");
+    expect(fieldMessageKey({ field: "host", code: "invalid" }, { host: ["invalid"] })).toBe(
+      "host.invalid",
+    );
+    expect(fieldMessageKey({ field: "host", code: "other" }, { host: ["invalid"] })).toBe(
+      "invalid",
+    );
     expect(fieldMessageKey({ field: "unknown_field", code: "invalid" })).toBe("invalid");
   });
 });

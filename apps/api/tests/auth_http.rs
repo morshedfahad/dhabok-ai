@@ -107,8 +107,20 @@ impl Harness {
             ),
             pool: pool.clone(),
             admin_pool: admin_pool.clone(),
-            mfa: identity::mfa::Mfa::new(pool.clone(), secrets),
-            mfa_issuer: "Dhabok AI".to_owned(),
+            mfa: identity::mfa::Mfa::new(pool.clone(), secrets.clone()),
+            secrets,
+            email_policy: admin::settings::EmailPolicy {
+                fallback: infrastructure::mail::SmtpConfig {
+                    host: "127.0.0.1".to_owned(),
+                    // Nothing listens here, so a test email fails quickly.
+                    port: 9,
+                    security: infrastructure::mail::SmtpSecurity::None,
+                    username: None,
+                    password: None,
+                    from: "Dhabok AI <no-reply@localhost>".to_owned(),
+                },
+                allow_insecure: true,
+            },
             limiter: Arc::new(MemoryRateLimiter::default()),
             cookies: CookieSettings { secure: false },
             allowed_origins: vec![ORIGIN.to_owned()],
@@ -1122,5 +1134,265 @@ async fn database_roles_keep_admin_and_app_apart() {
         .await
         .unwrap_or(-1);
     assert_eq!(n, 0);
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn admin_settings_and_email_templates() {
+    let h = Harness::new().await;
+    let (owner, csrf) = h.signed_in("owner@example.com").await;
+    let (member, member_csrf) = h.signed_in("member@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&owner, &csrf).await;
+    let send = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &owner, Some(&csrf))
+    };
+
+    // Customers can't read or change settings.
+    assert_eq!(
+        h.send(get("/api/v1/admin/settings", &member)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (s, _, _) = h
+        .send(authed(
+            "PUT",
+            "/api/v1/admin/settings/site",
+            Some(json!({ "name": "Evil" })),
+            &member,
+            Some(&member_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // Defaults: the site name, and email from the server's environment.
+    let (s, _, settings) = h.send(get("/api/v1/admin/settings", &owner)).await;
+    assert_eq!(s, StatusCode::OK, "{settings}");
+    assert_eq!(settings["site"]["name"], "Dhabok AI");
+    assert_eq!(settings["email"]["source"], "environment");
+    assert_eq!(settings["email"]["password_set"], false);
+
+    // Rename the site: emails and authenticator apps follow.
+    let (s, _, body) = h
+        .send(send(
+            "PUT",
+            "/api/v1/admin/settings/site",
+            Some(json!({ "name": "  " })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["details"]["fields"][0]["field"], "name");
+    let (s, _, _) = h
+        .send(send(
+            "PUT",
+            "/api/v1/admin/settings/site",
+            Some(json!({ "name": "Acme Agents" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    h.post(
+        "/api/v1/auth/password/forgot",
+        json!({ "email": "member@example.com" }),
+    )
+    .await;
+    h.last_token().await;
+    let subject = h
+        .mail
+        .0
+        .lock()
+        .map(|m| m.last().map(|m| m.subject.clone()).unwrap_or_default())
+        .unwrap_or_default();
+    assert_eq!(subject, "Reset your Acme Agents password");
+    let (_, _, enrollment) = h
+        .send(authed(
+            "POST",
+            "/api/v1/auth/mfa/enroll",
+            None,
+            &member,
+            Some(&member_csrf),
+        ))
+        .await;
+    assert!(
+        enrollment["otpauth_uri"]
+            .as_str()
+            .is_some_and(|u| u.contains("issuer=Acme%20Agents")),
+        "{enrollment}"
+    );
+
+    // Email settings: checked, the password sealed and never returned.
+    let email = |password: Option<&str>, security: &str| {
+        json!({
+            "host": "smtp.example.com", "port": 587, "security": security,
+            "username": "mailer", "password": password,
+            "from": "Acme <no-reply@example.com>"
+        })
+    };
+    let (s, _, body) = h
+        .send(send(
+            "PUT",
+            "/api/v1/admin/settings/email",
+            Some(json!({ "host": "smtp.example.com", "port": 587, "security": "starttls", "from": "nope" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["details"]["fields"][0]["field"], "from");
+    let (s, _, _) = h
+        .send(send(
+            "PUT",
+            "/api/v1/admin/settings/email",
+            Some(email(Some("hunter2-smtp"), "starttls")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, settings) = h.send(get("/api/v1/admin/settings", &owner)).await;
+    assert_eq!(settings["email"]["source"], "admin");
+    assert_eq!(settings["email"]["password_set"], true);
+    assert!(!settings.to_string().contains("hunter2"));
+    let sealed: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT secret_sealed FROM platform_settings WHERE key = 'email'")
+            .fetch_one(&h.owner)
+            .await
+            .unwrap_or_default();
+    let sealed = sealed.unwrap_or_default();
+    assert!(!sealed.is_empty() && !sealed.windows(7).any(|w| w == b"hunter2"));
+    // Saving again without a password keeps it; the customer app can read
+    // the settings (the email worker needs them) but not change them.
+    h.send(send(
+        "PUT",
+        "/api/v1/admin/settings/email",
+        Some(email(None, "tls")),
+    ))
+    .await;
+    let (_, _, settings) = h.send(get("/api/v1/admin/settings", &owner)).await;
+    assert_eq!(settings["email"]["security"], "tls");
+    assert_eq!(settings["email"]["password_set"], true);
+    assert!(
+        sqlx::query("UPDATE platform_settings SET value = '{}'")
+            .execute(&h.pool)
+            .await
+            .is_err()
+    );
+    let stored = settings::stored_email(&h.pool)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(stored.is_some());
+
+    // A test email goes only to the staff member; failures are a result.
+    let (s, _, reset) = h
+        .send(send("DELETE", "/api/v1/admin/settings/email", None))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{reset}");
+    let (s, _, result) = h
+        .send(send("POST", "/api/v1/admin/settings/email/test", None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{result}");
+    assert_eq!(result["to"], "owner@example.com");
+    assert_eq!(result["delivered"], false);
+    assert_eq!(result["reason"], "send_failed");
+
+    // Templates: newest versions use {{site_name}} (migration 008).
+    let (s, _, list) = h.send(get("/api/v1/admin/email-templates", &owner)).await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    assert_eq!(list.as_array().map(Vec::len), Some(10));
+    let path = "/api/v1/admin/email-templates/verify_email/en";
+    let (_, _, detail) = h.send(get(path, &owner)).await;
+    let latest = detail["versions"][0]["version"]
+        .as_i64()
+        .unwrap_or_default();
+    assert_eq!(latest, 2);
+    assert!(
+        detail["versions"][0]["subject"]
+            .as_str()
+            .is_some_and(|s| s.contains("{{site_name}}"))
+    );
+    assert_eq!(
+        h.send(get("/api/v1/admin/email-templates/nope/en", &owner))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Preview renders sample values and escapes them in HTML only.
+    let draft = json!({
+        "subject": "Welcome to {{site_name}}",
+        "body_text": "Hi {{display_name}}, confirm: {{link}}",
+        "body_html": "<p>Hi {{display_name}}</p><a href=\"{{link}}\">Confirm</a>"
+    });
+    let (s, _, preview) = h
+        .send(send(
+            "POST",
+            &format!("{path}/preview"),
+            Some(draft.clone()),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{preview}");
+    assert_eq!(preview["subject"], "Welcome to Acme Agents");
+    let (s, _, body) = h
+        .send(send(
+            "POST",
+            &format!("{path}/preview"),
+            Some(json!({ "subject": "x", "body_text": "no link", "body_html": "{{link}}" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["error"]["details"]["fields"][0],
+        json!({ "field": "body_text", "code": "missing_link" })
+    );
+
+    // Publish: based on the newest version only; new emails use it at once.
+    let mut publish = draft.clone();
+    publish["based_on"] = json!(1);
+    let (s, _, body) = h.send(send("POST", path, Some(publish.clone()))).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["details"]["reason"], "template_changed");
+    publish["based_on"] = json!(latest);
+    let (s, _, body) = h.send(send("POST", path, Some(publish))).await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    assert_eq!(body["version"], 3);
+    h.signed_in("newcomer@example.com").await;
+    let subject = h
+        .mail
+        .0
+        .lock()
+        .map(|m| {
+            m.iter()
+                .rev()
+                .find(|m| m.to == "newcomer@example.com")
+                .map(|m| m.subject.clone())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+    assert_eq!(subject, "Welcome to Acme Agents");
+    // Published versions never change.
+    assert!(
+        sqlx::query("UPDATE email_templates SET subject = 'x'")
+            .execute(&h.owner)
+            .await
+            .is_err()
+    );
+
+    // Every change is audited, without the password.
+    let (_, _, events) = h.send(get("/api/v1/admin/audit-events", &owner)).await;
+    let actions: Vec<&str> = events
+        .as_array()
+        .map(|a| a.iter().filter_map(|e| e["action"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(
+        actions[..6],
+        [
+            "email_template.published",
+            "settings.email.tested",
+            "settings.email.reset",
+            "settings.email.updated",
+            "settings.email.updated",
+            "settings.site.updated",
+        ]
+    );
+    assert!(!events.to_string().contains("hunter2"));
+    assert_eq!(events[3]["details"]["password"], "kept");
+    assert_eq!(events[4]["details"]["password"], "changed");
     h.drop().await;
 }
