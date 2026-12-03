@@ -21,6 +21,8 @@ const config: NextConfig = {
   output: "standalone",
   // The repository root, so the standalone build traces workspace files.
   outputFileTracingRoot: path.join(import.meta.dirname, "../.."),
+  // Shared components and helpers are TypeScript source in packages/ui.
+  transpilePackages: ["@dhabok/ui"],
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {

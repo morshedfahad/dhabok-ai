@@ -3,7 +3,7 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
-import { parseApiError } from "./api-error";
+import { parseApiError } from "@dhabok/ui/api-error";
 import { signInUrl } from "./safe-next";
 import type { ApiResult, SessionView } from "./types";
 

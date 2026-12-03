@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { InviteForm, RevokeInvitationButton } from "@/components/orgs/forms";
-import { Alert } from "@/components/ui/alert";
-import { ScrollRegion } from "@/components/ui/scroll-region";
-import { Card } from "@/components/ui/card";
-import { loose } from "@/lib/i18n-dynamic";
+import { Alert } from "@dhabok/ui/alert";
+import { ScrollRegion } from "@dhabok/ui/scroll-region";
+import { Card } from "@dhabok/ui/card";
+import { loose } from "@dhabok/ui/i18n-dynamic";
 import { invitableRoles, roleLabel } from "@/lib/roles";
 import { apiGet, loadForPage } from "@/lib/server-api";
-import type { InvitationView, MemberView, WorkspaceView } from "@/lib/types";
+import type { AssignableRole, InvitationView, MemberView, WorkspaceView } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -25,11 +25,13 @@ export default async function MembersPage({ params }: { params: Promise<{ tenant
   const format = await getFormatter();
   const here = `/orgs/${tenantId}/members`;
 
-  const [members, workspaces, invitations] = await Promise.all([
+  const [members, workspaces, invitations, catalog] = await Promise.all([
     loadForPage<MemberView[]>(`/tenants/${tenantId}/members`, here),
     loadForPage<WorkspaceView[]>(`/tenants/${tenantId}/workspaces`, here),
     // Only people who can invite may see pending invitations; others get 403.
     apiGet<InvitationView[]>(`/tenants/${tenantId}/invitations`),
+    // Roles come from the database, so roles added later appear here too.
+    apiGet<AssignableRole[]>("/roles"),
   ]);
   const wsName = new Map(workspaces.ok ? workspaces.data.map((w) => [w.id, w.name]) : []);
   const role = (key: string) => roleLabel(tr, key);
@@ -127,7 +129,7 @@ export default async function MembersPage({ params }: { params: Promise<{ tenant
             <h2 className="mb-4 text-lg font-semibold">{t("inviteTitle")}</h2>
             <InviteForm
               tenantId={tenantId}
-              roles={invitableRoles}
+              roles={invitableRoles(catalog.ok ? catalog.data : [])}
               workspaces={workspaces.ok ? workspaces.data : []}
             />
           </Card>

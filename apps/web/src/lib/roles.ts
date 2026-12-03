@@ -1,25 +1,17 @@
-import type { LooseTranslator } from "./i18n-dynamic";
+import type { LooseTranslator } from "@dhabok/ui/i18n-dynamic";
+
+import type { AssignableRole } from "./types";
 
 /**
- * Roles a member can be invited with: tenant roles and permission bundles
- * from migration 20261127000004_tenancy.sql. The API is the authority and
- * rejects anything not allowed.
- *
- * TODO(admin foundation): load this list from a roles endpoint so roles
- * created in the Admin Portal appear here without a code change. Unknown
- * role keys already display as their key (see `roleLabelKey`).
+ * Role keys a member can be invited with, from `GET /api/v1/roles` (the
+ * database, so roles added in the Admin Portal appear without a code change).
+ * `member` comes first because the form selects it by default. The API is the
+ * authority and rejects anything not allowed.
  */
-export const invitableRoles = [
-  "member",
-  "developer",
-  "team_manager",
-  "workspace_admin",
-  "auditor",
-  "builder",
-  "operator",
-  "reviewer",
-  "tenant_owner",
-] as const;
+export function invitableRoles(catalog: readonly AssignableRole[]): string[] {
+  const keys = catalog.map((r) => r.key);
+  return keys.includes("member") ? ["member", ...keys.filter((k) => k !== "member")] : keys;
+}
 
 /** The translation key under `roles.*` for a role key. */
 export function roleLabelKey(role: string): string {

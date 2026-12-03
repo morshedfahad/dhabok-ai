@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 import { VerifyEmailForm } from "@/components/auth/token-forms";
-import { Alert } from "@/components/ui/alert";
-import { AuthPanel, Card, PageHeader } from "@/components/ui/card";
+import { Alert } from "@dhabok/ui/alert";
+import { AuthPanel, Card, PageHeader } from "@dhabok/ui/card";
 
 export const dynamic = "force-dynamic";
 

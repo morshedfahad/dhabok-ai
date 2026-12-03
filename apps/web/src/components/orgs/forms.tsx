@@ -4,13 +4,13 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useRef, useState, type FormEvent } from "react";
 
-import { FormAlert } from "@/components/forms/form-alert";
-import { formString, useApiForm } from "@/components/forms/use-api-form";
-import { Alert } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
-import { SelectField, TextField } from "@/components/ui/field";
-import { apiCall } from "@/lib/api-client";
-import { loose } from "@/lib/i18n-dynamic";
+import { FormAlert } from "@dhabok/ui/form-alert";
+import { formString, useApiForm } from "@dhabok/ui/use-api-form";
+import { Alert } from "@dhabok/ui/alert";
+import { Button } from "@dhabok/ui/button";
+import { SelectField, TextField } from "@dhabok/ui/field";
+import { apiCall } from "@dhabok/ui/api-client";
+import { loose } from "@dhabok/ui/i18n-dynamic";
 import { roleLabel } from "@/lib/roles";
 import type { MemberView, TenantView, WorkspaceView } from "@/lib/types";
 

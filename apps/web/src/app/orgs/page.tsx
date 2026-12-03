@@ -4,9 +4,9 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { CreateOrgForm } from "@/components/orgs/forms";
-import { Alert } from "@/components/ui/alert";
-import { Card, PageHeader } from "@/components/ui/card";
-import { loose } from "@/lib/i18n-dynamic";
+import { Alert } from "@dhabok/ui/alert";
+import { Card, PageHeader } from "@dhabok/ui/card";
+import { loose } from "@dhabok/ui/i18n-dynamic";
 import { roleLabel } from "@/lib/roles";
 import { loadForPage, requireSession } from "@/lib/server-api";
 import type { TenantView } from "@/lib/types";

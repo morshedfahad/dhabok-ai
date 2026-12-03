@@ -1,0 +1,215 @@
+{
+  "app": {
+    "name": "Dhabok AI",
+    "admin": "Admin",
+    "title": "Dhabok AI Admin",
+    "skipToContent": "Skip to main content"
+  },
+  "nav": {
+    "label": "Admin sections",
+    "overview": "Overview",
+    "users": "Accounts",
+    "organizations": "Organizations",
+    "roles": "Roles",
+    "audit": "Audit log"
+  },
+  "preferences": {
+    "title": "Display",
+    "theme": "Theme",
+    "themeSystem": "System",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "language": "Language",
+    "languageEn": "English",
+    "languageBn": "বাংলা"
+  },
+  "auth": {
+    "signInTitle": "Staff sign-in",
+    "signInIntro": "Sign in with your Dhabok AI account. You'll confirm it's you with a code from your authenticator app next.",
+    "email": "Email",
+    "password": "Password",
+    "signIn": "Sign in",
+    "signingIn": "Signing in…",
+    "signOut": "Sign out",
+    "unverified": "Confirm your email address first, using the link we emailed you."
+  },
+  "twoStep": {
+    "title": "Two-step verification",
+    "verifyIntro": "Enter the 6-digit code from your authenticator app.",
+    "code": "Code",
+    "codeHint": "Lost your phone? Enter one of your recovery codes instead.",
+    "verify": "Verify",
+    "verifying": "Checking…",
+    "setupIntro": "Staff accounts need two-step verification. You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 1Password.",
+    "start": "Set up two-step verification",
+    "starting": "Preparing…",
+    "scan": "Scan this QR code with your authenticator app.",
+    "qrLabel": "QR code to add Dhabok AI to your authenticator app",
+    "manualKey": "Can't scan it? Type this key into the app instead:",
+    "confirmCode": "Code the app now shows",
+    "confirm": "Confirm",
+    "confirming": "Checking…",
+    "recoveryTitle": "Save your recovery codes",
+    "recoveryIntro": "If you lose your phone, each of these codes lets you in once. They are shown only now.",
+    "recoveryList": "Recovery codes",
+    "copy": "Copy codes",
+    "copied": "Copied.",
+    "saved": "I have saved these codes somewhere safe",
+    "continue": "Continue"
+  },
+  "noAccess": {
+    "title": "No admin access",
+    "body": "You're signed in as {email}, but this account has no staff role. Ask a platform owner to give you one."
+  },
+  "overview": {
+    "title": "Overview",
+    "signedInAs": "Signed in as {name}",
+    "yourRoles": "Your staff roles",
+    "total": "{count} in total",
+    "open": "Open"
+  },
+  "common": {
+    "search": "Search",
+    "noResults": "Nothing found.",
+    "previous": "Previous",
+    "next": "Next",
+    "pageInfo": "Page {page} of {pages}",
+    "pagination": "Pages",
+    "noPermission": "Your staff role doesn't include this section.",
+    "loadFailed": "This couldn't be loaded. Please try again.",
+    "created": "Created",
+    "status": "Status",
+    "yes": "Yes",
+    "no": "No",
+    "none": "None",
+    "cancel": "Cancel",
+    "saved": "Saved."
+  },
+  "status": {
+    "active": "Active",
+    "disabled": "Disabled",
+    "suspended": "Suspended",
+    "invited": "Invited",
+    "removed": "Removed"
+  },
+  "users": {
+    "title": "Accounts",
+    "intro": "Every account on Dhabok AI, newest first.",
+    "searchLabel": "Search by email or name",
+    "account": "Account",
+    "emailConfirmed": "Email confirmed",
+    "twoStep": "Two-step",
+    "staffRoles": "Staff roles",
+    "language": "Language",
+    "sessions": "Signed-in sessions",
+    "memberships": "Organizations",
+    "noMemberships": "Not a member of any organization.",
+    "actions": "Actions",
+    "disable": "Disable account",
+    "enable": "Enable account",
+    "disableConfirm": "Disabling signs {email} out everywhere and blocks sign-in until the account is enabled again.",
+    "enableConfirm": "{email} will be able to sign in again.",
+    "yourself": "This is your own account. Another staff member has to change its status.",
+    "back": "All accounts"
+  },
+  "orgs": {
+    "title": "Organizations",
+    "intro": "Every organization on Dhabok AI, newest first.",
+    "searchLabel": "Search by name or address",
+    "name": "Organization",
+    "members": "Members",
+    "workspaces": "Workspaces",
+    "actions": "Actions",
+    "suspend": "Suspend",
+    "reactivate": "Reactivate",
+    "suspendLabel": "Suspend {name}",
+    "reactivateLabel": "Reactivate {name}",
+    "suspendConfirm": "While {name} is suspended, its members can't use it.",
+    "reactivateConfirm": "Members of {name} will be able to use it again."
+  },
+  "roles": {
+    "title": "Roles",
+    "intro": "What each role allows. Roles are read-only here for now.",
+    "platform": "Staff roles",
+    "tenant": "Organization roles",
+    "bundle": "Permission bundles",
+    "role": "Role",
+    "appliesTo": "Applies to",
+    "permissions": "Permissions",
+    "noPermissions": "No permissions",
+    "scopes": {
+      "platform": "The whole platform",
+      "tenant": "A whole organization",
+      "workspace": "An organization or one workspace"
+    }
+  },
+  "audit": {
+    "title": "Audit log",
+    "intro": "Changes made by staff or from the command line. Records can't be changed or deleted.",
+    "when": "When",
+    "who": "Who",
+    "action": "Action",
+    "target": "Target",
+    "details": "Details",
+    "reference": "Reference",
+    "cli": "Command line",
+    "empty": "No records yet.",
+    "older": "Older records",
+    "newest": "Newest records",
+    "actions": {
+      "admin_user_status_changed": "Changed an account's status",
+      "admin_tenant_status_changed": "Changed an organization's status",
+      "admin_staff_role_granted": "Gave a staff role"
+    }
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "The page you're looking for doesn't exist.",
+    "back": "Go to Overview"
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "network": "Can't reach Dhabok AI. Check your connection and try again.",
+    "validation_failed": "Please fix the highlighted fields.",
+    "invalid_token": "This link is invalid or has expired. Please request a new one.",
+    "unauthenticated": "Your session has ended. Please sign in again.",
+    "invalid_credentials": "The email or password is incorrect.",
+    "email_not_verified": "Please confirm your email address first.",
+    "forbidden": "You don't have permission to do that.",
+    "not_found": "That item no longer exists.",
+    "conflict": "That already exists, or was changed by someone else.",
+    "rate_limited": "Too many attempts. Please wait a moment and try again.",
+    "service_unavailable": "The service is temporarily unavailable. Please try again shortly.",
+    "mfa_required": "Two-step verification is needed first.",
+    "invalid_mfa_code": "That code is wrong or has expired. Try the newest code from your app.",
+    "reference": "Reference ID: {id}"
+  },
+  "fieldErrors": {
+    "invalid": "This value isn't valid.",
+    "email": {
+      "invalid": "Enter a valid email address."
+    },
+    "password": {
+      "too_short": "Use at least 12 characters.",
+      "too_long": "Use 128 characters or fewer.",
+      "too_personal": "Don't use your name or email as your password.",
+      "breached": "This password has appeared in a data breach. Please choose another."
+    },
+    "display_name": {
+      "invalid": "Enter your name (up to 100 characters)."
+    },
+    "name": {
+      "invalid": "Enter a name (up to 100 characters)."
+    },
+    "role": {
+      "invalid": "Choose a valid role.",
+      "not_allowed_for_workspace": "This role can only be given for the whole organization."
+    },
+    "new_password": {
+      "too_short": "Use at least 12 characters.",
+      "too_long": "Use 128 characters or fewer.",
+      "too_personal": "Don't use your name or email as your password.",
+      "breached": "This password has appeared in a data breach. Please choose another."
+    }
+  }
+}

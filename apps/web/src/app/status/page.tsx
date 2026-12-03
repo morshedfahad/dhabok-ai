@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { getReadiness, type CheckStatus } from "@/lib/api";
-import { cn } from "@/lib/cn";
+import { cn } from "@dhabok/ui/cn";
 
 // Always live: never cache readiness.
 export const dynamic = "force-dynamic";

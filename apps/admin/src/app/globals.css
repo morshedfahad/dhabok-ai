@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "../../../../packages/ui/src/theme.css";
+
+/* Shared components (buttons, fields, …) use Tailwind classes too. */
+@source "../../../../packages/ui/src";

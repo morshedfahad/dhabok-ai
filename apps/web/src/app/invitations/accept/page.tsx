@@ -3,9 +3,9 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { AcceptInvitationButton } from "@/components/auth/token-forms";
-import { Alert } from "@/components/ui/alert";
-import { buttonVariants } from "@/components/ui/button";
-import { AuthPanel, Card, PageHeader } from "@/components/ui/card";
+import { Alert } from "@dhabok/ui/alert";
+import { buttonVariants } from "@dhabok/ui/button";
+import { AuthPanel, Card, PageHeader } from "@dhabok/ui/card";
 import { getSession } from "@/lib/server-api";
 
 export const dynamic = "force-dynamic";

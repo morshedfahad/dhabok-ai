@@ -1,0 +1,63 @@
+"use client";
+
+import { cn } from "@dhabok/ui/cn";
+import { Building2, LayoutDashboard, ScrollText, ShieldCheck, UsersRound } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+import { isActive, type NavIconName } from "@/lib/permissions";
+
+const icons = {
+  overview: LayoutDashboard,
+  users: UsersRound,
+  organizations: Building2,
+  roles: ShieldCheck,
+  audit: ScrollText,
+} as const;
+
+export interface NavLink {
+  id: NavIconName;
+  href: string;
+  label: string;
+}
+
+/**
+ * The admin sections. `sidebar` is the column on screens 768px and wider;
+ * `bar` is a row that scrolls sideways under the header on phones.
+ */
+export function AdminNav({
+  items,
+  label,
+  variant,
+}: {
+  items: NavLink[];
+  label: string;
+  variant: "sidebar" | "bar";
+}) {
+  const pathname = usePathname();
+  return (
+    <nav aria-label={label} className={variant === "bar" ? "overflow-x-auto" : undefined}>
+      <ul className={cn("flex gap-1", variant === "sidebar" ? "flex-col" : "w-max px-2 py-2")}>
+        {items.map((item) => {
+          const Icon = icons[item.id];
+          const active = isActive(item.href, pathname);
+          return (
+            <li key={item.id}>
+              <Link
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "rounded-ui text-text-muted hover:bg-surface-muted hover:text-text flex h-11 items-center gap-3 px-3 text-sm font-medium whitespace-nowrap transition-colors duration-[var(--motion-fast)]",
+                  active && "bg-surface-muted text-text",
+                )}
+              >
+                <Icon aria-hidden="true" className="size-5 shrink-0" />
+                {item.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}

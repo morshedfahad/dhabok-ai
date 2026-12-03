@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { getFormatter, getTranslations } from "next-intl/server";
 
-import { Alert } from "@/components/ui/alert";
-import { ScrollRegion } from "@/components/ui/scroll-region";
+import { Alert } from "@dhabok/ui/alert";
+import { ScrollRegion } from "@dhabok/ui/scroll-region";
 import { apiGet, loadForPage } from "@/lib/server-api";
 import type { EventView, MemberView } from "@/lib/types";
 

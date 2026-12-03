@@ -10,7 +10,7 @@ import {
   sidebarStates,
   themes,
 } from "@/i18n/config";
-import { isSecureRequest } from "@/lib/secure-cookie";
+import { isSecureRequest } from "@dhabok/ui/secure-cookie";
 
 const ONE_YEAR = 60 * 60 * 24 * 365;
 

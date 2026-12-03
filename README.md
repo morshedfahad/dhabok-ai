@@ -6,7 +6,7 @@ Individuals, businesses, schools and enterprises subscribe to the modules they n
 
 ## Status
 
-Early development. The engineering foundation is in place: the Rust API with health, readiness, request IDs, tracing and OpenAPI, the responsive web shell in English and Bangla, the local Docker stack and CI. Accounts (sign-up, email confirmation, sign-in, password reset) and organizations (workspaces, members, invitations, teams, audit log) work end to end in the web app. The admin module's API is in place (platform staff roles, two-step verification, users, organizations, roles, audit log); the Admin Portal web app comes next.
+Early development. The engineering foundation is in place: the Rust API with health, readiness, request IDs, tracing and OpenAPI, the responsive web shell in English and Bangla, the local Docker stack and CI. Accounts (sign-up, email confirmation, sign-in, password reset) and organizations (workspaces, members, invitations, teams, audit log) work end to end in the web app. The Admin Portal works end to end on its own address: staff sign-in with required two-step verification (authenticator app and recovery codes), accounts (search, view, disable), organizations (search, suspend), roles and the platform audit log.
 
 ## Technology
 
@@ -50,6 +50,7 @@ pnpm stack:up             # builds and starts every service, waits until healthy
 | URL | What |
 |---|---|
 | http://localhost:6080 | Web app, through Dhabok's Nginx edge proxy |
+| http://admin.localhost:6080 | Admin Portal (same proxy; host names starting with `admin.` go to it) |
 | http://localhost:8110/api/v1/health | API liveness (returns the request ID) |
 | http://localhost:8110/api/v1/ready | API readiness (Postgres, Redis, storage, email) |
 | http://localhost:8110/api/v1/openapi.json | OpenAPI document |
@@ -66,7 +67,9 @@ Admin access is never hardcoded. Sign up on the site with the owner's email and 
 docker compose -p dhabok exec api dhabok-api create-platform-owner --email owner@example.com
 ```
 
-The owner must set up two-step verification (an authenticator app) before any admin endpoint answers. The command is recorded in the platform audit log.
+Then sign in to the Admin Portal (http://admin.localhost:6080 locally, or the address in `DHABOK_ADMIN_URL`). The owner sets up two-step verification with an authenticator app on first sign-in; no admin page or endpoint answers before that. The command is recorded in the platform audit log.
+
+The Admin Portal has its own host name, so its session cookie is separate from the customer site's, and the customer site never forwards `/api/v1/admin/*`.
 
 `pnpm stack:down` stops the stack. `pnpm stack:down -v` also deletes local data. `pnpm stack:logs api` follows one service's logs.
 
@@ -79,6 +82,7 @@ pnpm infra:up             # Postgres, Redis, SeaweedFS (S3) and Mailpit only
 pnpm migrate              # apply database migrations
 pnpm dev:api              # Rust API on http://localhost:8110
 pnpm install && pnpm dev:web   # web app on http://localhost:3010
+pnpm dev:admin            # Admin Portal on http://localhost:3011 (add it to ALLOWED_ORIGINS)
 ```
 
 ### Checks
@@ -86,9 +90,9 @@ pnpm install && pnpm dev:web   # web app on http://localhost:3010
 | Command | Runs |
 |---|---|
 | `pnpm lint` | rustfmt, clippy (warnings are errors), ESLint, TypeScript |
-| `pnpm test` | Rust unit and HTTP tests, web unit tests |
+| `pnpm test` | Rust unit and HTTP tests, web, admin and shared-package unit tests |
 | `pnpm test:integration` | Adapters against the real services (needs `pnpm infra:up`) |
-| `pnpm test:e2e` | Playwright: the shell at 375, 768, 1024 and 1440 px, in English and Bangla, light and dark, with accessibility checks (needs the API running) |
+| `pnpm test:e2e` | Playwright: the shell at 375, 768, 1024 and 1440 px, in English and Bangla, light and dark, with accessibility checks (needs the API running); then the Admin Portal (needs the stack and `apps/admin/e2e/seed.mjs`, see CI) |
 | `cargo deny check` | Dependency licences and security advisories |
 
 After an intended API change, refresh the committed OpenAPI document with `UPDATE_OPENAPI=1 cargo test -p dhabok-api --test openapi_snapshot`.
@@ -97,7 +101,9 @@ After an intended API change, refresh the committed OpenAPI document with `UPDAT
 
 ```
 apps/api/               Rust HTTP API (Axum)
-apps/web/               Next.js web app
+apps/web/               Next.js web app (customer site)
+apps/admin/             Next.js Admin Portal (admin.<domain>)
+packages/ui/            Components, styles and API helpers shared by both apps
 crates/platform-core/   Shared types: IDs, error envelope (no I/O)
 crates/infrastructure/  PostgreSQL, Redis, object storage, mail, encryption, telemetry adapters
 crates/identity/        Accounts, sessions, passwords, two-step verification

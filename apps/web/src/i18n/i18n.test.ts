@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error -- plain ESM script without type declarations
-import { compare } from "../../scripts/check-messages.mjs";
+import { compare } from "../../../../packages/ui/scripts/check-messages.mjs";
 import bn from "../../messages/bn-BD.json";
 import en from "../../messages/en.json";
 import { resolveLocale, resolveSidebar, resolveTheme } from "./config";

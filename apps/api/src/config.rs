@@ -285,12 +285,21 @@ impl AppConfig {
             .trim()
             .trim_end_matches('/')
             .to_owned();
-        // The site address is always allowed. Locally, the same port on this
-        // machine is too. ALLOWED_ORIGINS adds extra origins only.
+        // The admin site (Admin Portal) has its own address, e.g.
+        // https://admin.example.com, served by the same edge proxy.
+        let admin_url = r
+            .get("DHABOK_ADMIN_URL")
+            .map(|u| u.trim().trim_end_matches('/').to_owned())
+            .filter(|u| !u.is_empty());
+        // The site and admin addresses are always allowed. Locally, the same
+        // port on this machine is too, including admin.localhost (browsers
+        // send *.localhost here). ALLOWED_ORIGINS adds extra origins only.
         let mut allowed_origins = vec![app_base_url.clone()];
+        allowed_origins.extend(admin_url.clone());
         if !environment.is_deployed() {
             allowed_origins.push(format!("http://localhost:{web_port}"));
             allowed_origins.push(format!("http://127.0.0.1:{web_port}"));
+            allowed_origins.push(format!("http://admin.localhost:{web_port}"));
         }
         allowed_origins.extend(
             r.get("ALLOWED_ORIGINS")
@@ -323,6 +332,13 @@ impl AppConfig {
             if !app_base_url.starts_with("https://") {
                 r.problems
                     .push("APP_BASE_URL must use https in staging and production".to_owned());
+            }
+            if admin_url
+                .as_ref()
+                .is_some_and(|u| !u.starts_with("https://"))
+            {
+                r.problems
+                    .push("DHABOK_ADMIN_URL must use https in staging and production".to_owned());
             }
             if storage.allow_http {
                 r.problems
@@ -465,7 +481,8 @@ mod tests {
             auth.allowed_origins,
             vec![
                 "http://localhost:6080".to_owned(),
-                "http://127.0.0.1:6080".to_owned()
+                "http://127.0.0.1:6080".to_owned(),
+                "http://admin.localhost:6080".to_owned()
             ]
         );
         assert!(!auth.cookie_secure);
@@ -483,8 +500,9 @@ mod tests {
         vars.insert("PASSWORD_BREACH_CHECK", "hibp");
         let auth = load(&vars).map(|c| c.auth).ok();
         let auth = auth.unwrap_or_else(|| panic!("config should load"));
-        assert_eq!(auth.allowed_origins.len(), 4);
-        assert_eq!(auth.allowed_origins[2], "http://localhost:3010");
+        assert_eq!(auth.allowed_origins.len(), 5);
+        assert_eq!(auth.allowed_origins[2], "http://admin.localhost:6080");
+        assert_eq!(auth.allowed_origins[3], "http://localhost:3010");
         assert!(matches!(auth.breach_check, BreachCheck::Hibp { .. }));
     }
 
@@ -521,6 +539,18 @@ mod tests {
         let auth = load(&vars).map(|c| c.auth);
         let auth = auth.unwrap_or_else(|e| panic!("config should load: {e}"));
         assert_eq!(auth.allowed_origins, vec!["https://app.example.com"]);
+
+        // The admin site's address is allowed too, and must also use HTTPS.
+        vars.insert("DHABOK_ADMIN_URL", "https://admin.example.com/");
+        let auth = load(&vars).map(|c| c.auth);
+        let auth = auth.unwrap_or_else(|e| panic!("config should load: {e}"));
+        assert_eq!(
+            auth.allowed_origins,
+            vec!["https://app.example.com", "https://admin.example.com"]
+        );
+        vars.insert("DHABOK_ADMIN_URL", "http://admin.example.com");
+        let msg = load(&vars).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(msg.contains("DHABOK_ADMIN_URL must use https"), "{msg}");
     }
 
     #[test]

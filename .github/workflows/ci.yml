@@ -71,11 +71,39 @@ jobs:
       - run: pnpm i18n:check
       - run: pnpm test
       - run: pnpm build
+      - name: Shared package (packages/ui)
+        working-directory: packages/ui
+        run: |
+          pnpm format:check
+          pnpm lint
+          pnpm typecheck
+          pnpm test
+
+  admin:
+    name: Admin (lint, typecheck, tests, translations, build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/admin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm i18n:check
+      - run: pnpm test
+      - run: pnpm build
 
   e2e:
     name: End-to-end (full Docker stack, shell at 4 widths × 2 languages × 2 themes)
     runs-on: ubuntu-24.04
-    needs: [rust, web]
+    needs: [rust, web, admin]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -93,7 +121,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:8110/api/v1/ready
       - name: Containers run as non-root
         run: |
-          for c in dhabok-api-1 dhabok-web-1; do
+          for c in dhabok-api-1 dhabok-web-1 dhabok-admin-1; do
             user=$(docker inspect "$c" --format '{{.Config.User}}')
             echo "$c runs as '$user'"
             case "$user" in ""|root|0|0:0) echo "::error::$c runs as root"; exit 1;; esac
@@ -114,6 +142,26 @@ jobs:
         with:
           name: playwright-report
           path: apps/web/playwright-report
+          retention-days: 14
+      - name: Admin accounts (a staff member made platform owner with the CLI, and a customer)
+        working-directory: apps/admin
+        run: |
+          staff=$(node e2e/seed.mjs)
+          docker exec dhabok-api-1 /usr/local/bin/dhabok-api create-platform-owner --email "$staff"
+      - name: Playwright (Admin Portal)
+        working-directory: apps/admin
+        env:
+          E2E_BASE_URL: http://admin.localhost:6080
+          E2E_WEB_URL: http://127.0.0.1:6080
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test:e2e
+      - name: Upload the admin Playwright report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-admin
+          path: apps/admin/playwright-report
           retention-days: 14
       - name: Service logs on failure
         if: failure()
@@ -143,12 +191,13 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" aquasec/trivy:0.76.0 fs /repo \
             --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 \
-            --skip-dirs /repo/node_modules,/repo/apps/web/node_modules,/repo/target
+            --skip-dirs /repo/node_modules,/repo/apps/web/node_modules,/repo/apps/admin/node_modules,/repo/packages/ui/node_modules,/repo/target
       - name: Build images and scan them (Trivy)
         run: |
           docker build -f deploy/docker/api.Dockerfile -t dhabok-api:ci .
           docker build -f deploy/docker/web.Dockerfile -t dhabok-web:ci .
-          for image in dhabok-api:ci dhabok-web:ci; do
+          docker build -f deploy/docker/admin.Dockerfile -t dhabok-admin:ci .
+          for image in dhabok-api:ci dhabok-web:ci dhabok-admin:ci; do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.0 \
               image "$image" --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
           done

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 import { SignOutButton } from "@/components/auth/token-forms";
-import { Card, PageHeader } from "@/components/ui/card";
+import { Card, PageHeader } from "@dhabok/ui/card";
 import { requireSession } from "@/lib/server-api";
 
 export const dynamic = "force-dynamic";

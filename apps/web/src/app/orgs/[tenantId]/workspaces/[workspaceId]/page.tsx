@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 import { AddTeamMemberForm, CreateTeamForm } from "@/components/orgs/forms";
-import { Alert } from "@/components/ui/alert";
-import { Card } from "@/components/ui/card";
+import { Alert } from "@dhabok/ui/alert";
+import { Card } from "@dhabok/ui/card";
 import { apiGet, loadForPage } from "@/lib/server-api";
 import type { MemberView, TeamView, WorkspaceView } from "@/lib/types";
 

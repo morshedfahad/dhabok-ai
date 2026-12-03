@@ -1,0 +1,46 @@
+/**
+ * Platform permission keys the admin app shows sections and buttons for. The
+ * API checks every one again; hiding a button is only a convenience.
+ */
+export const P = {
+  access: "admin.access",
+  usersRead: "admin.users.read",
+  usersManage: "admin.users.manage",
+  tenantsRead: "admin.tenants.read",
+  tenantsManage: "admin.tenants.manage",
+  rolesRead: "admin.roles.read",
+  auditRead: "admin.audit.read",
+} as const;
+
+export type Permission = (typeof P)[keyof typeof P];
+
+export function can(staff: { permissions: readonly string[] }, permission: Permission): boolean {
+  return staff.permissions.includes(permission);
+}
+
+export type NavIconName = "overview" | "users" | "organizations" | "roles" | "audit";
+
+export interface NavItem {
+  id: NavIconName;
+  href: string;
+  permission: Permission;
+}
+
+/** The admin sections, in menu order. */
+export const adminNav: readonly NavItem[] = [
+  { id: "overview", href: "/", permission: P.access },
+  { id: "users", href: "/users", permission: P.usersRead },
+  { id: "organizations", href: "/organizations", permission: P.tenantsRead },
+  { id: "roles", href: "/roles", permission: P.rolesRead },
+  { id: "audit", href: "/audit", permission: P.auditRead },
+];
+
+/** The sections this staff member may open. */
+export function visibleNav(staff: { permissions: readonly string[] }): NavItem[] {
+  return adminNav.filter((item) => can(staff, item.permission));
+}
+
+/** Whether `pathname` is inside the section `href`. */
+export function isActive(href: string, pathname: string): boolean {
+  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+}

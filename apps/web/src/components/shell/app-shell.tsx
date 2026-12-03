@@ -4,8 +4,8 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
 import { SignOutButton } from "@/components/auth/token-forms";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/cn";
+import { buttonVariants } from "@dhabok/ui/button";
+import { cn } from "@dhabok/ui/cn";
 import type { Preferences as Prefs } from "@/lib/preferences";
 import { getSession } from "@/lib/server-api";
 
