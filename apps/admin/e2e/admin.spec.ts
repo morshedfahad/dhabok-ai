@@ -166,6 +166,52 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await page.getByRole("group").getByRole("button", { name: "Reactivate" }).click();
   await expect(page.getByRole("button", { name: `Suspend ${orgName}` })).toBeVisible();
 
+  // Modules and bundles. One shared test bundle is reused on every run: it
+  // is given to the customer's organization, taken back, and left archived.
+  const nav = page.getByRole("navigation", { name: "Admin sections" });
+  await nav.getByRole("link", { name: "Modules" }).click();
+  await expect(page.getByRole("heading", { name: "Modules", level: 1 })).toBeVisible();
+  await expectAccessible(page);
+  await nav.getByRole("link", { name: "Bundles" }).click();
+  await expect(page.getByRole("heading", { name: "Bundles", level: 1 })).toBeVisible();
+  const testBundle = page.getByRole("link", { name: "E2E test bundle" });
+  if ((await testBundle.count()) > 0) {
+    await testBundle.click();
+    await page.getByRole("radio", { name: /^Active/ }).check();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+  } else {
+    await page.getByRole("link", { name: "New bundle" }).click();
+    await expectAccessible(page);
+    await page.getByRole("button", { name: "Create bundle" }).click();
+    await expect(page.getByText("Use 1 to 40 lowercase letters")).toBeVisible();
+    await page.getByLabel("Short name").fill("e2e-test");
+    await page.getByLabel("English (required)").fill("E2E test bundle");
+    await page.locator('input[name="modules"]').first().check();
+    await page.getByRole("button", { name: "Create bundle" }).click();
+  }
+  await expect(page.getByRole("heading", { name: "Bundles", level: 1 })).toBeVisible();
+  await expect(testBundle).toBeVisible();
+  await expectAccessible(page);
+
+  await nav.getByRole("link", { name: "Organizations" }).click();
+  await page.getByLabel("Search by name or address").fill(orgName);
+  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("link", { name: `Modules of ${orgName}` }).click();
+  await expect(page.getByRole("heading", { name: `${orgName}: modules` })).toBeVisible();
+  await page.getByLabel("Bundle to give").selectOption({ label: "E2E test bundle" });
+  await page.getByRole("button", { name: "Give" }).first().click();
+  await expect(page.getByRole("button", { name: "Remove E2E test bundle" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Remove E2E test bundle" }).click();
+  await page.getByRole("group").getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("No bundles.")).toBeVisible();
+
+  await nav.getByRole("link", { name: "Bundles" }).click();
+  await testBundle.click();
+  await page.getByRole("radio", { name: /^Archived/ }).check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Bundles", level: 1 })).toBeVisible();
+
   // Settings: rename the site, then put the name back (this may run against a
   // shared test site, so every change here is undone).
   await page
@@ -326,6 +372,8 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await expect(page.getByText("Published an email template").first()).toBeVisible();
   await expect(page.getByText("Changed a language").first()).toBeVisible();
   await expect(page.getByText("Uploaded a logo").first()).toBeVisible();
+  await expect(page.getByText("Gave a bundle to an organization").first()).toBeVisible();
+  await expect(page.getByText("Removed a bundle from an organization").first()).toBeVisible();
   await expect(page.getByText("Changed the brand colours").first()).toBeVisible();
   await expect(page.getByText("Changed who can sign up").first()).toBeVisible();
 
@@ -343,6 +391,9 @@ test("staff set up two-step verification, then manage accounts, organizations an
           "/users",
           "/organizations",
           "/roles",
+          "/modules",
+          "/bundles",
+          "/bundles/new",
           "/settings",
           "/languages",
           "/branding",

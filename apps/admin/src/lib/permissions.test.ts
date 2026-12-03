@@ -4,11 +4,15 @@ import { isActive, P, visibleNav } from "./permissions";
 
 describe("admin menu", () => {
   it("shows only the sections the staff member's permissions allow", () => {
-    const support = { permissions: [P.access, P.usersRead, P.tenantsRead, P.auditRead] };
+    const support = {
+      permissions: [P.access, P.usersRead, P.tenantsRead, P.modulesRead, P.auditRead],
+    };
     expect(visibleNav(support).map((i) => i.id)).toEqual([
       "overview",
       "users",
       "organizations",
+      "modules",
+      "bundles",
       "audit",
     ]);
     expect(visibleNav({ permissions: [] })).toEqual([]);

@@ -134,6 +134,7 @@
     "sections": "Organization sections",
     "tabOverview": "Workspaces",
     "tabMembers": "Members",
+    "tabModules": "Modules",
     "tabAudit": "Audit log",
     "workspaces": "Workspaces",
     "workspace": "Workspace",
@@ -180,7 +181,20 @@
     "who": "Who",
     "what": "What",
     "system": "System",
-    "formerMember": "Former member"
+    "formerMember": "Former member",
+    "modulesTitle": "Modules",
+    "modulesIntro": "The parts of the product this organization can use, and where each one comes from.",
+    "modulesUnavailable": "Modules can't be loaded right now.",
+    "plan": "Your plan: {names}",
+    "noPlan": "This organization has no plan yet.",
+    "modulesComing": "Modules are on the way. They will appear here when they arrive.",
+    "moduleState": {
+      "included": "Included",
+      "paused": "Temporarily unavailable",
+      "notIncluded": "Not included"
+    },
+    "viaBundle": "Included in {names}",
+    "viaDirect": "Added for your organization"
   },
   "roles": {
     "tenant_owner": "Owner",

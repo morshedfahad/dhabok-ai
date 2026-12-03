@@ -134,6 +134,7 @@
     "sections": "প্রতিষ্ঠানের অংশ",
     "tabOverview": "ওয়ার্কস্পেস",
     "tabMembers": "সদস্য",
+    "tabModules": "মডিউল",
     "tabAudit": "অডিট লগ",
     "workspaces": "ওয়ার্কস্পেস",
     "workspace": "ওয়ার্কস্পেস",
@@ -180,7 +181,20 @@
     "who": "কে",
     "what": "কী",
     "system": "সিস্টেম",
-    "formerMember": "সাবেক সদস্য"
+    "formerMember": "সাবেক সদস্য",
+    "modulesTitle": "মডিউল",
+    "modulesIntro": "প্রোডাক্টের যে অংশগুলো এই প্রতিষ্ঠান ব্যবহার করতে পারে, এবং প্রতিটি কোথা থেকে এসেছে।",
+    "modulesUnavailable": "এখন মডিউল লোড করা যাচ্ছে না।",
+    "plan": "আপনার প্ল্যান: {names}",
+    "noPlan": "এই প্রতিষ্ঠানের এখনো কোনো প্ল্যান নেই।",
+    "modulesComing": "মডিউলগুলো আসছে। এলে এখানে দেখা যাবে।",
+    "moduleState": {
+      "included": "অন্তর্ভুক্ত",
+      "paused": "সাময়িকভাবে বন্ধ",
+      "notIncluded": "অন্তর্ভুক্ত নয়"
+    },
+    "viaBundle": "{names}-এ অন্তর্ভুক্ত",
+    "viaDirect": "আপনার প্রতিষ্ঠানের জন্য যোগ করা"
   },
   "roles": {
     "tenant_owner": "মালিক",

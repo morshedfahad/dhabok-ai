@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+
+import { orgTabs } from "./org-tabs";
+
+describe("orgTabs", () => {
+  it("follows the API's entries and skips ones without a page", () => {
+    const tabs = orgTabs("t1", ["workspaces", "module:doots", "modules", "audit", "unknown"]);
+    expect(tabs.map((t) => t.href)).toEqual(["/orgs/t1", "/orgs/t1/modules", "/orgs/t1/audit"]);
+  });
+
+  it("marks the active tab, including sub-pages", () => {
+    const [overview, members] = orgTabs("t1", ["workspaces", "members"]);
+    expect(overview?.match("/orgs/t1")).toBe(true);
+    expect(overview?.match("/orgs/t1/workspaces/w1")).toBe(true);
+    expect(overview?.match("/orgs/t1/members")).toBe(false);
+    expect(members?.match("/orgs/t1/members")).toBe(true);
+    expect(members?.match("/orgs/t1/membersx")).toBe(false);
+  });
+});

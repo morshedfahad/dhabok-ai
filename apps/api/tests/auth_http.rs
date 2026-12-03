@@ -1943,6 +1943,7 @@ async fn modules_bundles_and_entitlements() {
     );
     let (_, _, view) = h.send(get(&path("modules"), &staff)).await;
     assert_eq!(view["enabled"], json!(["doots", "knowledge"]));
+    assert_eq!(view["tenant"]["name"], "First");
     assert_eq!(view["bundles"][0]["source"], "staff");
     assert_eq!(
         h.send(admin("DELETE", &path("modules/knowledge"), None))

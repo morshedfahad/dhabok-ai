@@ -4,7 +4,9 @@ import { cn } from "@dhabok/ui/cn";
 import {
   Building2,
   Languages,
+  Blocks,
   LayoutDashboard,
+  Package,
   Palette,
   Mail,
   ScrollText,
@@ -22,6 +24,8 @@ const icons = {
   users: UsersRound,
   organizations: Building2,
   roles: ShieldCheck,
+  modules: Blocks,
+  bundles: Package,
   settings: Settings,
   languages: Languages,
   branding: Palette,

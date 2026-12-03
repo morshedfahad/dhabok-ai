@@ -11,6 +11,8 @@
     "users": "Accounts",
     "organizations": "Organizations",
     "roles": "Roles",
+    "modules": "Modules",
+    "bundles": "Bundles",
     "settings": "Settings",
     "languages": "Languages",
     "branding": "Branding",
@@ -129,7 +131,9 @@
     "suspendLabel": "Suspend {name}",
     "reactivateLabel": "Reactivate {name}",
     "suspendConfirm": "While {name} is suspended, its members can't use it.",
-    "reactivateConfirm": "Members of {name} will be able to use it again."
+    "reactivateConfirm": "Members of {name} will be able to use it again.",
+    "modules": "Modules",
+    "modulesLabel": "Modules of {name}"
   },
   "roles": {
     "title": "Roles",
@@ -146,6 +150,89 @@
       "tenant": "A whole organization",
       "workspace": "An organization or one workspace"
     }
+  },
+  "modules": {
+    "title": "Modules",
+    "intro": "The parts of the product organizations can use. Each module arrives with an update; here you name it, order it, and can switch it off for everyone.",
+    "shipped": "In this version",
+    "notShipped": "Coming with an update",
+    "on": "On",
+    "off": "Switched off",
+    "organizations": "{count, plural, =0 {No organizations} one {# organization} other {# organizations}} have it",
+    "edit": "Edit {name}",
+    "name": "Name",
+    "description": "Description",
+    "required": "required",
+    "fallbackHint": "Leave empty to show the default language's text.",
+    "order": "Order",
+    "orderHint": "Lower numbers come first.",
+    "available": "Switched on",
+    "availableHint": "Off removes the module from every organization until you switch it on again. Use it for incidents or to retire a module.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved.",
+    "note": "Which organizations have a module is set with bundles and on each organization's Modules page. Prices come with billing."
+  },
+  "bundles": {
+    "title": "Bundles",
+    "intro": "Sets of modules you give to organizations. Default bundles go to every new organization.",
+    "new": "New bundle",
+    "newTitle": "New bundle",
+    "newIntro": "Choose its modules. You can give it to organizations afterwards.",
+    "editTitle": "Bundle",
+    "editIntro": "{count, plural, =0 {No organizations have it.} one {# organization has it; changes apply to it at once.} other {# organizations have it; changes apply to them at once.}}",
+    "back": "← All bundles",
+    "empty": "No bundles yet.",
+    "bundle": "Bundle",
+    "modules": "Modules",
+    "status": "Status",
+    "orgCount": "Organizations",
+    "noModules": "No modules",
+    "defaultBadge": "Default",
+    "statuses": {
+      "active": "Active",
+      "archived": "Archived"
+    },
+    "statusHints": {
+      "active": "Can be given to organizations.",
+      "archived": "Organizations that have it keep it, but it can't be given again."
+    },
+    "key": "Short name",
+    "keyHint": "Lowercase letters, numbers and dashes, like starter or school-plan. It can't change later.",
+    "name": "Name",
+    "description": "Description",
+    "isDefault": "Give to every new organization",
+    "isDefaultHint": "Existing organizations aren't changed.",
+    "inThisVersion": "In this version",
+    "comingLater": "Coming with an update",
+    "order": "Order",
+    "orderHint": "Lower numbers come first.",
+    "create": "Create bundle",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel"
+  },
+  "orgModules": {
+    "title": "Organization modules",
+    "heading": "{name}: modules",
+    "intro": "Bundles and single modules this organization has. Changes apply at once.",
+    "back": "← All organizations",
+    "canUse": "Can use now",
+    "noneEnabled": "Nothing yet. A module becomes usable when it is in this version, switched on, and given here.",
+    "bundles": "Bundles",
+    "noBundles": "No bundles.",
+    "single": "Single modules",
+    "singleIntro": "Modules given on their own, outside any bundle.",
+    "noSingle": "No single modules.",
+    "fromDefault": "Given at sign-up on {date}",
+    "fromStaff": "Given by staff on {date}",
+    "addBundle": "Bundle to give",
+    "addModule": "Module to give",
+    "give": "Give",
+    "remove": "Remove",
+    "removeLabel": "Remove {name}",
+    "removeBundleConfirm": "{org} loses the modules in {name}, except ones it has another way.",
+    "removeModuleConfirm": "{org} loses {name}, unless one of its bundles includes it."
   },
   "settings": {
     "title": "Settings",
@@ -303,7 +390,14 @@
       "settings_language_updated": "Changed a language",
       "settings_branding_colors_updated": "Changed the brand colours",
       "settings_branding_logo_uploaded": "Uploaded a logo",
-      "settings_branding_logo_removed": "Removed a logo"
+      "settings_branding_logo_removed": "Removed a logo",
+      "module_updated": "Changed a module",
+      "bundle_created": "Created a bundle",
+      "bundle_updated": "Changed a bundle",
+      "tenant_bundle_granted": "Gave a bundle to an organization",
+      "tenant_bundle_removed": "Removed a bundle from an organization",
+      "tenant_module_granted": "Gave a module to an organization",
+      "tenant_module_removed": "Removed a module from an organization"
     }
   },
   "notFound": {
@@ -346,7 +440,8 @@
       "invalid": "Enter your name (up to 100 characters)."
     },
     "name": {
-      "invalid": "Enter a name (up to 100 characters)."
+      "invalid": "Enter a name (up to 100 characters).",
+      "missing_default_language": "Enter a name in the default language."
     },
     "role": {
       "invalid": "Choose a valid role.",
@@ -403,6 +498,21 @@
       "unsupported_type": "Use a PNG, WebP or SVG file.",
       "too_large": "This file is too large.",
       "unsafe_svg": "This SVG contains scripts or links to other files, which aren't allowed. Export it again as a plain image."
+    },
+    "description": {
+      "invalid": "Use 400 characters or fewer, on one or more lines."
+    },
+    "key": {
+      "invalid": "Use 1 to 40 lowercase letters, numbers and dashes, not starting or ending with a dash."
+    },
+    "modules": {
+      "invalid": "Choose modules from the list."
+    },
+    "status": {
+      "invalid": "Choose active or archived."
+    },
+    "is_default": {
+      "archived": "An archived bundle can't be the default."
     }
   }
 }

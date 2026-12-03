@@ -1,6 +1,7 @@
 import { PageHeader } from "@dhabok/ui/card";
 import { ScrollRegion } from "@dhabok/ui/scroll-region";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import {
@@ -45,6 +46,7 @@ export default async function OrganizationsPage({
     );
   }
   const manage = can(staff, P.tenantsManage);
+  const modules = can(staff, P.modulesRead);
 
   const query = new URLSearchParams({
     limit: String(PAGE_SIZE),
@@ -100,6 +102,15 @@ export default async function OrganizationsPage({
                       <p className="text-text-muted font-mono text-sm" translate="no">
                         {o.slug}
                       </p>
+                      {modules ? (
+                        <Link
+                          href={`/organizations/${o.id}/modules`}
+                          aria-label={t("orgs.modulesLabel", { name: o.name })}
+                          className="text-primary text-sm underline-offset-4 hover:underline"
+                        >
+                          {t("orgs.modules")}
+                        </Link>
+                      ) : null}
                     </td>
                     <td className="px-4 py-3">
                       <StatusBadge status={o.status} />

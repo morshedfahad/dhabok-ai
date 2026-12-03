@@ -22,7 +22,7 @@ export function StatusAction({
   warning,
   danger = false,
 }: {
-  method?: "POST" | "DELETE";
+  method?: "POST" | "PUT" | "DELETE";
   /** API path, for example `/admin/users/<id>/status`. */
   path: string;
   /** The status to set; leave out to send no body. */
