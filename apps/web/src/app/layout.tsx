@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import { AppShell } from "@/components/shell/app-shell";
 import { getPreferences } from "@/lib/preferences";
+import { getSite } from "@/lib/site";
 
 import "./globals.css";
 
@@ -22,8 +23,9 @@ const notoBengali = Noto_Sans_Bengali({
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("app");
+  const name = (await getSite()).name;
   return {
-    title: { default: t("name"), template: `%s · ${t("name")}` },
+    title: { default: name, template: `%s · ${name}` },
     description: t("tagline"),
   };
 }

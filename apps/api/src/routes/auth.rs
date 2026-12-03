@@ -69,9 +69,14 @@ pub struct SignUpRequest {
     pub email: String,
     pub password: String,
     pub display_name: String,
-    /// `en` or `bn-BD`. Defaults to `en`.
+    /// A language that is turned on, like `en` or `bn-BD`. Defaults to the
+    /// site's default language.
     #[serde(default)]
     pub locale: Option<String>,
+    /// The token from the invitation link the person followed. Required when
+    /// sign-up is invitation-only (otherwise 403 `sign_up_closed`).
+    #[serde(default)]
+    pub invitation_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -110,6 +115,7 @@ pub struct SessionView {
 #[utoipa::path(post, path = "/api/v1/auth/sign-up", tag = "auth", request_body = SignUpRequest,
     responses(
         (status = 202, description = "Accepted; check your email", body = Accepted),
+        (status = 403, description = "Sign-up is invitation-only and no valid invitation was given (`sign_up_closed`)", body = platform_core::ErrorEnvelope),
         (status = 422, description = "Invalid fields", body = platform_core::ErrorEnvelope),
         (status = 429, description = "Too many attempts", body = platform_core::ErrorEnvelope)))]
 pub async fn sign_up(
@@ -139,7 +145,8 @@ pub async fn sign_up(
             email: body.email,
             password: body.password,
             display_name: body.display_name,
-            locale: body.locale.unwrap_or_else(|| "en".to_owned()),
+            locale: body.locale,
+            invitation_token: body.invitation_token,
         })
         .await?;
     Ok(accepted())

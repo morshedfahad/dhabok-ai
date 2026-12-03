@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 
 import { LoadFailed, NoPermission } from "@/components/list-tools";
 import { EmailForm } from "@/components/settings/email-form";
+import { SignUpForm } from "@/components/settings/sign-up-form";
 import { SiteForm } from "@/components/settings/site-form";
 import { can, P } from "@/lib/permissions";
 import { apiGet, requireStaff } from "@/lib/server-api";
@@ -36,6 +37,10 @@ export default async function SettingsPage() {
       <Card className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold">{t("general")}</h2>
         <SiteForm name={res.data.site.name} canManage={canManage} />
+      </Card>
+      <Card className="flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">{t("signUp")}</h2>
+        <SignUpForm mode={res.data.sign_up.mode} canManage={canManage} />
       </Card>
       <Card className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold">{t("email")}</h2>

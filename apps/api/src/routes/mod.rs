@@ -5,4 +5,5 @@ pub mod admin_settings;
 pub mod auth;
 pub mod health;
 pub mod mfa;
+pub mod site;
 pub mod tenancy;

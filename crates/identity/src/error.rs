@@ -34,6 +34,9 @@ pub enum IdentityError {
     /// Two-step verification is not set up (or enrollment wasn't started).
     #[error("two-step verification not enrolled")]
     MfaNotEnrolled,
+    /// Sign-up is invitation-only and no valid invitation was given.
+    #[error("sign-up is by invitation only")]
+    SignUpClosed,
     #[error("database error")]
     Database(#[from] sqlx::Error),
     #[error("password hashing failed")]

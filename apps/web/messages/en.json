@@ -106,7 +106,8 @@
     "invitationIntro": "You've been invited to join an organization on Dhabok AI.",
     "invitationSignIn": "Sign in or create an account with the email address the invitation was sent to, then come back to this page.",
     "acceptAs": "You're signed in as {email}.",
-    "acceptInvitation": "Accept invitation"
+    "acceptInvitation": "Accept invitation",
+    "inviteOnly": "New accounts are by invitation only. If someone invited you, open the link in their invitation email to sign up. Already have an account? Sign in below."
   },
   "account": {
     "title": "Your account",
@@ -207,7 +208,8 @@
     "service_unavailable": "The service is temporarily unavailable. Please try again shortly.",
     "mfa_required": "Two-step verification is needed first.",
     "invalid_mfa_code": "That code is wrong or has expired. Try the newest code from your app.",
-    "reference": "Reference ID: {id}"
+    "reference": "Reference ID: {id}",
+    "sign_up_closed": "New accounts can only be created from an invitation. Open the invitation link you were sent."
   },
   "fieldErrors": {
     "invalid": "This value isn't valid.",

@@ -3,6 +3,7 @@
 import { cn } from "@dhabok/ui/cn";
 import {
   Building2,
+  Languages,
   LayoutDashboard,
   Mail,
   ScrollText,
@@ -21,6 +22,7 @@ const icons = {
   organizations: Building2,
   roles: ShieldCheck,
   settings: Settings,
+  languages: Languages,
   emails: Mail,
   audit: ScrollText,
 } as const;

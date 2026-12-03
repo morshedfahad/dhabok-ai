@@ -19,9 +19,14 @@ import { NavIcon } from "./nav-icon";
  * - 1024px and up: expanded or collapsed, remembered in a cookie.
  * Hidden below 768px, where the bottom bar takes over.
  */
-export function Sidebar({ initialState }: { initialState: SidebarState }) {
+export function Sidebar({
+  initialState,
+  siteName,
+}: {
+  initialState: SidebarState;
+  siteName: string;
+}) {
   const t = useTranslations("nav");
-  const app = useTranslations("app");
   const pathname = usePathname();
   const [state, setState] = useState<SidebarState>(initialState);
   const [, startTransition] = useTransition();
@@ -52,7 +57,7 @@ export function Sidebar({ initialState }: { initialState: SidebarState }) {
           D
         </span>
         <span className={cn("truncate font-semibold", "sr-only", expanded && "lg:not-sr-only")}>
-          {app("name")}
+          {siteName}
         </span>
       </div>
 

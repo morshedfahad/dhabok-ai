@@ -8,6 +8,7 @@ import { buttonVariants } from "@dhabok/ui/button";
 import { cn } from "@dhabok/ui/cn";
 import type { Preferences as Prefs } from "@/lib/preferences";
 import { getSession } from "@/lib/server-api";
+import { getSite } from "@/lib/site";
 
 import { BottomNav } from "./bottom-nav";
 import { Preferences } from "./preferences";
@@ -19,6 +20,7 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
   const preferences = <Preferences theme={prefs.theme} locale={prefs.locale} />;
   const expanded = prefs.sidebar === "expanded";
   const user = (await getSession())?.user ?? null;
+  const siteName = (await getSite()).name;
 
   return (
     <div className="min-h-dvh">
@@ -29,7 +31,7 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
         {t("app.skipToContent")}
       </a>
 
-      <Sidebar initialState={prefs.sidebar} />
+      <Sidebar initialState={prefs.sidebar} siteName={siteName} />
 
       <div
         className={cn(
@@ -39,7 +41,7 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
       >
         <header className="border-border bg-surface/95 sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b px-4 backdrop-blur-sm md:px-6">
           <div className="min-w-0">
-            <p className="truncate font-semibold md:hidden">{t("app.name")}</p>
+            <p className="truncate font-semibold md:hidden">{siteName}</p>
             <p className="text-text-muted hidden truncate text-sm md:block">{t("app.tagline")}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">

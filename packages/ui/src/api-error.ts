@@ -48,6 +48,7 @@ export const knownErrorCodes = [
   "service_unavailable",
   "mfa_required",
   "invalid_mfa_code",
+  "sign_up_closed",
 ] as const;
 const knownCodes = new Set<string>(knownErrorCodes);
 

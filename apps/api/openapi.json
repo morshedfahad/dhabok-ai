@@ -325,6 +325,104 @@
         }
       }
     },
+    "/api/v1/admin/languages": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every language, with whether it is on and which is the default.\nNeeds `admin.settings.read`.",
+        "operationId": "list_languages",
+        "responses": {
+          "200": {
+            "description": "Languages in menu order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LanguageView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/languages/{code}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Turn a language on or off, or make it the default.\nNeeds `admin.settings.manage`.",
+        "operationId": "update_language",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such language",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The default language can't be turned off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/me": {
       "get": {
         "tags": [
@@ -547,6 +645,50 @@
           },
           "429": {
             "description": "Too many tests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/sign-up": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Choose who may create an account. Needs `admin.settings.manage`.",
+        "operationId": "update_sign_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown mode",
             "content": {
               "application/json": {
                 "schema": {
@@ -1339,6 +1481,16 @@
               }
             }
           },
+          "403": {
+            "description": "Sign-up is invitation-only and no valid invitation was given (`sign_up_closed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid fields",
             "content": {
@@ -1551,6 +1703,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/site": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Public site configuration: name, languages and sign-up policy.",
+        "operationId": "site",
+        "responses": {
+          "200": {
+            "description": "Site configuration (cache up to 15 seconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteView"
                 }
               }
             }
@@ -2852,6 +3025,7 @@
           "email_not_verified",
           "mfa_required",
           "invalid_mfa_code",
+          "sign_up_closed",
           "forbidden",
           "not_found",
           "conflict",
@@ -2987,6 +3161,56 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "LanguageRequest": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "default": {
+            "type": "boolean",
+            "description": "Make it the default (turns it on too). Setting `false` changes nothing:\nmake another language the default instead."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "People can choose it."
+          }
+        }
+      },
+      "LanguageView": {
+        "type": "object",
+        "description": "One language.",
+        "required": [
+          "code",
+          "english_name",
+          "native_name",
+          "enabled",
+          "is_default",
+          "account_count"
+        ],
+        "properties": {
+          "account_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts whose language this is."
+          },
+          "code": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "english_name": {
+            "type": "string"
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "native_name": {
+            "type": "string"
           }
         }
       },
@@ -3199,11 +3423,15 @@
         "description": "All settings on the settings page.",
         "required": [
           "site",
+          "sign_up",
           "email"
         ],
         "properties": {
           "email": {
             "$ref": "#/components/schemas/EmailSettingsView"
+          },
+          "sign_up": {
+            "$ref": "#/components/schemas/SignUpSettingsView"
           },
           "site": {
             "$ref": "#/components/schemas/SiteSettingsView"
@@ -3228,26 +3456,43 @@
       "SignUpRequest": {
         "type": "object",
         "required": [
-          "email",
-          "password",
-          "display_name"
+          "mode"
         ],
         "properties": {
-          "display_name": {
-            "type": "string"
+          "mode": {
+            "type": "string",
+            "description": "`open` or `invite_only`."
+          }
+        }
+      },
+      "SignUpSettingsView": {
+        "type": "object",
+        "description": "Who may create an account.",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "description": "`open` (anyone) or `invite_only` (only with a valid invitation for\nthe same email address)."
+          }
+        }
+      },
+      "SiteLanguage": {
+        "type": "object",
+        "description": "A language people can choose.",
+        "required": [
+          "code",
+          "native_name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "BCP 47 tag, like `en` or `bn-BD`."
           },
-          "email": {
-            "type": "string"
-          },
-          "locale": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "`en` or `bn-BD`. Defaults to `en`."
-          },
-          "password": {
-            "type": "string"
+          "native_name": {
+            "type": "string",
+            "description": "The name in the language itself, for language menus."
           }
         }
       },
@@ -3273,6 +3518,35 @@
           "name": {
             "type": "string",
             "description": "Shown in emails and by authenticator apps."
+          }
+        }
+      },
+      "SiteView": {
+        "type": "object",
+        "description": "Public site configuration.",
+        "required": [
+          "name",
+          "languages",
+          "default_language",
+          "sign_up"
+        ],
+        "properties": {
+          "default_language": {
+            "type": "string"
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteLanguage"
+            },
+            "description": "Languages that are turned on, in menu order."
+          },
+          "name": {
+            "type": "string"
+          },
+          "sign_up": {
+            "type": "string",
+            "description": "`open` or `invite_only`."
           }
         }
       },

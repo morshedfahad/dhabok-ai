@@ -21,7 +21,7 @@ export function can(staff: { permissions: readonly string[] }, permission: Permi
 }
 
 export type NavIconName =
-  "overview" | "users" | "organizations" | "roles" | "settings" | "emails" | "audit";
+  "overview" | "users" | "organizations" | "roles" | "settings" | "languages" | "emails" | "audit";
 
 export interface NavItem {
   id: NavIconName;
@@ -36,6 +36,7 @@ export const adminNav: readonly NavItem[] = [
   { id: "organizations", href: "/organizations", permission: P.tenantsRead },
   { id: "roles", href: "/roles", permission: P.rolesRead },
   { id: "settings", href: "/settings", permission: P.settingsRead },
+  { id: "languages", href: "/languages", permission: P.settingsRead },
   { id: "emails", href: "/email-templates", permission: P.settingsRead },
   { id: "audit", href: "/audit", permission: P.auditRead },
 ];

@@ -322,6 +322,7 @@ impl From<IdentityError> for ApiError {
             IdentityError::InvalidToken => Self::new(ErrorCode::InvalidToken),
             IdentityError::Unauthenticated => Self::new(ErrorCode::Unauthenticated),
             IdentityError::InvalidMfaCode => Self::new(ErrorCode::InvalidMfaCode),
+            IdentityError::SignUpClosed => Self::new(ErrorCode::SignUpClosed),
             IdentityError::MfaAlreadyEnrolled | IdentityError::MfaNotEnrolled => {
                 Self::new(ErrorCode::Conflict)
             }

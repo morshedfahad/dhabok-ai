@@ -85,6 +85,7 @@ export interface AuditEventView {
 /** `GET /admin/settings`. The SMTP password is never sent. */
 export interface SettingsView {
   site: { name: string };
+  sign_up: { mode: "open" | "invite_only" };
   email: EmailSettingsView;
 }
 
@@ -136,4 +137,13 @@ export interface TemplatePreview {
   subject: string;
   body_text: string;
   body_html: string;
+}
+
+export interface LanguageView {
+  code: string;
+  english_name: string;
+  native_name: string;
+  enabled: boolean;
+  is_default: boolean;
+  account_count: number;
 }

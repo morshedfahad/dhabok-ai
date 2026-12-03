@@ -1396,3 +1396,179 @@ async fn admin_settings_and_email_templates() {
     assert_eq!(events[4]["details"]["password"], "changed");
     h.drop().await;
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn languages_and_invitation_only_sign_up() {
+    let h = Harness::new().await;
+    let (owner, csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&owner, &csrf).await;
+    let send = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &owner, Some(&csrf))
+    };
+    let site = || async {
+        let req = Request::get("/api/v1/site")
+            .body(Body::empty())
+            .unwrap_or_default();
+        h.send(req).await
+    };
+
+    // Public site configuration: no sign-in needed.
+    let (s, headers, body) = site().await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["name"], "Dhabok AI");
+    assert_eq!(body["default_language"], "en");
+    assert_eq!(body["sign_up"], "open");
+    assert_eq!(
+        body["languages"],
+        json!([{ "code": "en", "native_name": "English" }, { "code": "bn-BD", "native_name": "বাংলা" }])
+    );
+    assert!(headers.contains_key(header::CACHE_CONTROL));
+
+    // Turning Bangla off: no longer offered or accepted for new accounts and
+    // organizations. The default language can't be turned off.
+    let (_, _, languages) = h.send(get("/api/v1/admin/languages", &owner)).await;
+    assert_eq!(languages[0]["account_count"], 1);
+    let off = json!({ "enabled": false });
+    let (s, _, _) = h
+        .send(send(
+            "PUT",
+            "/api/v1/admin/languages/bn-BD",
+            Some(off.clone()),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _, body) = h
+        .send(send("PUT", "/api/v1/admin/languages/en", Some(off)))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["details"]["reason"], "default_language");
+    assert_eq!(
+        h.send(send(
+            "PUT",
+            "/api/v1/admin/languages/xx",
+            Some(json!({ "enabled": true }))
+        ))
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, _, body) = site().await;
+    assert_eq!(body["languages"].as_array().map(Vec::len), Some(1));
+    let mut sign_up = sign_up_body("bangla@example.com");
+    sign_up["locale"] = json!("bn-BD");
+    let (s, _, body) = h.post("/api/v1/auth/sign-up", sign_up).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["details"]["fields"][0]["field"], "locale");
+    let (s, _, _) = h
+        .send(send(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Padma", "default_locale": "bn-BD" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Making Bangla the default turns it back on; new accounts get it.
+    let (s, _, _) = h
+        .send(send(
+            "PUT",
+            "/api/v1/admin/languages/bn-BD",
+            Some(json!({ "enabled": true, "default": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, body) = site().await;
+    assert_eq!(body["default_language"], "bn-BD");
+    let mut no_locale = sign_up_body("default@example.com");
+    no_locale.as_object_mut().map(|o| o.remove("locale"));
+    let (s, _, _) = h.post("/api/v1/auth/sign-up", no_locale).await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let locale: String =
+        sqlx::query_scalar("SELECT locale FROM users WHERE email = 'default@example.com'")
+            .fetch_one(&h.owner)
+            .await
+            .unwrap_or_default();
+    assert_eq!(locale, "bn-BD");
+    h.send(send(
+        "PUT",
+        "/api/v1/admin/languages/en",
+        Some(json!({ "enabled": true, "default": true })),
+    ))
+    .await;
+    let defaults: Vec<String> = sqlx::query_scalar("SELECT code FROM locales WHERE is_default")
+        .fetch_all(&h.owner)
+        .await
+        .unwrap_or_default();
+    assert_eq!(defaults, ["en"]);
+
+    // Invitation-only: no invitation, no account, whether or not the email
+    // is registered; the invited address with its token works.
+    let (s, _, _) = h
+        .send(send(
+            "PUT",
+            "/api/v1/admin/settings/sign-up",
+            Some(json!({ "mode": "nobody" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _, _) = h
+        .send(send(
+            "PUT",
+            "/api/v1/admin/settings/sign-up",
+            Some(json!({ "mode": "invite_only" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(site().await.2["sign_up"], "invite_only");
+    for email in ["stranger@example.com", "owner@example.com"] {
+        let (s, _, body) = h.post("/api/v1/auth/sign-up", sign_up_body(email)).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{email}");
+        assert_eq!(body["error"]["code"], "sign_up_closed");
+    }
+    let (_, _, tenant) = h
+        .send(send(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Meghna" })),
+        ))
+        .await;
+    let tenant_id = tenant["id"].as_str().unwrap_or_default().to_owned();
+    let (s, _, body) = h
+        .send(send(
+            "POST",
+            &format!("/api/v1/tenants/{tenant_id}/invitations"),
+            Some(json!({ "email": "invited@example.com", "role": "member" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    let token = h.last_token().await;
+    let mut wrong_email = sign_up_body("someone-else@example.com");
+    wrong_email["invitation_token"] = json!(token);
+    let (s, _, _) = h.post("/api/v1/auth/sign-up", wrong_email).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let mut invited = sign_up_body("invited@example.com");
+    invited["invitation_token"] = json!(token);
+    let (s, _, body) = h.post("/api/v1/auth/sign-up", invited).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{body}");
+
+    // Both kinds of change are audited.
+    let (_, _, events) = h.send(get("/api/v1/admin/audit-events", &owner)).await;
+    let actions: Vec<&str> = events
+        .as_array()
+        .map(|a| a.iter().filter_map(|e| e["action"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(
+        actions[..4],
+        [
+            "settings.sign_up.updated",
+            "settings.language.updated",
+            "settings.language.updated",
+            "settings.language.updated",
+        ]
+    );
+    h.drop().await;
+}
