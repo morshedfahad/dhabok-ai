@@ -1,6 +1,6 @@
 import { getTranslations } from "next-intl/server";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@dhabok/ui/button";
 import type { Locale, Theme } from "@/i18n/config";
 import { setLocale, setTheme } from "@/lib/actions";
 

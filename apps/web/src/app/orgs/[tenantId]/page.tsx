@@ -4,8 +4,8 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { CreateWorkspaceForm } from "@/components/orgs/forms";
-import { Alert } from "@/components/ui/alert";
-import { Card } from "@/components/ui/card";
+import { Alert } from "@dhabok/ui/alert";
+import { Card } from "@dhabok/ui/card";
 import { loadForPage } from "@/lib/server-api";
 import type { TenantView, WorkspaceView } from "@/lib/types";
 

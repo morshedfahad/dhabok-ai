@@ -5,12 +5,12 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
 
-import { FormAlert } from "@/components/forms/form-alert";
-import { formRaw, formString, useApiForm } from "@/components/forms/use-api-form";
-import { Alert } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
-import { TextField } from "@/components/ui/field";
-import { apiCall } from "@/lib/api-client";
+import { FormAlert } from "@dhabok/ui/form-alert";
+import { formRaw, formString, useApiForm } from "@dhabok/ui/use-api-form";
+import { Alert } from "@dhabok/ui/alert";
+import { Button, buttonVariants } from "@dhabok/ui/button";
+import { TextField } from "@dhabok/ui/field";
+import { apiCall } from "@dhabok/ui/api-client";
 import type { TenantView } from "@/lib/types";
 
 /**

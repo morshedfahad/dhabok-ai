@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { SignInForm } from "@/components/auth/sign-in-form";
-import { AuthPanel, Card, PageHeader } from "@/components/ui/card";
+import { AuthPanel, Card, PageHeader } from "@dhabok/ui/card";
 import { safeNext } from "@/lib/safe-next";
 import { getSession } from "@/lib/server-api";
 

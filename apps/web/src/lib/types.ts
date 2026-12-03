@@ -1,21 +1,10 @@
 /**
  * Shapes returned by the Rust API (see apps/api/openapi.json). Only the
- * fields the web app reads are listed.
+ * fields the web app reads are listed. Shapes both apps use live in
+ * `@dhabok/ui/types`.
  */
 
-export interface UserView {
-  id: string;
-  email: string;
-  display_name: string;
-  locale: string;
-  email_verified: boolean;
-}
-
-export interface SessionView {
-  user: UserView;
-  mfa_verified: boolean;
-  csrf_token?: string | null;
-}
+export type { ApiError, ApiResult, FieldError, SessionView, UserView } from "@dhabok/ui/types";
 
 export interface TenantView {
   id: string;
@@ -72,17 +61,10 @@ export interface EventView {
   created_at: string;
 }
 
-export interface FieldError {
-  field: string;
-  code: string;
+/** A role that can be given in an invitation (`GET /api/v1/roles`). */
+export interface AssignableRole {
+  key: string;
+  kind: string;
+  scope_level: string;
+  permissions: string[];
 }
-
-/** The API's error envelope, reduced to what forms need. */
-export interface ApiError {
-  status: number;
-  code: string;
-  fields: FieldError[];
-  requestId: string | null;
-}
-
-export type ApiResult<T> = { ok: true; status: number; data: T } | { ok: false; error: ApiError };

@@ -2,7 +2,7 @@ import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
-import { buttonVariants } from "@/components/ui/button";
+import { buttonVariants } from "@dhabok/ui/button";
 import { getSession } from "@/lib/server-api";
 
 export const dynamic = "force-dynamic";

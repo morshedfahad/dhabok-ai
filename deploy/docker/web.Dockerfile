@@ -13,10 +13,12 @@ WORKDIR /app
 FROM base AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
+COPY packages/ui/package.json packages/ui/package.json
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter @dhabok/web...
 
 FROM deps AS build
+COPY packages/ui packages/ui
 COPY apps/web apps/web
 RUN pnpm --filter @dhabok/web build
 

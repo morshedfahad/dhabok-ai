@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 
-import { cn } from "@/lib/cn";
+import { cn } from "@dhabok/ui/cn";
 
 /** Section navigation inside one organization. */
 export function OrgTabs({ tenantId }: { tenantId: string }) {

@@ -14,10 +14,11 @@
     "migrate": "cargo run -p dhabok-api -- migrate",
     "dev:api": "cargo run -p dhabok-api -- serve",
     "dev:web": "pnpm --filter @dhabok/web dev",
-    "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && pnpm --filter @dhabok/web lint && pnpm --filter @dhabok/web typecheck",
-    "fmt": "cargo fmt --all && pnpm --filter @dhabok/web format",
-    "test": "cargo test --workspace --locked && pnpm --filter @dhabok/web test",
+    "dev:admin": "pnpm --filter @dhabok/admin dev",
+    "lint": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && pnpm -r --filter \"@dhabok/*\" lint && pnpm -r --filter \"@dhabok/*\" typecheck",
+    "fmt": "cargo fmt --all && pnpm -r --filter \"@dhabok/*\" format",
+    "test": "cargo test --workspace --locked && pnpm -r --filter \"@dhabok/*\" test",
     "test:integration": "cargo test --workspace --locked -- --ignored",
-    "test:e2e": "pnpm --filter @dhabok/web test:e2e"
+    "test:e2e": "pnpm --filter @dhabok/web test:e2e && pnpm --filter @dhabok/admin test:e2e"
   }
 }

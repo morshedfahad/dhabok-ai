@@ -1,0 +1,56 @@
+{
+  "name": "@dhabok/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Components, styles and API helpers shared by the web and admin apps.",
+  "exports": {
+    "./alert": "./src/alert.tsx",
+    "./api-client": "./src/api-client.ts",
+    "./api-error": "./src/api-error.ts",
+    "./api-proxy": "./src/api-proxy.ts",
+    "./button": "./src/button.tsx",
+    "./card": "./src/card.tsx",
+    "./cn": "./src/cn.ts",
+    "./field": "./src/field.tsx",
+    "./form-alert": "./src/form-alert.tsx",
+    "./i18n-dynamic": "./src/i18n-dynamic.ts",
+    "./safe-next": "./src/safe-next.ts",
+    "./scroll-region": "./src/scroll-region.tsx",
+    "./secure-cookie": "./src/secure-cookie.ts",
+    "./types": "./src/types.ts",
+    "./use-api-form": "./src/use-api-form.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.72.0",
+    "tailwind-merge": "3.7.1"
+  },
+  "peerDependencies": {
+    "next": "16.4.6",
+    "next-intl": "4.16.2",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "eslint": "9.39.5",
+    "eslint-config-next": "16.4.6",
+    "next": "16.4.6",
+    "next-intl": "4.16.2",
+    "prettier": "3.10.1",
+    "prettier-plugin-tailwindcss": "0.8.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

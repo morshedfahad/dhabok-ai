@@ -205,6 +205,8 @@
     "conflict": "That already exists, or was changed by someone else.",
     "rate_limited": "Too many attempts. Please wait a moment and try again.",
     "service_unavailable": "The service is temporarily unavailable. Please try again shortly.",
+    "mfa_required": "Two-step verification is needed first.",
+    "invalid_mfa_code": "That code is wrong or has expired. Try the newest code from your app.",
     "reference": "Reference ID: {id}"
   },
   "fieldErrors": {

@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import Link from "next/link";
 
 import { OrgTabs } from "@/components/orgs/org-tabs";
-import { loose } from "@/lib/i18n-dynamic";
+import { loose } from "@dhabok/ui/i18n-dynamic";
 import { roleLabel } from "@/lib/roles";
 import { loadForPage } from "@/lib/server-api";
 import type { TenantView } from "@/lib/types";

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { ForgotPasswordForm } from "@/components/auth/token-forms";
-import { AuthPanel, Card, PageHeader } from "@/components/ui/card";
+import { AuthPanel, Card, PageHeader } from "@dhabok/ui/card";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("auth");

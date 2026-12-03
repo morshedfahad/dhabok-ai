@@ -8,7 +8,7 @@ import { useState, useTransition } from "react";
 
 import type { SidebarState } from "@/i18n/config";
 import { setSidebar } from "@/lib/actions";
-import { cn } from "@/lib/cn";
+import { cn } from "@dhabok/ui/cn";
 import { isActive, primaryNav } from "@/lib/navigation";
 
 import { NavIcon } from "./nav-icon";

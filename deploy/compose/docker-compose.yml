@@ -37,6 +37,9 @@ x-api-env: &api-env
   DHABOK_PUBLIC_HOST: ${DHABOK_PUBLIC_HOST:-localhost}
   DHABOK_PUBLIC_URL: ${DHABOK_PUBLIC_URL:-}
   DHABOK_WEB_PORT: ${DHABOK_WEB_PORT:-6080}
+  # The admin site's own address (Admin Portal). Locally http://admin.localhost:PORT
+  # is allowed without it. See "Admin site address" in .env.example.
+  DHABOK_ADMIN_URL: ${DHABOK_ADMIN_URL:-}
   ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
   COOKIE_SECURE: "false" # local http only; forced on in staging and production
   # Locally there is no edge proxy, so a client could choose the address seen
@@ -174,6 +177,23 @@ services:
     depends_on:
       api: { condition: service_healthy }
 
+  admin:
+    # The Admin Portal (apps/admin). Reached only through the edge proxy, on
+    # its own host name (admin.*), so it has its own session cookie.
+    image: dhabok-admin:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/admin.Dockerfile
+    environment:
+      API_INTERNAL_URL: http://api:8080
+    expose: ["3000"]
+    read_only: true
+    tmpfs: ["/app/apps/admin/.next/cache"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on:
+      api: { condition: service_healthy }
+
   edge:
     # Nginx in front of everything (deploy/nginx/nginx.conf): the only entry
     # point for browsers. Runs as a non-root user with a read-only filesystem.
@@ -192,6 +212,7 @@ services:
       retries: 20
     depends_on:
       web: { condition: service_healthy }
+      admin: { condition: service_healthy }
 
   otel-collector:
     profiles: [observability]
