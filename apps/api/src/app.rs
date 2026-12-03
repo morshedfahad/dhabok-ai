@@ -15,7 +15,7 @@ use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
-    admin as admin_routes, admin_settings, auth as auth_routes, health, mfa, tenancy,
+    admin as admin_routes, admin_settings, auth as auth_routes, health, mfa, site, tenancy,
 };
 use crate::state::AppState;
 
@@ -25,6 +25,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/health", get(health::health))
         .route("/api/v1/ready", get(health::ready))
         .route("/api/v1/openapi.json", get(openapi::openapi_json))
+        .route("/api/v1/site", get(site::site))
         .nest("/api/v1/auth", auth_router())
         .merge(tenancy_router())
         .nest("/api/v1/admin", admin_router())
@@ -75,6 +76,9 @@ fn admin_router() -> Router<AppState> {
             put(admin_settings::update_email).delete(admin_settings::reset_email),
         )
         .route("/settings/email/test", post(admin_settings::test_email))
+        .route("/settings/sign-up", put(admin_settings::update_sign_up))
+        .route("/languages", get(admin_settings::list_languages))
+        .route("/languages/{code}", put(admin_settings::update_language))
         .route("/email-templates", get(admin_settings::list_templates))
         .route(
             "/email-templates/{key}/{locale}",

@@ -46,7 +46,11 @@ pub struct SignUp {
     pub email: String,
     pub password: String,
     pub display_name: String,
-    pub locale: String,
+    /// A language that is turned on; `None` for the default language.
+    pub locale: Option<String>,
+    /// The invitation token from the link the person followed, if any.
+    /// Required when sign-up is invitation-only.
+    pub invitation_token: Option<String>,
 }
 
 /// The account service.
@@ -56,8 +60,6 @@ pub struct Accounts {
     breach: SharedBreachChecker,
     config: AccountsConfig,
 }
-
-const LOCALES: [&str; 2] = ["en", "bn-BD"];
 
 /// Normalizes and validates an email address. Deliberately simple: the real
 /// check is that the user can receive mail at it.
@@ -125,17 +127,42 @@ impl Accounts {
                 code: "invalid",
             });
         }
-        if !LOCALES.contains(&input.locale.as_str()) {
+        let locale = match &input.locale {
+            Some(code) => settings::language_enabled(&self.pool, code)
+                .await
+                .map_err(settings_error)?
+                .then(|| code.clone()),
+            None => settings::enabled_languages(&self.pool)
+                .await
+                .map_err(settings_error)?
+                .into_iter()
+                .find(|l| l.is_default)
+                .map(|l| l.code),
+        };
+        if locale.is_none() {
             problems.push(FieldError {
                 field: "locale",
                 code: "invalid",
             });
         }
-        let (Some(email), Some(display_name)) = (email, display_name) else {
+        let (Some(email), Some(display_name), Some(locale)) = (email, display_name, locale) else {
             return Err(IdentityError::Validation(problems));
         };
         if !problems.is_empty() {
             return Err(IdentityError::Validation(problems));
+        }
+        // Invitation-only: checked before anything reveals whether the email
+        // has an account, so the answer is the same for everyone uninvited.
+        let mode = settings::sign_up(&self.pool)
+            .await
+            .map_err(settings_error)?
+            .mode;
+        if mode == settings::SignUpMode::InviteOnly
+            && !self
+                .has_pending_invitation(&email, input.invitation_token.as_deref())
+                .await?
+        {
+            return Err(IdentityError::SignUpClosed);
         }
         password::validate_new(&input.password, &email, &display_name, self.breach.as_ref())
             .await?;
@@ -158,7 +185,7 @@ impl Accounts {
         .bind(user_id)
         .bind(&email)
         .bind(&display_name)
-        .bind(&input.locale)
+        .bind(&locale)
         .execute(&mut *tx)
         .await?;
         if inserted.rows_affected() == 0 {
@@ -179,11 +206,42 @@ impl Accounts {
         .execute(&mut *tx)
         .await?;
 
-        self.queue_verification(&mut tx, user_id, &email, &display_name, &input.locale)
+        self.queue_verification(&mut tx, user_id, &email, &display_name, &locale)
             .await?;
         tx.commit().await?;
         tracing::info!(user_id = %user_id, "account created");
         Ok(())
+    }
+
+    /// Whether `token` is a pending, unexpired invitation for `email`.
+    /// Row-level security shows the app only the invitation whose token hash
+    /// is set for the transaction, as when an invitation is accepted.
+    async fn has_pending_invitation(
+        &self,
+        email: &str,
+        token: Option<&str>,
+    ) -> Result<bool, IdentityError> {
+        let Some(token) = token.filter(|t| token::looks_valid(t)) else {
+            return Ok(false);
+        };
+        let hash = token::hash(token);
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT set_config('app.invitation_token_hash', encode($1, 'hex'), true)")
+            .bind(&hash)
+            .execute(&mut *tx)
+            .await?;
+        let found: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM invitations
+                             WHERE token_hash = $1 AND email = $2::citext
+                               AND accepted_at IS NULL AND revoked_at IS NULL
+                               AND expires_at > now())",
+        )
+        .bind(&hash)
+        .bind(email)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.rollback().await?;
+        Ok(found)
     }
 
     async fn queue_account_exists(
@@ -552,6 +610,16 @@ async fn find_user_by_email(
         })
     })
     .transpose()
+}
+
+fn settings_error(err: settings::SettingsError) -> IdentityError {
+    match err {
+        settings::SettingsError::Database(e) => IdentityError::Database(e),
+        other => {
+            tracing::error!(error = %other, "platform settings unreadable");
+            IdentityError::Database(sqlx::Error::Protocol(other.to_string()))
+        }
+    }
 }
 
 #[cfg(test)]

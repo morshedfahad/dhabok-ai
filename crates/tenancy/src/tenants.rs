@@ -55,7 +55,13 @@ pub async fn create(
     meta: &RequestMeta,
 ) -> Result<TenantView, TenancyError> {
     let name = validate_name(name)?;
-    if !["en", "bn-BD"].contains(&default_locale) {
+    // Any language that is turned on (Admin Portal → Languages).
+    let enabled: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM locales WHERE code = $1 AND enabled)")
+            .bind(default_locale)
+            .fetch_one(pool)
+            .await?;
+    if !enabled {
         return Err(TenancyError::field("default_locale", "invalid"));
     }
     let tenant_id = Uuid::now_v7();

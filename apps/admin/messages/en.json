@@ -12,6 +12,7 @@
     "organizations": "Organizations",
     "roles": "Roles",
     "settings": "Settings",
+    "languages": "Languages",
     "emails": "Emails",
     "audit": "Audit log"
   },
@@ -155,6 +156,15 @@
     "save": "Save",
     "saving": "Saving…",
     "saved": "Saved.",
+    "signUp": "Sign-up",
+    "signUpModes": {
+      "open": "Anyone can sign up",
+      "invite_only": "By invitation only"
+    },
+    "signUpHints": {
+      "open": "Anyone with an email address can create an account.",
+      "invite_only": "Only people who follow an invitation link can create an account, with the invited email address. Existing accounts are not affected."
+    },
     "email": "Email (SMTP)",
     "sourceAdmin": "These email settings were saved here and are in use.",
     "sourceEnvironment": "These are the server's own email settings (SMTP_* in its configuration). Saving this form replaces them; you can switch back at any time.",
@@ -184,6 +194,22 @@
     "resetTitle": "Use the server's own settings",
     "reset": "Switch back",
     "resetConfirm": "Forget the settings saved here and send email with the server's own settings again?"
+  },
+  "languages": {
+    "title": "Languages",
+    "intro": "Choose which languages people can use on the site, and the default for new visitors and accounts. Changes apply within a few seconds.",
+    "on": "On",
+    "off": "Off",
+    "default": "Default",
+    "accounts": "{count, plural, =0 {No accounts} one {# account} other {# accounts}} use it",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "makeDefault": "Make default",
+    "turnOnLabel": "Turn on: {name}",
+    "turnOffLabel": "Turn off: {name}",
+    "makeDefaultLabel": "Make default: {name}",
+    "defaultLocked": "The default language is always on. To turn it off, make another language the default first.",
+    "note": "Turning a language off doesn't change existing accounts: their emails stay in their language, and the site shows them the default language. A new language needs translations in the apps, so it arrives with an update."
   },
   "templates": {
     "title": "Email templates",
@@ -242,7 +268,9 @@
       "settings_email_updated": "Changed the email settings",
       "settings_email_reset": "Switched email back to the server's settings",
       "settings_email_tested": "Sent a test email",
-      "email_template_published": "Published an email template"
+      "email_template_published": "Published an email template",
+      "settings_sign_up_updated": "Changed who can sign up",
+      "settings_language_updated": "Changed a language"
     }
   },
   "notFound": {
@@ -265,7 +293,8 @@
     "service_unavailable": "The service is temporarily unavailable. Please try again shortly.",
     "mfa_required": "Two-step verification is needed first.",
     "invalid_mfa_code": "That code is wrong or has expired. Try the newest code from your app.",
-    "reference": "Reference ID: {id}"
+    "reference": "Reference ID: {id}",
+    "sign_up_closed": "New accounts can only be created from an invitation. Open the invitation link you were sent."
   },
   "fieldErrors": {
     "invalid": "This value isn't valid.",
@@ -324,6 +353,9 @@
       "invalid": "Enter the HTML body (up to 20,000 characters).",
       "unknown_placeholder": "Use only the placeholders listed above.",
       "missing_link": "Include '{{link}}', or the email is no use to the reader."
+    },
+    "mode": {
+      "invalid": "Choose who can sign up."
     }
   }
 }

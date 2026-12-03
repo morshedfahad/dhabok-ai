@@ -119,7 +119,8 @@ fn signup(email: &str) -> SignUp {
         email: email.into(),
         password: "a calm river runs at dawn".into(),
         display_name: "Rahim Uddin".into(),
-        locale: "en".into(),
+        locale: Some("en".into()),
+        invitation_token: None,
     }
 }
 
@@ -454,7 +455,7 @@ async fn emails_are_bangla_for_bangla_users_and_escape_names() {
     let svc = accounts(&db.pool);
     let mail = Outbox::default();
     let mut input = signup("rupa@example.com");
-    input.locale = "bn-BD".into();
+    input.locale = Some("bn-BD".into());
     input.display_name = "রূপা <b>".into();
     svc.sign_up(input).await.unwrap_or_else(|e| panic!("{e}"));
     let sent = deliver(&db.pool, &mail).await;

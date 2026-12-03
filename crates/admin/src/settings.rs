@@ -49,10 +49,19 @@ pub struct EmailSettingsView {
     pub updated_at: Option<OffsetDateTime>,
 }
 
+/// Who may create an account.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct SignUpSettingsView {
+    /// `open` (anyone) or `invite_only` (only with a valid invitation for
+    /// the same email address).
+    pub mode: String,
+}
+
 /// All settings on the settings page.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct SettingsView {
     pub site: SiteSettingsView,
+    pub sign_up: SignUpSettingsView,
     pub email: EmailSettingsView,
 }
 
@@ -106,8 +115,12 @@ pub async fn get(
             }
         }
     };
+    let sign_up = settings::sign_up(&mut *conn).await.map_err(map_settings)?;
     Ok(SettingsView {
         site: SiteSettingsView { name: site.name },
+        sign_up: SignUpSettingsView {
+            mode: sign_up.mode.as_str().to_owned(),
+        },
         email,
     })
 }
@@ -170,6 +183,42 @@ pub async fn update_site(
         "settings.site.updated",
         ("settings", keys::SITE),
         json!({ "name": { "from": before.name, "to": name } }),
+        meta,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Sets who may create an account. Needs `admin.settings.manage`.
+///
+/// # Errors
+/// `Forbidden`; `Validation` on `mode`; database errors.
+pub async fn update_sign_up(
+    tx: &mut Transaction<'_, Postgres>,
+    access: &PlatformAccess,
+    mode: &str,
+    meta: &RequestMeta,
+) -> Result<(), AdminError> {
+    access.require(AdminPermission::SettingsManage)?;
+    let mode = settings::SignUpMode::parse(mode).ok_or_else(|| invalid("mode"))?;
+    let before = settings::sign_up(&mut **tx).await.map_err(map_settings)?;
+    sqlx::query(
+        "INSERT INTO platform_settings (key, value, updated_at, updated_by)
+         VALUES ($1, $2, now(), $3)
+         ON CONFLICT (key) DO UPDATE
+            SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by",
+    )
+    .bind(keys::SIGN_UP)
+    .bind(json!({ "mode": mode.as_str() }))
+    .bind(access.user_id)
+    .execute(&mut **tx)
+    .await?;
+    audit::record(
+        tx,
+        Actor::Staff(access.user_id),
+        "settings.sign_up.updated",
+        ("settings", keys::SIGN_UP),
+        json!({ "mode": { "from": before.mode.as_str(), "to": mode.as_str() } }),
         meta,
     )
     .await?;

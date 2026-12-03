@@ -174,15 +174,15 @@ test("staff set up two-step verification, then manage accounts, organizations an
   const siteName = page.getByLabel("Site name");
   const originalName = await siteName.inputValue();
   await siteName.fill(" ");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
   await expect(page.getByText("Enter a name (up to 100 characters).")).toBeVisible();
   await siteName.fill(`${originalName} (test)`);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Site name")).toHaveValue(`${originalName} (test)`);
   await page.getByLabel("Site name").fill(originalName);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).first().click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
 
   // Email: save the settings in use here, send a test email, switch back.
@@ -241,6 +241,39 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await page.reload();
   await expect(page.getByLabel("Subject")).toHaveValue(originalSubject);
 
+  // Languages: turn Bangla off for the customer site, then on again.
+  await page
+    .getByRole("navigation", { name: "Admin sections" })
+    .getByRole("link", { name: "Languages" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Languages", level: 1 })).toBeVisible();
+  await expectAccessible(page);
+  const siteLanguages = async () =>
+    ((await (await page.request.get(`${WEB_URL}/api/v1/site`)).json()) as { languages: unknown[] })
+      .languages.length;
+  const before = await siteLanguages();
+  await page.getByRole("button", { name: "Turn off: Bangla (Bangladesh)" }).click();
+  await expect(page.getByRole("button", { name: "Turn on: Bangla (Bangladesh)" })).toBeVisible();
+  expect(await siteLanguages()).toBe(before - 1);
+  await page.getByRole("button", { name: "Turn on: Bangla (Bangladesh)" }).click();
+  await expect(page.getByRole("button", { name: "Turn off: Bangla (Bangladesh)" })).toBeVisible();
+  expect(await siteLanguages()).toBe(before);
+
+  // Sign-up policy: invitation only, then open again.
+  const signUpMode = async () =>
+    ((await (await page.request.get(`${WEB_URL}/api/v1/site`)).json()) as { sign_up: string })
+      .sign_up;
+  await page.goto("/settings");
+  await page.getByLabel("By invitation only").check();
+  await page.getByRole("button", { name: "Save", exact: true }).nth(1).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  expect(await signUpMode()).toBe("invite_only");
+  await page.reload();
+  await page.getByLabel("Anyone can sign up").check();
+  await page.getByRole("button", { name: "Save", exact: true }).nth(1).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  expect(await signUpMode()).toBe("open");
+
   // Roles and the audit log show the catalogue and every change made above.
   await page.goto("/roles");
   await expect(page.getByRole("heading", { name: "platform_owner" })).toBeVisible();
@@ -250,6 +283,8 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await expect(page.getByText("Gave a staff role").first()).toBeVisible();
   await expect(page.getByText("Renamed the site").first()).toBeVisible();
   await expect(page.getByText("Published an email template").first()).toBeVisible();
+  await expect(page.getByText("Changed a language").first()).toBeVisible();
+  await expect(page.getByText("Changed who can sign up").first()).toBeVisible();
 
   // Every section at phone and desktop widths, both languages and themes.
   for (const width of [375, 1440]) {
@@ -266,6 +301,7 @@ test("staff set up two-step verification, then manage accounts, organizations an
           "/organizations",
           "/roles",
           "/settings",
+          "/languages",
           "/email-templates",
           "/email-templates/verify_email/en",
           "/audit",

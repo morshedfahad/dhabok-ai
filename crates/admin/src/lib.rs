@@ -17,6 +17,7 @@ pub mod access;
 pub mod audit;
 pub mod bootstrap;
 pub mod error;
+pub mod languages;
 pub mod roles;
 pub mod settings;
 pub mod templates;

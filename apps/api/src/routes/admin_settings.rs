@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use admin::languages::LanguageView;
 use admin::settings::{EmailUpdate, PasswordChange, SettingsView, TestEmailResult};
 use admin::templates::{TemplateDetail, TemplateDraft, TemplatePreview, TemplateSummary};
 use axum::Json;
@@ -302,4 +303,85 @@ pub async fn publish_template(
     .await?;
     tx.commit().await.map_err(db_error)?;
     Ok((StatusCode::CREATED, Json(PublishedView { version })).into_response())
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct SignUpRequest {
+    /// `open` or `invite_only`.
+    pub mode: String,
+}
+
+/// Choose who may create an account. Needs `admin.settings.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/settings/sign-up", tag = "admin", request_body = SignUpRequest,
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 422, description = "Unknown mode", body = platform_core::ErrorEnvelope)))]
+pub async fn update_sign_up(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Json(body): Json<SignUpRequest>,
+) -> Result<Response, ApiError> {
+    let mut tx = admin_tx(&state).await?;
+    admin::settings::update_sign_up(&mut tx, &staff.access, &body.mode, &request_meta(&meta))
+        .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Every language, with whether it is on and which is the default.
+/// Needs `admin.settings.read`.
+#[utoipa::path(get, path = "/api/v1/admin/languages", tag = "admin",
+    responses(
+        (status = 200, description = "Languages in menu order", body = [LanguageView]),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn list_languages(
+    State(state): State<AppState>,
+    staff: Staff,
+) -> Result<Json<Vec<LanguageView>>, ApiError> {
+    let mut conn = admin_conn(&state).await?;
+    Ok(Json(
+        admin::languages::list(&mut conn, &staff.access).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct LanguageRequest {
+    /// People can choose it.
+    pub enabled: bool,
+    /// Make it the default (turns it on too). Setting `false` changes nothing:
+    /// make another language the default instead.
+    #[serde(default)]
+    pub default: bool,
+}
+
+/// Turn a language on or off, or make it the default.
+/// Needs `admin.settings.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/languages/{code}", tag = "admin",
+    params(("code" = String, Path)), request_body = LanguageRequest,
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 404, description = "No such language", body = platform_core::ErrorEnvelope),
+        (status = 409, description = "The default language can't be turned off", body = platform_core::ErrorEnvelope)))]
+pub async fn update_language(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Path(code): Path<String>,
+    Json(body): Json<LanguageRequest>,
+) -> Result<Response, ApiError> {
+    let mut tx = admin_tx(&state).await?;
+    admin::languages::update(
+        &mut tx,
+        &staff.access,
+        &code,
+        body.enabled,
+        body.default,
+        &request_meta(&meta),
+    )
+    .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

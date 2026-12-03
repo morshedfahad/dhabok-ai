@@ -2,14 +2,8 @@
 
 import { cookies, headers } from "next/headers";
 
-import {
-  LOCALE_COOKIE,
-  SIDEBAR_COOKIE,
-  THEME_COOKIE,
-  locales,
-  sidebarStates,
-  themes,
-} from "@/i18n/config";
+import { LOCALE_COOKIE, SIDEBAR_COOKIE, THEME_COOKIE, sidebarStates, themes } from "@/i18n/config";
+import { getSite } from "@/lib/site";
 import { isSecureRequest } from "@dhabok/ui/secure-cookie";
 
 const ONE_YEAR = 60 * 60 * 24 * 365;
@@ -39,7 +33,8 @@ export async function setTheme(formData: FormData): Promise<void> {
 
 export async function setLocale(formData: FormData): Promise<void> {
   const value = read(formData, "locale");
-  if ((locales as readonly string[]).includes(value)) await save(LOCALE_COOKIE, value);
+  // Only languages staff have turned on (and this app ships).
+  if ((await getSite()).languages.some((l) => l.code === value)) await save(LOCALE_COOKIE, value);
 }
 
 export async function setSidebar(formData: FormData): Promise<void> {

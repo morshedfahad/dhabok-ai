@@ -7,6 +7,9 @@ import { SignUpForm } from "@/components/auth/sign-up-form";
 import { AuthPanel, Card, PageHeader } from "@dhabok/ui/card";
 import { safeNext } from "@/lib/safe-next";
 import { getSession } from "@/lib/server-api";
+import { getSite } from "@/lib/site";
+import { invitationToken } from "@/lib/site-config";
+import { Alert } from "@dhabok/ui/alert";
 
 export const dynamic = "force-dynamic";
 
@@ -23,11 +26,17 @@ export default async function SignUpPage({
   const next = safeNext((await searchParams).next);
   if (await getSession()) redirect(next);
   const t = await getTranslations("auth");
+  const token = invitationToken(next);
+  const closed = (await getSite()).signUp === "invite_only" && token === null;
   return (
     <AuthPanel>
-      <PageHeader title={t("signUpTitle")} intro={t("signUpIntro")} />
+      <PageHeader title={t("signUpTitle")} intro={closed ? undefined : t("signUpIntro")} />
       <Card>
-        <SignUpForm />
+        {closed ? (
+          <Alert tone="info">{t("inviteOnly")}</Alert>
+        ) : (
+          <SignUpForm invitationToken={token} />
+        )}
       </Card>
       <p className="text-text-muted text-center text-sm">
         {t("haveAccount")}{" "}

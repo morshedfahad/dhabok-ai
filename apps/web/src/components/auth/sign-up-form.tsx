@@ -10,7 +10,8 @@ import { Button } from "@dhabok/ui/button";
 import { TextField } from "@dhabok/ui/field";
 import { apiCall } from "@dhabok/ui/api-client";
 
-export function SignUpForm() {
+/** `invitationToken` comes from the invitation link, for invitation-only sign-up. */
+export function SignUpForm({ invitationToken }: { invitationToken: string | null }) {
   const t = useTranslations("auth");
   const locale = useLocale();
   const form = useApiForm();
@@ -27,6 +28,7 @@ export function SignUpForm() {
         email,
         password: formRaw(data, "password"),
         locale,
+        ...(invitationToken ? { invitation_token: invitationToken } : {}),
       }),
     );
     if (ok) setSentTo(email);

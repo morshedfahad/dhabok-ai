@@ -12,6 +12,7 @@
 //!   password is sealed with the master key ([`SMTP_PASSWORD_CONTEXT`]).
 
 pub mod mailer;
+pub mod site;
 
 use infrastructure::crypto::SecretBox;
 use infrastructure::mail::{SmtpConfig, SmtpSecurity};
@@ -20,6 +21,10 @@ use sqlx::{PgExecutor, Row as _};
 use time::OffsetDateTime;
 
 pub use mailer::{DynamicMailer, DynamicSmtpCheck};
+pub use site::{
+    Language, SignUpMode, SignUpSettings, all_languages, enabled_languages, language_enabled,
+    sign_up,
+};
 
 /// The site name before anyone changes it.
 pub const DEFAULT_SITE_NAME: &str = "Dhabok AI";
@@ -28,6 +33,7 @@ pub const DEFAULT_SITE_NAME: &str = "Dhabok AI";
 pub mod keys {
     pub const SITE: &str = "site";
     pub const EMAIL: &str = "email";
+    pub const SIGN_UP: &str = "sign_up";
 }
 
 /// Associated data for the sealed SMTP password; a value sealed for anything
