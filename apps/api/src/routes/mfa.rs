@@ -106,12 +106,16 @@ pub async fn enroll(
     RequireSession(current): RequireSession,
 ) -> Result<Json<EnrollmentView>, ApiError> {
     let auth = auth_state(&state)?;
+    // Authenticator apps show the site name (Admin Portal settings) as the issuer.
+    let issuer = settings::site(&auth.pool)
+        .await
+        .map_or_else(|_| settings::DEFAULT_SITE_NAME.to_owned(), |s| s.name);
     let e = auth
         .mfa
         .start_enrollment(
             current.user.id,
             &current.user.email,
-            &auth.mfa_issuer,
+            &issuer,
             &meta.client_info(),
         )
         .await?;

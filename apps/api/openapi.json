@@ -66,6 +66,265 @@
         }
       }
     },
+    "/api/v1/admin/email-templates": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The newest version of every email template, by language.\nNeeds `admin.settings.read`.",
+        "operationId": "list_templates",
+        "responses": {
+          "200": {
+            "description": "Templates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateSummary"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/email-templates/{key}/{locale}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One template in one language with its versions, newest first.\nNeeds `admin.settings.read`.",
+        "operationId": "get_template",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Publish a new version of a template; new emails use it at once.\nNeeds `admin.settings.manage`.",
+        "operationId": "publish_template",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Published",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishedView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone published a newer version first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/email-templates/{key}/{locale}/preview": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Render a draft with example values, as the email would look.\nSaves nothing. Needs `admin.settings.read`.",
+        "operationId": "preview_template",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Rendered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplatePreview"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/me": {
       "get": {
         "tags": [
@@ -130,6 +389,208 @@
           },
           "403": {
             "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Site and email settings. Needs `admin.settings.read`.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "description": "Settings (never the SMTP password)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/email": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Save email (SMTP) settings. They replace the server's environment\nsettings and take effect within seconds. Needs `admin.settings.manage`.",
+        "operationId": "update_email",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The saved password can't be read with this master key; enter it again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Forget the saved email settings and use the server's environment again.\nNeeds `admin.settings.manage`.",
+        "operationId": "reset_email",
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/email/test": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Send a test email to your own address with the settings in use.\nNeeds `admin.settings.manage`. At most 5 every 15 minutes.",
+        "operationId": "test_email",
+        "responses": {
+          "200": {
+            "description": "Tried; see `delivered`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestEmailResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/settings/site": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Rename the site (emails, authenticator apps). Needs `admin.settings.manage`.",
+        "operationId": "update_site",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SiteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid name",
             "content": {
               "application/json": {
                 "schema": {
@@ -2237,11 +2698,99 @@
       "EmailRequest": {
         "type": "object",
         "required": [
-          "email"
+          "host",
+          "port",
+          "security",
+          "from"
         ],
         "properties": {
-          "email": {
+          "from": {
+            "type": "string",
+            "description": "Sender, for example `Dhabok AI <no-reply@example.com>`."
+          },
+          "host": {
             "type": "string"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new password. Leave out to keep the saved one."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "remove_password": {
+            "type": "boolean",
+            "description": "Remove the saved password (ignored when `password` is given)."
+          },
+          "security": {
+            "type": "string",
+            "description": "`starttls`, `tls`, or `none` (not in staging or production)."
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EmailSettingsView": {
+        "type": "object",
+        "description": "Email (SMTP) settings. The password is never returned.",
+        "required": [
+          "source",
+          "host",
+          "port",
+          "security",
+          "from",
+          "password_set",
+          "allow_insecure"
+        ],
+        "properties": {
+          "allow_insecure": {
+            "type": "boolean",
+            "description": "`none` is accepted (only outside staging and production)."
+          },
+          "from": {
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "password_set": {
+            "type": "boolean",
+            "description": "A password is saved (always false for `environment`)."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "security": {
+            "type": "string",
+            "description": "`none`, `starttls` or `tls`."
+          },
+          "source": {
+            "type": "string",
+            "description": "`admin` (saved here) or `environment` (the server's `SMTP_*` variables)."
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -2500,6 +3049,43 @@
           }
         }
       },
+      "PublishRequest": {
+        "type": "object",
+        "required": [
+          "based_on",
+          "subject",
+          "body_text",
+          "body_html"
+        ],
+        "properties": {
+          "based_on": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version the editor started from. If someone published since,\nnothing is saved (409, `reason: template_changed`)."
+          },
+          "body_html": {
+            "type": "string"
+          },
+          "body_text": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
+      },
+      "PublishedView": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ReadyResponse": {
         "type": "object",
         "description": "Readiness response.",
@@ -2608,6 +3194,22 @@
           }
         }
       },
+      "SettingsView": {
+        "type": "object",
+        "description": "All settings on the settings page.",
+        "required": [
+          "site",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "$ref": "#/components/schemas/EmailSettingsView"
+          },
+          "site": {
+            "$ref": "#/components/schemas/SiteSettingsView"
+          }
+        }
+      },
       "SignInRequest": {
         "type": "object",
         "required": [
@@ -2646,6 +3248,31 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "SiteRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "1 to 80 characters."
+          }
+        }
+      },
+      "SiteSettingsView": {
+        "type": "object",
+        "description": "General site settings.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Shown in emails and by authenticator apps."
           }
         }
       },
@@ -2718,6 +3345,144 @@
           }
         }
       },
+      "TemplateDetail": {
+        "type": "object",
+        "description": "A template in one language with its history, newest first.",
+        "required": [
+          "key",
+          "locale",
+          "placeholders",
+          "versions"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "placeholders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Placeholders this template may use, like `link` for `{{link}}`."
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateVersion"
+            }
+          }
+        }
+      },
+      "TemplateDraft": {
+        "type": "object",
+        "description": "A new text for a template.",
+        "required": [
+          "subject",
+          "body_text",
+          "body_html"
+        ],
+        "properties": {
+          "body_html": {
+            "type": "string"
+          },
+          "body_text": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplatePreview": {
+        "type": "object",
+        "description": "A draft with example values filled in.",
+        "required": [
+          "subject",
+          "body_text",
+          "body_html"
+        ],
+        "properties": {
+          "body_html": {
+            "type": "string"
+          },
+          "body_text": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplateSummary": {
+        "type": "object",
+        "description": "The newest version of one template in one language.",
+        "required": [
+          "key",
+          "locale",
+          "version",
+          "subject",
+          "published_at"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "TemplateVersion": {
+        "type": "object",
+        "description": "One published version.",
+        "required": [
+          "version",
+          "subject",
+          "body_text",
+          "body_html",
+          "published_at"
+        ],
+        "properties": {
+          "body_html": {
+            "type": "string"
+          },
+          "body_text": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "published_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who published it; empty for versions that came with the software."
+          },
+          "subject": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "TenantPage": {
         "type": "object",
         "description": "Paged list of organizations.",
@@ -2768,6 +3533,31 @@
           },
           "slug": {
             "type": "string"
+          }
+        }
+      },
+      "TestEmailResult": {
+        "type": "object",
+        "description": "Outcome of a test email.",
+        "required": [
+          "delivered",
+          "to"
+        ],
+        "properties": {
+          "delivered": {
+            "type": "boolean",
+            "description": "The SMTP server accepted the email."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When not delivered: `settings_unusable` (the saved settings can't be\nread with this master key) or `send_failed` (connection, sign-in or\nsender refused; the server log has the cause)."
+          },
+          "to": {
+            "type": "string",
+            "description": "Where it went: the staff member's own address."
           }
         }
       },

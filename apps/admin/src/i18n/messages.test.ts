@@ -1,6 +1,9 @@
 import { knownErrorCodes, knownFieldCodes } from "@dhabok/ui/api-error";
 import { describe, expect, it } from "vitest";
 
+import { adminFieldCodes } from "@/lib/field-codes";
+import { templateKeys } from "@/lib/templates";
+
 import bn from "../../messages/bn-BD.json";
 import en from "../../messages/en.json";
 
@@ -19,7 +22,10 @@ describe.each([
   });
 
   it("covers every known field error and the fallback", () => {
-    for (const [field, codes] of Object.entries(knownFieldCodes)) {
+    for (const [field, codes] of [
+      ...Object.entries(knownFieldCodes),
+      ...Object.entries(adminFieldCodes),
+    ]) {
       for (const code of codes) {
         expect(typeof lookup(catalog.fieldErrors, `${field}.${code}`), `${field}.${code}`).toBe(
           "string",
@@ -27,5 +33,11 @@ describe.each([
       }
     }
     expect(typeof catalog.fieldErrors.invalid).toBe("string");
+  });
+
+  it("names every email template", () => {
+    for (const key of templateKeys) {
+      expect(typeof lookup(catalog.templates.names, key), key).toBe("string");
+    }
   });
 });

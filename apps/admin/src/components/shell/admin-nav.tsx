@@ -1,7 +1,15 @@
 "use client";
 
 import { cn } from "@dhabok/ui/cn";
-import { Building2, LayoutDashboard, ScrollText, ShieldCheck, UsersRound } from "lucide-react";
+import {
+  Building2,
+  LayoutDashboard,
+  Mail,
+  ScrollText,
+  Settings,
+  ShieldCheck,
+  UsersRound,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -12,6 +20,8 @@ const icons = {
   users: UsersRound,
   organizations: Building2,
   roles: ShieldCheck,
+  settings: Settings,
+  emails: Mail,
   audit: ScrollText,
 } as const;
 

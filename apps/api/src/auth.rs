@@ -49,8 +49,11 @@ pub struct AuthState {
     pub admin_pool: PgPool,
     /// Two-step verification.
     pub mfa: identity::mfa::Mfa,
-    /// Name authenticator apps show next to the code.
-    pub mfa_issuer: String,
+    /// Seals secrets stored in the database (master key).
+    pub secrets: infrastructure::crypto::SecretBox,
+    /// The environment's SMTP settings (used while none are saved in the
+    /// Admin Portal) and whether plain SMTP is allowed.
+    pub email_policy: admin::settings::EmailPolicy,
     pub limiter: Arc<dyn RateLimiter>,
     pub cookies: CookieSettings,
     /// Origins allowed to make state-changing requests, e.g. `http://localhost:6080`.

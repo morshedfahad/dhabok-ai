@@ -155,7 +155,7 @@ pub async fn create(
     email::enqueue_system(
         &mut tx,
         None,
-        "invitation",
+        email::templates::INVITATION,
         &tenant.1,
         &to,
         json!({

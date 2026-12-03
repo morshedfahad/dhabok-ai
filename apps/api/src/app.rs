@@ -5,7 +5,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware;
 use axum::response::Response;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use platform_core::ErrorCode;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -14,7 +14,9 @@ use crate::config::HttpSettings;
 use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
-use crate::routes::{admin as admin_routes, auth as auth_routes, health, mfa, tenancy};
+use crate::routes::{
+    admin as admin_routes, admin_settings, auth as auth_routes, health, mfa, tenancy,
+};
 use crate::state::AppState;
 
 /// The API's routes, without middleware.
@@ -66,6 +68,22 @@ fn admin_router() -> Router<AppState> {
         )
         .route("/roles", get(admin_routes::list_roles))
         .route("/audit-events", get(admin_routes::audit_events))
+        .route("/settings", get(admin_settings::get_settings))
+        .route("/settings/site", put(admin_settings::update_site))
+        .route(
+            "/settings/email",
+            put(admin_settings::update_email).delete(admin_settings::reset_email),
+        )
+        .route("/settings/email/test", post(admin_settings::test_email))
+        .route("/email-templates", get(admin_settings::list_templates))
+        .route(
+            "/email-templates/{key}/{locale}",
+            get(admin_settings::get_template).post(admin_settings::publish_template),
+        )
+        .route(
+            "/email-templates/{key}/{locale}/preview",
+            post(admin_settings::preview_template),
+        )
 }
 
 /// Tenants, workspaces, members, invitations, teams and audit.

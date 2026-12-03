@@ -6,8 +6,11 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+identity = { version = "0.1.0", path = "../identity" }
+infrastructure = { version = "0.1.0", path = "../infrastructure" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+settings = { version = "0.1.0", path = "../settings" }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "time", "ipnetwork", "json"] }
 thiserror = "2.0.21"
 time = { version = "0.3.55", features = ["serde"] }
@@ -19,5 +22,4 @@ uuid = { version = "1.29.3", features = ["v7", "serde"] }
 workspace = true
 
 [dev-dependencies]
-infrastructure = { path = "../infrastructure" }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

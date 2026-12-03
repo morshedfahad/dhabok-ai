@@ -6,9 +6,11 @@ version = 4
 name = "admin"
 version = "0.1.0"
 dependencies = [
+ "identity",
  "infrastructure",
  "serde",
  "serde_json",
+ "settings",
  "sqlx",
  "thiserror",
  "time",
@@ -528,6 +530,7 @@ dependencies = [
  "platform-core",
  "serde",
  "serde_json",
+ "settings",
  "sha2",
  "sqlx",
  "tenancy",
@@ -1177,6 +1180,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "settings",
  "sha1",
  "sha2",
  "sqlx",
@@ -2340,6 +2344,21 @@ dependencies = [
  "itoa",
  "ryu",
  "serde",
+]
+
+[[package]]
+name = "settings"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "infrastructure",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

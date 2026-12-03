@@ -11,6 +11,8 @@
     "users": "Accounts",
     "organizations": "Organizations",
     "roles": "Roles",
+    "settings": "Settings",
+    "emails": "Emails",
     "audit": "Audit log"
   },
   "preferences": {
@@ -143,6 +145,82 @@
       "workspace": "An organization or one workspace"
     }
   },
+  "settings": {
+    "title": "Settings",
+    "intro": "Changes apply to the whole platform within a few seconds, without a restart. Every change is recorded in the audit log.",
+    "readOnly": "Your staff role can view these settings but not change them.",
+    "general": "General",
+    "siteName": "Site name",
+    "siteNameHint": "Shown in emails and in authenticator apps. Up to 80 characters.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved.",
+    "email": "Email (SMTP)",
+    "sourceAdmin": "These email settings were saved here and are in use.",
+    "sourceEnvironment": "These are the server's own email settings (SMTP_* in its configuration). Saving this form replaces them; you can switch back at any time.",
+    "host": "SMTP server",
+    "port": "Port",
+    "security": "Connection security",
+    "securityHint": "Unencrypted connections aren't allowed on a live site.",
+    "securityStarttls": "STARTTLS (usually port 587)",
+    "securityTls": "TLS (usually port 465)",
+    "securityNone": "None, unencrypted (local testing only)",
+    "from": "Sender",
+    "fromHint": "For example: Dhabok AI <no-reply@example.com>",
+    "username": "User name",
+    "password": "Password",
+    "passwordKept": "A password is saved. Leave this empty to keep it.",
+    "passwordNone": "No password is saved. The server's own password is never copied here.",
+    "removePassword": "Remove the saved password",
+    "saveEmail": "Save email settings",
+    "emailSaved": "Saved. New emails use these settings within a few seconds.",
+    "testTitle": "Send a test email",
+    "testIntro": "Sends a short email to your own address with the settings in use.",
+    "testSend": "Send test email",
+    "testSending": "Sending…",
+    "testSent": "Sent to {to}. Check that inbox (and its spam folder).",
+    "testFailed": "The email couldn't be sent. Check the server, port, security, user name and password. The server log has the details.",
+    "testUnusable": "The saved settings can't be used: the password can't be decrypted with this server's master key. Enter the password again and save.",
+    "resetTitle": "Use the server's own settings",
+    "reset": "Switch back",
+    "resetConfirm": "Forget the settings saved here and send email with the server's own settings again?"
+  },
+  "templates": {
+    "title": "Email templates",
+    "intro": "The emails the platform sends, in each language. Publishing creates a new version; older versions are kept and can be published again.",
+    "language": "Language: {locale}",
+    "versionInfo": "version {version}, {date}",
+    "back": "All email templates",
+    "names": {
+      "verify_email": "Confirm email address",
+      "reset_password": "Reset password",
+      "account_exists": "Account already exists",
+      "password_changed": "Password changed",
+      "invitation": "Invitation to an organization"
+    },
+    "editTitle": "Edit (starting from version {version})",
+    "viewTitle": "Current text",
+    "placeholders": "Placeholders",
+    "placeholdersIntro": "These placeholders are replaced in each email. Both bodies must include '{{link}}'.",
+    "subject": "Subject",
+    "bodyText": "Plain-text body",
+    "bodyHtml": "HTML body",
+    "preview": "Preview",
+    "publish": "Publish new version",
+    "publishing": "Publishing…",
+    "publishHint": "New emails use the published version at once. Emails already queued keep the text they were created with.",
+    "published": "Published as version {version}.",
+    "changed": "Someone published a newer version while you were editing. Copy your changes, reload the page, and try again.",
+    "previewTitle": "Preview",
+    "previewIntro": "With example values. Placeholder values are escaped in the HTML body.",
+    "previewHtml": "HTML preview",
+    "previewText": "Plain-text version",
+    "history": "Versions",
+    "versionLabel": "Version {version}",
+    "inUse": "in use",
+    "builtIn": "Built in",
+    "useVersion": "Load version {version}"
+  },
   "audit": {
     "title": "Audit log",
     "intro": "Changes made by staff or from the command line. Records can't be changed or deleted.",
@@ -159,7 +237,12 @@
     "actions": {
       "admin_user_status_changed": "Changed an account's status",
       "admin_tenant_status_changed": "Changed an organization's status",
-      "admin_staff_role_granted": "Gave a staff role"
+      "admin_staff_role_granted": "Gave a staff role",
+      "settings_site_updated": "Renamed the site",
+      "settings_email_updated": "Changed the email settings",
+      "settings_email_reset": "Switched email back to the server's settings",
+      "settings_email_tested": "Sent a test email",
+      "email_template_published": "Published an email template"
     }
   },
   "notFound": {
@@ -193,7 +276,8 @@
       "too_short": "Use at least 12 characters.",
       "too_long": "Use 128 characters or fewer.",
       "too_personal": "Don't use your name or email as your password.",
-      "breached": "This password has appeared in a data breach. Please choose another."
+      "breached": "This password has appeared in a data breach. Please choose another.",
+      "invalid": "Enter the password (up to 1,024 characters)."
     },
     "display_name": {
       "invalid": "Enter your name (up to 100 characters)."
@@ -210,6 +294,36 @@
       "too_long": "Use 128 characters or fewer.",
       "too_personal": "Don't use your name or email as your password.",
       "breached": "This password has appeared in a data breach. Please choose another."
+    },
+    "host": {
+      "invalid": "Enter the SMTP server's host name, for example smtp.example.com."
+    },
+    "port": {
+      "invalid": "Enter a port from 1 to 65535."
+    },
+    "security": {
+      "invalid": "Choose how the connection is secured.",
+      "insecure": "Choose STARTTLS or TLS: unencrypted email isn't allowed on a live site."
+    },
+    "username": {
+      "invalid": "Enter a user name (up to 256 characters)."
+    },
+    "from": {
+      "invalid": "Enter a sender address, like Name <no-reply@example.com>."
+    },
+    "subject": {
+      "invalid": "Enter a subject on one line (up to 200 characters).",
+      "unknown_placeholder": "Use only the placeholders listed above."
+    },
+    "body_text": {
+      "invalid": "Enter the plain-text body (up to 20,000 characters).",
+      "unknown_placeholder": "Use only the placeholders listed above.",
+      "missing_link": "Include '{{link}}', or the email is no use to the reader."
+    },
+    "body_html": {
+      "invalid": "Enter the HTML body (up to 20,000 characters).",
+      "unknown_placeholder": "Use only the placeholders listed above.",
+      "missing_link": "Include '{{link}}', or the email is no use to the reader."
     }
   }
 }

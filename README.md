@@ -6,7 +6,7 @@ Individuals, businesses, schools and enterprises subscribe to the modules they n
 
 ## Status
 
-Early development. The engineering foundation is in place: the Rust API with health, readiness, request IDs, tracing and OpenAPI, the responsive web shell in English and Bangla, the local Docker stack and CI. Accounts (sign-up, email confirmation, sign-in, password reset) and organizations (workspaces, members, invitations, teams, audit log) work end to end in the web app. The Admin Portal works end to end on its own address: staff sign-in with required two-step verification (authenticator app and recovery codes), accounts (search, view, disable), organizations (search, suspend), roles and the platform audit log.
+Early development. The engineering foundation is in place: the Rust API with health, readiness, request IDs, tracing and OpenAPI, the responsive web shell in English and Bangla, the local Docker stack and CI. Accounts (sign-up, email confirmation, sign-in, password reset) and organizations (workspaces, members, invitations, teams, audit log) work end to end in the web app. The Admin Portal works end to end on its own address: staff sign-in with required two-step verification (authenticator app and recovery codes), accounts (search, view, disable), organizations (search, suspend), roles, settings (site name; email/SMTP server with a test email) and email templates (edit, preview, publish versions in English and Bangla), and the platform audit log.
 
 ## Technology
 
@@ -71,6 +71,8 @@ Then sign in to the Admin Portal (http://admin.localhost:6080 locally, or the ad
 
 The Admin Portal has its own host name, so its session cookie is separate from the customer site's, and the customer site never forwards `/api/v1/admin/*`.
 
+Settings live in the database and take effect within seconds, without a restart. Until email settings are saved in the portal, the server sends mail with the `SMTP_*` and `MAIL_FROM` values from its environment, so a new install can send its first emails. The SMTP password is encrypted with `DHABOK_MASTER_KEY`; if that key changes, enter the password again in the portal. Email templates are versioned: publishing adds a version, older versions are kept and can be published again.
+
 `pnpm stack:down` stops the stack. `pnpm stack:down -v` also deletes local data. `pnpm stack:logs api` follows one service's logs.
 
 Host ports avoid the usual defaults and the ports your other local projects use: web 6080, API 8110, Postgres 5442, Redis 6389. Change any of them in `.env`. To open the site by IP or domain, set `DHABOK_PUBLIC_HOST` (or `DHABOK_PUBLIC_URL` for HTTPS) in the "Site address" block of `.env`; everything else follows from it.
@@ -108,7 +110,8 @@ crates/platform-core/   Shared types: IDs, error envelope (no I/O)
 crates/infrastructure/  PostgreSQL, Redis, object storage, mail, encryption, telemetry adapters
 crates/identity/        Accounts, sessions, passwords, two-step verification
 crates/tenancy/         Organizations, workspaces, members, roles, invitations
-crates/admin/           Admin module: platform staff access, users, organizations, audit
+crates/admin/           Admin module: platform staff access, users, organizations, settings, templates, audit
+crates/settings/        Reads admin-managed settings; the mailer that follows them
 migrations/             SQL migrations (SQLx)
 deploy/                 Dockerfiles, Nginx config and the Compose stack
 scripts/                Cross-platform helper scripts

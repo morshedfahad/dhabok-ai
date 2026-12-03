@@ -10,6 +10,8 @@ export const P = {
   tenantsManage: "admin.tenants.manage",
   rolesRead: "admin.roles.read",
   auditRead: "admin.audit.read",
+  settingsRead: "admin.settings.read",
+  settingsManage: "admin.settings.manage",
 } as const;
 
 export type Permission = (typeof P)[keyof typeof P];
@@ -18,7 +20,8 @@ export function can(staff: { permissions: readonly string[] }, permission: Permi
   return staff.permissions.includes(permission);
 }
 
-export type NavIconName = "overview" | "users" | "organizations" | "roles" | "audit";
+export type NavIconName =
+  "overview" | "users" | "organizations" | "roles" | "settings" | "emails" | "audit";
 
 export interface NavItem {
   id: NavIconName;
@@ -32,6 +35,8 @@ export const adminNav: readonly NavItem[] = [
   { id: "users", href: "/users", permission: P.usersRead },
   { id: "organizations", href: "/organizations", permission: P.tenantsRead },
   { id: "roles", href: "/roles", permission: P.rolesRead },
+  { id: "settings", href: "/settings", permission: P.settingsRead },
+  { id: "emails", href: "/email-templates", permission: P.settingsRead },
   { id: "audit", href: "/audit", permission: P.auditRead },
 ];
 
