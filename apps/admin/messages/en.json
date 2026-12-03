@@ -13,6 +13,7 @@
     "roles": "Roles",
     "modules": "Modules",
     "bundles": "Bundles",
+    "ai": "AI models",
     "settings": "Settings",
     "languages": "Languages",
     "branding": "Branding",
@@ -234,6 +235,80 @@
     "removeBundleConfirm": "{org} loses the modules in {name}, except ones it has another way.",
     "removeModuleConfirm": "{org} loses {name}, unless one of its bundles includes it."
   },
+  "ai": {
+    "title": "AI models",
+    "intro": "Connect your AI provider and choose the models agents use. Keys are stored encrypted and never shown again. Every call is recorded with its tokens and cost.",
+    "providers": "Providers",
+    "noProviders": "No provider connected yet.",
+    "azure": "Azure OpenAI",
+    "on": "On",
+    "off": "Switched off",
+    "providerOff": "Provider switched off",
+    "connectTitle": "Connect Azure OpenAI",
+    "connectIntro": "In the Azure portal, open your Azure OpenAI resource, then Keys and Endpoint. Copy the endpoint and one of the keys.",
+    "providerName": "Name",
+    "providerNameHint": "For you, like “Azure OpenAI (Sweden)”.",
+    "endpoint": "Endpoint",
+    "endpointHint": "Like https://your-resource.openai.azure.com (an ending like /openai/v1 is fine). Only Azure addresses are accepted.",
+    "apiVersion": "API version",
+    "apiVersionHint": "Leave empty to use Azure's v1 API (recommended), or enter a dated version like 2025-04-01-preview.",
+    "v1": "v1 (latest)",
+    "apiKey": "API key",
+    "apiKeyHint": "Stored encrypted. It is never shown again.",
+    "apiKeyKept": "A key is saved. Leave empty to keep it, or paste a new one. Changing the endpoint needs the key again.",
+    "keySaved": "Saved (hidden)",
+    "providerEnabled": "Switched on",
+    "providerEnabledHint": "Off stops all its models at once, for example if a key leaks.",
+    "connect": "Connect",
+    "editProvider": "Edit {name}",
+    "models": "Models",
+    "modelsIntro": "Each model is a deployment in your provider. Agents use the default model unless their setup chooses another switched-on model.",
+    "noModels": "No models yet.",
+    "noDefault": "No switched-on default model: agents can't reply until one is set.",
+    "defaultBadge": "Default",
+    "provider": "Provider",
+    "deployment": "Deployment name",
+    "deploymentHint": "Exactly as in Azure AI Foundry → Deployments, like gpt-5-mini.",
+    "modelName": "Name shown to people",
+    "modelNameHint": "Like “GPT-5 mini”.",
+    "inputPrice": "Input price",
+    "outputPrice": "Output price",
+    "priceHint": "US dollars per million tokens.",
+    "priceNote": "Use the prices on your Azure bill; they are used to track cost. What customers pay comes with billing.",
+    "prices": "Prices",
+    "priceLine": "${input} in · ${output} out, per million tokens",
+    "maxOutput": "Longest reply (tokens)",
+    "maxOutputHint": "Includes the model's reasoning. 16 to 128,000.",
+    "order": "Order",
+    "orderHint": "Lower numbers come first.",
+    "modelEnabled": "Switched on",
+    "modelEnabledHint": "Off: agents can't use it. You can still test it here.",
+    "isDefault": "Default model",
+    "isDefaultHint": "Used by agents that don't choose a model. Only one model is the default.",
+    "usage30": "Last 30 days",
+    "usageLine": "{calls, plural, one {# call} other {# calls}} ({errors} failed) · {tokens} tokens · ${cost}",
+    "addModelTitle": "Add a model",
+    "addModelIntro": "Add a deployment from the provider. Test it before switching it on for agents.",
+    "addModel": "Add model",
+    "editModel": "Edit {name}",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved.",
+    "test": "Test",
+    "testing": "Testing…",
+    "testLabel": "Test {name}",
+    "testOk": "It works. Reply in {ms} ms:",
+    "testUsage": "{input} tokens in, {output} out, cost ${cost}",
+    "errors": {
+      "key_rejected": "Azure refused the key. Check that the key belongs to this endpoint.",
+      "deployment_not_found": "Azure has no deployment with this name at this endpoint.",
+      "rate_limited": "Azure is limiting requests. Try again in a minute, or raise the deployment's quota.",
+      "rejected": "Azure refused the request.",
+      "unavailable": "Azure can't be reached. Check the endpoint, and try again.",
+      "bad_response": "Azure answered in an unexpected way."
+    },
+    "note": "Agents and chat come next. Customer credits come with billing."
+  },
   "settings": {
     "title": "Settings",
     "intro": "Changes apply to the whole platform within a few seconds, without a restart. Every change is recorded in the audit log.",
@@ -397,7 +472,12 @@
       "tenant_bundle_granted": "Gave a bundle to an organization",
       "tenant_bundle_removed": "Removed a bundle from an organization",
       "tenant_module_granted": "Gave a module to an organization",
-      "tenant_module_removed": "Removed a module from an organization"
+      "tenant_module_removed": "Removed a module from an organization",
+      "ai_provider_created": "Connected an AI provider",
+      "ai_provider_updated": "Changed an AI provider",
+      "ai_model_created": "Added an AI model",
+      "ai_model_updated": "Changed an AI model",
+      "ai_model_tested": "Tested an AI model"
     }
   },
   "notFound": {
@@ -512,7 +592,33 @@
       "invalid": "Choose active or archived."
     },
     "is_default": {
-      "archived": "An archived bundle can't be the default."
+      "archived": "An archived bundle can't be the default.",
+      "disabled": "Switch the model on to make it the default."
+    },
+    "endpoint": {
+      "invalid": "Enter your Azure OpenAI endpoint, like https://your-resource.openai.azure.com."
+    },
+    "api_version": {
+      "invalid": "Leave empty, or use a date like 2025-04-01 or 2025-04-01-preview."
+    },
+    "api_key": {
+      "invalid": "Paste the key from Azure (Keys and Endpoint).",
+      "required_for_new_endpoint": "A new endpoint needs its key: paste it again."
+    },
+    "deployment": {
+      "invalid": "Use the deployment name from Azure: letters, numbers, dots, dashes and underscores."
+    },
+    "input_price": {
+      "invalid": "Enter a price like 0.25 (up to 6 decimals)."
+    },
+    "output_price": {
+      "invalid": "Enter a price like 2 or 2.00 (up to 6 decimals)."
+    },
+    "max_output_tokens": {
+      "invalid": "Use a number from 16 to 128,000."
+    },
+    "provider_id": {
+      "invalid": "Choose a provider."
     }
   }
 }

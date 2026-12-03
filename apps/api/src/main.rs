@@ -193,6 +193,9 @@ async fn serve(config: AppConfig) -> Result<(), String> {
             fallback: config.smtp.clone(),
             allow_insecure: !config.environment.is_deployed(),
         },
+        ai_http: ai::azure::http_client(Duration::from_secs(120))
+            .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?,
+        ai_endpoints: ai::endpoint::EndpointPolicy::Strict,
         limiter: Arc::new(limiter),
         cookies: CookieSettings {
             secure: config.auth.cookie_secure,

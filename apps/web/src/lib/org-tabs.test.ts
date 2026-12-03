@@ -4,7 +4,7 @@ import { orgTabs } from "./org-tabs";
 
 describe("orgTabs", () => {
   it("follows the API's entries and skips ones without a page", () => {
-    const tabs = orgTabs("t1", ["workspaces", "module:doots", "modules", "audit", "unknown"]);
+    const tabs = orgTabs("t1", ["workspaces", "module:agents", "modules", "audit", "unknown"]);
     expect(tabs.map((t) => t.href)).toEqual(["/orgs/t1", "/orgs/t1/modules", "/orgs/t1/audit"]);
   });
 

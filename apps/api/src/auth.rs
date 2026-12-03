@@ -54,6 +54,10 @@ pub struct AuthState {
     /// The environment's SMTP settings (used while none are saved in the
     /// Admin Portal) and whether plain SMTP is allowed.
     pub email_policy: admin::settings::EmailPolicy,
+    /// Calls AI providers (no redirects, bounded time).
+    pub ai_http: ai::HttpClient,
+    /// Where AI provider endpoints may point.
+    pub ai_endpoints: ai::endpoint::EndpointPolicy,
     pub limiter: Arc<dyn RateLimiter>,
     pub cookies: CookieSettings,
     /// Origins allowed to make state-changing requests, e.g. `http://localhost:6080`.

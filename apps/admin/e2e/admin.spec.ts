@@ -47,7 +47,9 @@ async function expectAccessible(page: Page) {
   const serious = results.violations.filter(
     (v) => v.impact === "serious" || v.impact === "critical",
   );
-  expect(serious.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  expect(
+    serious.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`),
+  ).toEqual([]);
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -211,6 +213,20 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await page.getByRole("radio", { name: /^Archived/ }).check();
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Bundles", level: 1 })).toBeVisible();
+
+  // AI models: the page, and the connect form refusing a non-Azure address.
+  // Nothing is saved (the test site may hold the real provider).
+  await nav.getByRole("link", { name: "AI models" }).click();
+  await expect(page.getByRole("heading", { name: "AI models", level: 1 })).toBeVisible();
+  const endpoint = page.locator("#provider-new-endpoint");
+  if (!(await endpoint.isVisible())) {
+    await page.getByText("Connect Azure OpenAI", { exact: true }).click();
+  }
+  await endpoint.fill("https://example.com");
+  await page.locator("#provider-new-key").fill("not-a-real-key-123");
+  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(page.getByText("Enter your Azure OpenAI endpoint")).toBeVisible();
+  await expectAccessible(page);
 
   // Settings: rename the site, then put the name back (this may run against a
   // shared test site, so every change here is undone).
@@ -394,6 +410,7 @@ test("staff set up two-step verification, then manage accounts, organizations an
           "/modules",
           "/bundles",
           "/bundles/new",
+          "/ai",
           "/settings",
           "/languages",
           "/branding",

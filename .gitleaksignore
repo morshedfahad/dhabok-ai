@@ -1,0 +1,5 @@
+# False positives, reviewed. Each line is a gitleaks fingerprint.
+# 87804d6: a made-up key ("test-key-123456") for the stand-in Azure server
+# in apps/api/tests/auth_http.rs; replaced by FAKE_AZURE_KEY in the next commit.
+87804d6fff917303c10b74dc7ce7dbb1e82c3dd3:apps/api/tests/auth_http.rs:generic-api-key:2117
+87804d6fff917303c10b74dc7ce7dbb1e82c3dd3:apps/api/tests/auth_http.rs:generic-api-key:2209
