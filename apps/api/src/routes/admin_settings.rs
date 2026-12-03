@@ -62,7 +62,7 @@ pub struct PublishedView {
     pub version: i32,
 }
 
-async fn admin_conn(
+pub(crate) async fn admin_conn(
     state: &AppState,
 ) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, ApiError> {
     auth_state(state)?
@@ -72,7 +72,7 @@ async fn admin_conn(
         .map_err(db_error)
 }
 
-async fn admin_tx(
+pub(crate) async fn admin_tx(
     state: &AppState,
 ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, ApiError> {
     auth_state(state)?

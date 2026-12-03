@@ -209,7 +209,8 @@
     "mfa_required": "Two-step verification is needed first.",
     "invalid_mfa_code": "That code is wrong or has expired. Try the newest code from your app.",
     "reference": "Reference ID: {id}",
-    "sign_up_closed": "New accounts can only be created from an invitation. Open the invitation link you were sent."
+    "sign_up_closed": "New accounts can only be created from an invitation. Open the invitation link you were sent.",
+    "module_not_enabled": "Your organization doesn't have this module."
   },
   "fieldErrors": {
     "invalid": "This value isn't valid.",

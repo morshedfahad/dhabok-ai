@@ -116,6 +116,16 @@ pub async fn create(
     .bind(membership_id)
     .execute(&mut *tx)
     .await?;
+    // Default bundles (Admin Portal → Bundles) come with every new organization.
+    let bundles: Vec<String> = sqlx::query_scalar(
+        "INSERT INTO tenant_bundles (tenant_id, bundle_id, source, created_by)
+         SELECT $1, id, 'default', $2 FROM bundles WHERE is_default
+         RETURNING (SELECT key FROM bundles b WHERE b.id = bundle_id)",
+    )
+    .bind(tenant_id)
+    .bind(actor)
+    .fetch_all(&mut *tx)
+    .await?;
     audit::record(
         &mut tx,
         Event {
@@ -125,7 +135,11 @@ pub async fn create(
             action: "tenant.created",
             target_type: "tenant",
             target_id: Some(tenant_id.to_string()),
-            metadata: json!({ "name": name, "default_workspace_id": workspace_id }),
+            metadata: json!({
+                "name": name,
+                "default_workspace_id": workspace_id,
+                "bundles": bundles,
+            }),
         },
         meta,
     )

@@ -952,7 +952,11 @@ async fn admin_needs_a_staff_role_and_two_step_verification() {
     let (s, _, me) = h.send(get("/api/v1/admin/me", &owner)).await;
     assert_eq!(s, StatusCode::OK, "{me}");
     assert_eq!(me["roles"], json!(["platform_owner"]));
-    assert!(me["permissions"].as_array().is_some_and(|p| p.len() == 10));
+    assert!(
+        me["permissions"]
+            .as_array()
+            .is_some_and(|p| p.len() == 12 && p.contains(&json!("admin.modules.manage")))
+    );
 
     // Users: search, details.
     let (s, _, users) = h.send(get("/api/v1/admin/users?q=member%40", &owner)).await;
@@ -1754,6 +1758,282 @@ async fn branding_colours_and_logos() {
             "settings.branding.logo_removed",
             "settings.branding.logo_uploaded",
             "settings.branding.colors_updated",
+        ]
+    );
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn modules_bundles_and_entitlements() {
+    let h = Harness::new().await;
+    // Pretend this version ships two modules.
+    sqlx::query("UPDATE modules SET shipped = true WHERE key IN ('doots', 'knowledge')")
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let new_org = |name: &'static str| {
+        authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": name })),
+            &alice,
+            Some(&alice_csrf),
+        )
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+
+    // Before any bundle: the catalogue shows what ships, nothing enabled.
+    let (s, _, first) = h.send(new_org("First")).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let first = id(&first);
+    let (s, _, body) = h
+        .send(get(&format!("/api/v1/tenants/{first}/modules"), &alice))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["bundles"], json!([]));
+    let keys: Vec<&str> = body["modules"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|m| m["key"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(keys, ["doots", "knowledge"]);
+    assert_eq!(body["modules"][0]["enabled"], false);
+    assert_eq!(body["modules"][0]["name"]["bn-BD"], "দূত");
+    let (_, _, nav) = h
+        .send(get(&format!("/api/v1/tenants/{first}/navigation"), &alice))
+        .await;
+    assert_eq!(
+        nav,
+        json!([{ "key": "workspaces" }, { "key": "members" }, { "key": "modules" }, { "key": "audit" }])
+    );
+
+    // Bundles are checked.
+    let bundle = |key: &str, name: Value, modules: Value| json!({ "key": key, "name": name, "modules": modules, "is_default": true });
+    let field = |body: &Value| {
+        (
+            body["error"]["details"]["fields"][0]["field"].clone(),
+            body["error"]["details"]["fields"][0]["code"].clone(),
+        )
+    };
+    let (s, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/bundles",
+            Some(bundle("Bad Key", json!({ "en": "x" }), json!([]))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(field(&body), (json!("key"), json!("invalid")));
+    let (_, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/bundles",
+            Some(bundle("starter", json!({ "bn-BD": "স্টার্টার" }), json!([]))),
+        ))
+        .await;
+    assert_eq!(
+        field(&body),
+        (json!("name"), json!("missing_default_language"))
+    );
+    let (_, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/bundles",
+            Some(bundle(
+                "starter",
+                json!({ "en": "Starter" }),
+                json!(["nope"]),
+            )),
+        ))
+        .await;
+    assert_eq!(field(&body), (json!("modules"), json!("invalid")));
+    let (s, _, starter) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/bundles",
+            Some(bundle(
+                "starter",
+                json!({ "en": "Starter", "bn-BD": "স্টার্টার" }),
+                json!(["doots"]),
+            )),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{starter}");
+    assert_eq!(starter["modules"], json!(["doots"]));
+    let starter_id = id(&starter);
+    let (s, _, _) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/bundles",
+            Some(bundle("starter", json!({ "en": "Again" }), json!([]))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // A new organization gets the default bundle; the menu and the server
+    // check follow.
+    let (_, _, second) = h.send(new_org("Second")).await;
+    let second = id(&second);
+    let (_, _, body) = h
+        .send(get(&format!("/api/v1/tenants/{second}/modules"), &alice))
+        .await;
+    assert_eq!(body["bundles"][0]["key"], "starter");
+    assert_eq!(body["modules"][0]["enabled"], true);
+    assert_eq!(body["modules"][0]["bundles"][0]["key"], "starter");
+    assert_eq!(body["modules"][1]["enabled"], false);
+    let (_, _, nav) = h
+        .send(get(&format!("/api/v1/tenants/{second}/navigation"), &alice))
+        .await;
+    assert_eq!(nav[1]["key"], "module:doots");
+    let alice_id: Uuid =
+        sqlx::query_scalar("SELECT id FROM users WHERE email = 'alice@example.com'")
+            .fetch_one(&h.owner)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+    let second_id: Uuid = second.parse().unwrap_or_default();
+    let check = |module: &'static str| {
+        let pool = h.pool.clone();
+        async move {
+            let mut tx = tenancy::context::scoped(&pool, alice_id, Some(second_id))
+                .await
+                .unwrap_or_else(|e| panic!("{e}"));
+            tenancy::modules::require_module(&mut tx, second_id, module)
+                .await
+                .is_ok()
+        }
+    };
+    assert!(check(tenancy::modules::keys::DOOTS).await);
+    assert!(!check(tenancy::modules::keys::KNOWLEDGE).await);
+
+    // Customers can't give themselves bundles, even with the database role.
+    let mut tx = tenancy::context::scoped(&h.pool, alice_id, Some(second_id))
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let forged = sqlx::query(
+        "INSERT INTO tenant_modules (tenant_id, module_key, source) VALUES ($1, 'knowledge', 'staff')",
+    )
+    .bind(second_id)
+    .execute(&mut *tx)
+    .await;
+    assert!(forged.is_err());
+    drop(tx);
+
+    // Staff give a single module, and a bundle, to the first organization.
+    let path = |rest: &str| format!("/api/v1/admin/tenants/{first}/{rest}");
+    assert_eq!(
+        h.send(admin("PUT", &path("modules/knowledge"), None))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        h.send(admin("PUT", &path(&format!("bundles/{starter_id}")), None))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, _, view) = h.send(get(&path("modules"), &staff)).await;
+    assert_eq!(view["enabled"], json!(["doots", "knowledge"]));
+    assert_eq!(view["bundles"][0]["source"], "staff");
+    assert_eq!(
+        h.send(admin("DELETE", &path("modules/knowledge"), None))
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        h.send(admin("DELETE", &path("modules/knowledge"), None))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Switching a module off removes it everywhere until it is switched on.
+    let switch = |available: bool| {
+        admin(
+            "PUT",
+            "/api/v1/admin/modules/doots",
+            Some(json!({
+                "name": { "en": "Doots", "bn-BD": "দূত" },
+                "description": { "en": "Agents." },
+                "available": available,
+                "sort_order": 1
+            })),
+        )
+    };
+    assert_eq!(h.send(switch(false)).await.0, StatusCode::NO_CONTENT);
+    assert!(!check(tenancy::modules::keys::DOOTS).await);
+    let (_, _, modules) = h.send(get("/api/v1/admin/modules", &staff)).await;
+    assert_eq!(modules[0]["available"], false);
+    assert_eq!(modules[0]["tenant_count"], 2);
+    assert_eq!(modules[2]["shipped"], false);
+    assert_eq!(h.send(switch(true)).await.0, StatusCode::NO_CONTENT);
+    assert!(check(tenancy::modules::keys::DOOTS).await);
+
+    // Archived bundles stay with the organizations that have them, but can't
+    // be given again.
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/bundles/{starter_id}"),
+            Some(json!({
+                "name": { "en": "Starter" }, "modules": ["doots", "knowledge"],
+                "status": "archived", "is_default": false
+            })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["tenant_count"], 2);
+    assert!(check(tenancy::modules::keys::KNOWLEDGE).await);
+    let (_, _, third) = h.send(new_org("Third")).await;
+    let third = id(&third);
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{third}/bundles/{starter_id}"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(body["error"]["details"]["reason"], "bundle_archived");
+
+    // Outsiders and customers get nothing.
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    assert_eq!(
+        h.send(get(&format!("/api/v1/tenants/{second}/modules"), &bob))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        h.send(get("/api/v1/admin/bundles", &alice)).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    let (_, _, events) = h.send(get("/api/v1/admin/audit-events", &staff)).await;
+    let mut actions: Vec<&str> = events
+        .as_array()
+        .map(|a| a.iter().filter_map(|e| e["action"].as_str()).collect())
+        .unwrap_or_default();
+    actions.dedup();
+    assert_eq!(
+        actions[..6],
+        [
+            "bundle.updated",
+            "module.updated",
+            "tenant.module_removed",
+            "tenant.bundle_granted",
+            "tenant.module_granted",
+            "bundle.created",
         ]
     );
     h.drop().await;
