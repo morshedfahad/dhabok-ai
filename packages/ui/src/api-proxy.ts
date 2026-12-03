@@ -23,6 +23,7 @@ const FORWARD_REQUEST_HEADERS = [
   "accept-language",
   "content-type",
   "cookie",
+  "if-none-match",
   "origin",
   "sec-fetch-site",
   "traceparent",
@@ -32,11 +33,18 @@ const FORWARD_REQUEST_HEADERS = [
   "x-request-id",
 ];
 
+// The API's own security headers travel with its responses, so content it
+// serves (such as an SVG logo) keeps its sandbox policy on this origin too.
 const FORWARD_RESPONSE_HEADERS = [
   "cache-control",
+  "content-security-policy",
   "content-type",
+  "etag",
+  "referrer-policy",
   "retry-after",
   "set-cookie",
+  "x-content-type-options",
+  "x-frame-options",
   "x-request-id",
 ];
 

@@ -26,7 +26,9 @@ const config: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    // API responses (/api/…) keep the API's own, stricter headers, which the
+    // proxy passes on; these would replace them.
+    return [{ source: "/((?!api/).*)", headers: securityHeaders }];
   },
 };
 

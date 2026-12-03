@@ -15,4 +15,7 @@ export const adminFieldCodes: FieldCodes = {
   subject: ["invalid", "unknown_placeholder"],
   body_text: ["invalid", "unknown_placeholder", "missing_link"],
   body_html: ["invalid", "unknown_placeholder", "missing_link"],
+  primary_light: ["invalid", "low_contrast"],
+  primary_dark: ["invalid", "low_contrast"],
+  logo: ["unsupported_type", "too_large", "unsafe_svg"],
 };

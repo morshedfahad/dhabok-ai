@@ -5,6 +5,7 @@ import {
   Building2,
   Languages,
   LayoutDashboard,
+  Palette,
   Mail,
   ScrollText,
   Settings,
@@ -23,6 +24,7 @@ const icons = {
   roles: ShieldCheck,
   settings: Settings,
   languages: Languages,
+  branding: Palette,
   emails: Mail,
   audit: ScrollText,
 } as const;

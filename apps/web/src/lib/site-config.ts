@@ -1,3 +1,5 @@
+import { type Brand, type Logos, parseBrand, parseLogos } from "@dhabok/ui/brand";
+
 import { defaultLocale, type Locale, locales } from "@/i18n/config";
 
 /** What the site shows, as set in the Admin Portal. */
@@ -7,6 +9,9 @@ export interface SiteConfig {
   languages: { code: Locale; nativeName: string }[];
   defaultLanguage: Locale;
   signUp: "open" | "invite_only";
+  /** Brand colours chosen in the Admin Portal; null keeps the built-in ones. */
+  brand: Brand;
+  logos: Logos;
 }
 
 const shippedNames: Record<Locale, string> = { en: "English", "bn-BD": "বাংলা" };
@@ -17,6 +22,8 @@ export const fallbackSite: SiteConfig = {
   languages: locales.map((code) => ({ code, nativeName: shippedNames[code] })),
   defaultLanguage: defaultLocale,
   signUp: "open",
+  brand: { light: null, dark: null },
+  logos: { light: null, dark: null },
 };
 
 const isLocale = (value: unknown): value is Locale =>
@@ -47,6 +54,8 @@ export function parseSite(body: unknown): SiteConfig {
     languages: usable,
     defaultLanguage,
     signUp: b.sign_up === "invite_only" ? "invite_only" : "open",
+    brand: parseBrand(b.brand),
+    logos: parseLogos(b.logo),
   };
 }
 

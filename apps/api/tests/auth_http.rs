@@ -181,12 +181,24 @@ impl Harness {
 
     /// Runs the outbox once and returns the last token link sent.
     async fn last_token(&self) -> String {
+        self.token_in(|_| true).await
+    }
+
+    /// Like `last_token`, for the last email sent to `to`. Use it when other
+    /// emails may still be waiting: the outbox sends due emails in no set order.
+    async fn last_token_to(&self, to: &str) -> String {
+        self.token_in(|m| m.to == to).await
+    }
+
+    async fn token_in(&self, pick: impl Fn(&OutgoingMail) -> bool) -> String {
         identity::email::process_due(&self.pool, &self.mail, 50)
             .await
             .unwrap_or_else(|e| panic!("{e}"));
         let mails = self.mail.0.lock().map(|v| v.clone()).unwrap_or_default();
         let body = mails
-            .last()
+            .iter()
+            .rev()
+            .find(|m| pick(m))
             .map(|m| m.text_body.clone())
             .unwrap_or_default();
         let start = body
@@ -804,7 +816,9 @@ async fn mfa_enrollment_codes_and_recovery_codes_over_http() {
     let plain = identity::mfa::base32_decode(&secret).unwrap_or_default();
     assert!(!sealed.windows(plain.len()).any(|w| w == plain.as_slice()));
 
-    let (s, _, codes) = h.send(confirm(&totp(&secret, 0))).await;
+    // Kept to replay below: recomputing it could give the next step's code.
+    let used = totp(&secret, 0);
+    let (s, _, codes) = h.send(confirm(&used)).await;
     assert_eq!(s, StatusCode::OK, "{codes}");
     let codes: Vec<String> = codes["recovery_codes"]
         .as_array()
@@ -845,9 +859,7 @@ async fn mfa_enrollment_codes_and_recovery_codes_over_http() {
         )
     };
     assert_eq!(
-        h.send(verify(&second, &second_csrf, &totp(&secret, 0)))
-            .await
-            .0,
+        h.send(verify(&second, &second_csrf, &used)).await.0,
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
@@ -1545,7 +1557,7 @@ async fn languages_and_invitation_only_sign_up() {
         ))
         .await;
     assert_eq!(s, StatusCode::CREATED, "{body}");
-    let token = h.last_token().await;
+    let token = h.last_token_to("invited@example.com").await;
     let mut wrong_email = sign_up_body("someone-else@example.com");
     wrong_email["invitation_token"] = json!(token);
     let (s, _, _) = h.post("/api/v1/auth/sign-up", wrong_email).await;
@@ -1568,6 +1580,180 @@ async fn languages_and_invitation_only_sign_up() {
             "settings.language.updated",
             "settings.language.updated",
             "settings.language.updated",
+        ]
+    );
+    h.drop().await;
+}
+
+fn upload(path: &str, content_type: &str, data: &[u8], session: &str, csrf: &str) -> Request<Body> {
+    Request::builder()
+        .method("PUT")
+        .uri(path)
+        .header("origin", ORIGIN)
+        .header(header::COOKIE, format!("dhabok_session={session}"))
+        .header("x-csrf-token", csrf)
+        .header(header::CONTENT_TYPE, content_type)
+        .body(Body::from(data.to_vec()))
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn branding_colours_and_logos() {
+    let h = Harness::new().await;
+    let (owner, csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&owner, &csrf).await;
+    let site = || async {
+        h.send(
+            Request::get("/api/v1/site")
+                .body(Body::empty())
+                .unwrap_or_default(),
+        )
+        .await
+        .2
+    };
+
+    // Nothing set: built-in look.
+    let body = site().await;
+    assert_eq!(body["brand"], json!({ "light": null, "dark": null }));
+    assert_eq!(body["logo"], json!({ "light": null, "dark": null }));
+    let (s, _, view) = h.send(get("/api/v1/admin/branding", &owner)).await;
+    assert_eq!(s, StatusCode::OK, "{view}");
+    assert_eq!(view["logo_light"], Value::Null);
+
+    // Colours must be readable; a good pair is saved and published.
+    let colors = |light: &str, dark: &str| {
+        authed(
+            "PUT",
+            "/api/v1/admin/branding/colors",
+            Some(json!({ "primary_light": light, "primary_dark": dark })),
+            &owner,
+            Some(&csrf),
+        )
+    };
+    let (s, _, body) = h.send(colors("#ffd400", "")).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["error"]["details"]["fields"][0]["field"],
+        "primary_light"
+    );
+    assert_eq!(
+        body["error"]["details"]["fields"][0]["code"],
+        "low_contrast"
+    );
+    let (s, _, body) = h.send(colors("#0B7A4B", "#6FD49A")).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
+    let body = site().await;
+    assert_eq!(
+        body["brand"],
+        json!({
+            "light": { "primary": "#0b7a4b", "primary_fg": "#ffffff" },
+            "dark": { "primary": "#6fd49a", "primary_fg": "#0b1020" }
+        })
+    );
+
+    // Logos: an SVG with a script is refused; a clean one is served with a
+    // sandbox policy and a cache-friendly versioned address.
+    let path = "/api/v1/admin/branding/logo/light";
+    let bad = br#"<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>"#;
+    let (s, _, body) = h
+        .send(upload(path, "image/svg+xml", bad, &owner, &csrf))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["details"]["fields"][0]["field"], "logo");
+    assert_eq!(body["error"]["details"]["fields"][0]["code"], "unsafe_svg");
+    let good = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>"#;
+    let (s, _, body) = h.send(upload(path, "image/png", good, &owner, &csrf)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["details"]["fields"][0]["field"], "logo");
+    assert_eq!(
+        body["error"]["details"]["fields"][0]["code"],
+        "unsupported_type"
+    );
+    let (s, _, body) = h
+        .send(upload(path, "image/svg+xml", good, &owner, &csrf))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
+    let url = site().await["logo"]["light"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(url.starts_with("/api/v1/site/logo/light?v="), "{url}");
+    let res = h
+        .app
+        .clone()
+        .oneshot(Request::get(&url).body(Body::empty()).unwrap_or_default())
+        .await
+        .ok();
+    let Some(res) = res else {
+        panic!("request failed")
+    };
+    assert_eq!(res.status(), StatusCode::OK);
+    assert_eq!(res.headers()[header::CONTENT_TYPE], "image/svg+xml");
+    assert!(
+        res.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .is_ok_and(|v| v.contains("sandbox"))
+    );
+    let etag = res.headers()[header::ETAG].clone();
+    let bytes = res
+        .into_body()
+        .collect()
+        .await
+        .map(|b| b.to_bytes())
+        .unwrap_or_default();
+    assert_eq!(&bytes[..], &good[..]);
+    let (s, _, _) = h
+        .send(
+            Request::get(&url)
+                .header(header::IF_NONE_MATCH, etag)
+                .body(Body::empty())
+                .unwrap_or_default(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_MODIFIED);
+
+    // Removing it brings back the site name; a second removal is a 404.
+    let remove = || authed("DELETE", path, None, &owner, Some(&csrf));
+    assert_eq!(h.send(remove()).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(h.send(remove()).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(site().await["logo"]["light"], Value::Null);
+    let (s, _, _) = h
+        .send(
+            Request::get("/api/v1/site/logo/light")
+                .body(Body::empty())
+                .unwrap_or_default(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Customers can't change branding.
+    let (customer, customer_csrf) = h.signed_in("customer@example.com").await;
+    let (s, _, _) = h
+        .send(upload(
+            path,
+            "image/svg+xml",
+            good,
+            &customer,
+            &customer_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (_, _, events) = h.send(get("/api/v1/admin/audit-events", &owner)).await;
+    let actions: Vec<&str> = events
+        .as_array()
+        .map(|a| a.iter().filter_map(|e| e["action"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(
+        actions[..3],
+        [
+            "settings.branding.logo_removed",
+            "settings.branding.logo_uploaded",
+            "settings.branding.colors_updated",
         ]
     );
     h.drop().await;

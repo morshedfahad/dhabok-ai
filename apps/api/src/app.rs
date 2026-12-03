@@ -26,6 +26,7 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/ready", get(health::ready))
         .route("/api/v1/openapi.json", get(openapi::openapi_json))
         .route("/api/v1/site", get(site::site))
+        .route("/api/v1/site/logo/{variant}", get(site::logo))
         .nest("/api/v1/auth", auth_router())
         .merge(tenancy_router())
         .nest("/api/v1/admin", admin_router())
@@ -79,6 +80,12 @@ fn admin_router() -> Router<AppState> {
         .route("/settings/sign-up", put(admin_settings::update_sign_up))
         .route("/languages", get(admin_settings::list_languages))
         .route("/languages/{code}", put(admin_settings::update_language))
+        .route("/branding", get(admin_settings::get_branding))
+        .route("/branding/colors", put(admin_settings::update_colors))
+        .route(
+            "/branding/logo/{variant}",
+            put(admin_settings::upload_logo).delete(admin_settings::delete_logo),
+        )
         .route("/email-templates", get(admin_settings::list_templates))
         .route(
             "/email-templates/{key}/{locale}",

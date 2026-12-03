@@ -14,6 +14,20 @@ function readCookie(name: string): string | null {
   return null;
 }
 
+async function toResult<T>(res: Response): Promise<ApiResult<T>> {
+  const text = await res.text();
+  let json: unknown = null;
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = null;
+    }
+  }
+  if (!res.ok) return { ok: false, error: parseApiError(res.status, json) };
+  return { ok: true, status: res.status, data: json as T };
+}
+
 /**
  * Calls the API through the web app's same-origin proxy (`/api/v1/*`, ADR-011).
  * Sends the CSRF token on every request; the API ignores it where it isn't needed.
@@ -42,15 +56,35 @@ export async function apiCall<T = unknown>(
     return { ok: false, error: parseApiError(0, null) };
   }
 
-  const text = await res.text();
-  let json: unknown = null;
-  if (text) {
-    try {
-      json = JSON.parse(text);
-    } catch {
-      json = null;
-    }
+  return toResult<T>(res);
+}
+
+/**
+ * Sends a file as the request body, with its own content type (for example a
+ * logo). Same CSRF handling and error shape as `apiCall`.
+ */
+export async function apiUpload<T = unknown>(
+  method: "PUT" | "POST",
+  path: string,
+  file: Blob,
+): Promise<ApiResult<T>> {
+  const headers: Record<string, string> = {
+    accept: "application/json",
+    "content-type": file.type || "application/octet-stream",
+  };
+  const csrf = readCookie(CSRF_COOKIE);
+  if (csrf) headers["x-csrf-token"] = csrf;
+  let res: Response;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      method,
+      headers,
+      body: file,
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    return { ok: false, error: parseApiError(0, null) };
   }
-  if (!res.ok) return { ok: false, error: parseApiError(res.status, json) };
-  return { ok: true, status: res.status, data: json as T };
+  return toResult<T>(res);
 }

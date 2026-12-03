@@ -1,5 +1,7 @@
 "use client";
 
+import type { Logos } from "@dhabok/ui/brand";
+import { SiteLogo } from "@dhabok/ui/site-logo";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -22,9 +24,11 @@ import { NavIcon } from "./nav-icon";
 export function Sidebar({
   initialState,
   siteName,
+  logos,
 }: {
   initialState: SidebarState;
   siteName: string;
+  logos: Logos;
 }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
@@ -50,12 +54,7 @@ export function Sidebar({
       )}
     >
       <div className="border-border flex h-16 items-center gap-2 border-b px-4">
-        <span
-          aria-hidden="true"
-          className="rounded-ui bg-primary text-primary-fg grid size-9 shrink-0 place-items-center text-sm font-bold"
-        >
-          D
-        </span>
+        <SiteLogo logos={logos} siteName={siteName} />
         <span className={cn("truncate font-semibold", "sr-only", expanded && "lg:not-sr-only")}>
           {siteName}
         </span>

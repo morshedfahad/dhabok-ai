@@ -11,6 +11,8 @@
 //!   send its first emails before anyone has configured anything. The SMTP
 //!   password is sealed with the master key ([`SMTP_PASSWORD_CONTEXT`]).
 
+pub mod branding;
+pub mod color;
 pub mod mailer;
 pub mod site;
 
@@ -34,6 +36,7 @@ pub mod keys {
     pub const SITE: &str = "site";
     pub const EMAIL: &str = "email";
     pub const SIGN_UP: &str = "sign_up";
+    pub const BRANDING: &str = "branding";
 }
 
 /// Associated data for the sealed SMTP password; a value sealed for anything

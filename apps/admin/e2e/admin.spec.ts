@@ -274,6 +274,45 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   expect(await signUpMode()).toBe("open");
 
+  // Branding: a logo and a brand colour reach the customer site, then are undone.
+  const site = async () =>
+    (await (await page.request.get(`${WEB_URL}/api/v1/site`)).json()) as {
+      brand: { light: { primary: string } | null };
+      logo: { light: string | null };
+    };
+  await page
+    .getByRole("navigation", { name: "Admin sections" })
+    .getByRole("link", { name: "Branding" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Branding", level: 1 })).toBeVisible();
+  await expectAccessible(page);
+  await page.locator("#logo-light").setInputFiles({
+    name: "logo.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#0b7a4b"/></svg>',
+    ),
+  });
+  await expect(page.getByRole("img", { name: "Current Logo for light mode" })).toBeVisible();
+  const logo = (await site()).logo.light;
+  expect(logo).toMatch(/^\/api\/v1\/site\/logo\/light\?v=/);
+  const served = await page.request.get(`${WEB_URL}${logo}`);
+  expect(served.headers()["content-type"]).toBe("image/svg+xml");
+  expect(served.headers()["content-security-policy"]).toContain("sandbox");
+  await page.getByRole("button", { name: "Remove: Logo for light mode" }).click();
+  await expect(page.getByRole("button", { name: "Upload: Logo for light mode" })).toBeVisible();
+  expect((await site()).logo.light).toBeNull();
+
+  await page.getByLabel("Colour for light mode", { exact: true }).fill("#ffd400");
+  await expect(page.getByText("This colour would be hard to read")).toBeVisible();
+  await page.getByLabel("Colour for light mode", { exact: true }).fill("#0b7a4b");
+  await page.getByRole("button", { name: "Save colours" }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  expect((await site()).brand.light?.primary).toBe("#0b7a4b");
+  await page.getByRole("button", { name: "Use built-in colours" }).click();
+  await expect(page.getByLabel("Colour for light mode", { exact: true })).toHaveValue("");
+  expect((await site()).brand.light).toBeNull();
+
   // Roles and the audit log show the catalogue and every change made above.
   await page.goto("/roles");
   await expect(page.getByRole("heading", { name: "platform_owner" })).toBeVisible();
@@ -284,6 +323,8 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await expect(page.getByText("Renamed the site").first()).toBeVisible();
   await expect(page.getByText("Published an email template").first()).toBeVisible();
   await expect(page.getByText("Changed a language").first()).toBeVisible();
+  await expect(page.getByText("Uploaded a logo").first()).toBeVisible();
+  await expect(page.getByText("Changed the brand colours").first()).toBeVisible();
   await expect(page.getByText("Changed who can sign up").first()).toBeVisible();
 
   // Every section at phone and desktop widths, both languages and themes.
@@ -302,6 +343,7 @@ test("staff set up two-step verification, then manage accounts, organizations an
           "/roles",
           "/settings",
           "/languages",
+          "/branding",
           "/email-templates",
           "/email-templates/verify_email/en",
           "/audit",

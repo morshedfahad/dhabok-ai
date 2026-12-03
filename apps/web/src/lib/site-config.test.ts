@@ -18,6 +18,8 @@ describe("site configuration", () => {
       languages: [{ code: "bn-BD", nativeName: "বাংলা" }],
       defaultLanguage: "bn-BD",
       signUp: "invite_only",
+      brand: { light: null, dark: null },
+      logos: { light: null, dark: null },
     });
   });
 
@@ -37,5 +39,20 @@ describe("site configuration", () => {
     expect(invitationToken("/invitations/accept?token=abc-123")).toBe("abc-123");
     expect(invitationToken("/orgs?token=abc")).toBeNull();
     expect(invitationToken("/invitations/accept")).toBeNull();
+  });
+});
+
+describe("branding", () => {
+  it("reads brand colours and logo addresses, ignoring anything malformed", () => {
+    const site = parseSite({
+      brand: { light: { primary: "#0b7a4b", primary_fg: "#ffffff" }, dark: { primary: "blue" } },
+      logo: { light: "/api/v1/site/logo/light?v=ab12", dark: "javascript:alert(1)" },
+    });
+    expect(site.brand).toEqual({
+      light: { primary: "#0b7a4b", primaryFg: "#ffffff" },
+      dark: null,
+    });
+    expect(site.logos).toEqual({ light: "/api/v1/site/logo/light?v=ab12", dark: null });
+    expect(parseSite(null).brand).toEqual(fallbackSite.brand);
   });
 });

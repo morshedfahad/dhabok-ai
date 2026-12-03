@@ -13,6 +13,7 @@
     "roles": "Roles",
     "settings": "Settings",
     "languages": "Languages",
+    "branding": "Branding",
     "emails": "Emails",
     "audit": "Audit log"
   },
@@ -211,6 +212,35 @@
     "defaultLocked": "The default language is always on. To turn it off, make another language the default first.",
     "note": "Turning a language off doesn't change existing accounts: their emails stay in their language, and the site shows them the default language. A new language needs translations in the apps, so it arrives with an update."
   },
+  "branding": {
+    "title": "Branding",
+    "intro": "The logo and brand colour people see on the customer site. Changes appear within a few seconds.",
+    "logo": "Logo",
+    "logoIntro": "Shown next to the site name in the menu. Add a second logo if the first is hard to see on dark backgrounds; otherwise the same one is used for both.",
+    "logoLight": "Logo for light mode",
+    "logoDark": "Logo for dark mode",
+    "logoHint": "PNG, WebP or SVG, up to {kb} KB. A square logo works best.",
+    "noLogo": "No logo: the first letter of the site name is shown.",
+    "currentLogo": "Current {which}",
+    "upload": "Upload: {which}",
+    "replace": "Replace: {which}",
+    "remove": "Remove: {which}",
+    "tooLarge": "This file is too large. Use one up to {kb} KB.",
+    "colors": "Brand colour",
+    "colorsIntro": "Used for buttons, links and focus outlines. Each colour must be easy to read on its background, so very pale or very dark colours are refused. Leave a field empty for the built-in colour.",
+    "colorLight": "Colour for light mode",
+    "colorDark": "Colour for dark mode",
+    "colorHint": "A hex colour such as #1f5fd1.",
+    "pickLight": "Pick the colour for light mode",
+    "pickDark": "Pick the colour for dark mode",
+    "lowContrast": "This colour would be hard to read on this background. Choose a darker colour for light mode or a lighter one for dark mode.",
+    "previewButton": "Button",
+    "previewLink": "Link text",
+    "saveColors": "Save colours",
+    "saving": "Saving…",
+    "saved": "Saved.",
+    "resetColors": "Use built-in colours"
+  },
   "templates": {
     "title": "Email templates",
     "intro": "The emails the platform sends, in each language. Publishing creates a new version; older versions are kept and can be published again.",
@@ -270,7 +300,10 @@
       "settings_email_tested": "Sent a test email",
       "email_template_published": "Published an email template",
       "settings_sign_up_updated": "Changed who can sign up",
-      "settings_language_updated": "Changed a language"
+      "settings_language_updated": "Changed a language",
+      "settings_branding_colors_updated": "Changed the brand colours",
+      "settings_branding_logo_uploaded": "Uploaded a logo",
+      "settings_branding_logo_removed": "Removed a logo"
     }
   },
   "notFound": {
@@ -356,6 +389,19 @@
     },
     "mode": {
       "invalid": "Choose who can sign up."
+    },
+    "primary_light": {
+      "invalid": "Enter a colour like #1f5fd1.",
+      "low_contrast": "This colour is hard to read on light backgrounds. Choose a darker one."
+    },
+    "primary_dark": {
+      "invalid": "Enter a colour like #7aa7ff.",
+      "low_contrast": "This colour is hard to read on dark backgrounds. Choose a lighter one."
+    },
+    "logo": {
+      "unsupported_type": "Use a PNG, WebP or SVG file.",
+      "too_large": "This file is too large.",
+      "unsafe_svg": "This SVG contains scripts or links to other files, which aren't allowed. Export it again as a plain image."
     }
   }
 }

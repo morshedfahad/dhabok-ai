@@ -4,6 +4,8 @@ import { NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 
+import { brandCss } from "@dhabok/ui/brand";
+
 import { AppShell } from "@/components/shell/app-shell";
 import { getPreferences } from "@/lib/preferences";
 import { getSite } from "@/lib/site";
@@ -41,6 +43,8 @@ export const viewport: Viewport = {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const prefs = await getPreferences();
+  // Brand colours from the Admin Portal: checked as #rrggbb before use.
+  const brand = brandCss((await getSite()).brand);
   // `lang` uses the language subtag so `:lang(bn)` styles apply.
   return (
     <html
@@ -48,6 +52,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       data-theme={prefs.theme}
       className={`${notoSans.variable} ${notoBengali.variable}`}
     >
+      {brand ? (
+        <head>
+          <style>{brand}</style>
+        </head>
+      ) : null}
       <body>
         <NextIntlClientProvider>
           <AppShell prefs={prefs}>{children}</AppShell>

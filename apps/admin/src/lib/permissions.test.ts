@@ -17,6 +17,7 @@ describe("admin menu", () => {
       "overview",
       "settings",
       "languages",
+      "branding",
       "emails",
       "audit",
     ]);
