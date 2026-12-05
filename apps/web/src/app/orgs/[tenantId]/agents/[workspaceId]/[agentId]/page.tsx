@@ -1,0 +1,158 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { getFormatter, getTranslations } from "next-intl/server";
+
+import { Alert } from "@dhabok/ui/alert";
+import { Card } from "@dhabok/ui/card";
+import { AgentForm, RestoreButton } from "@/components/agents/agent-form";
+import { apiGet, loadForPage } from "@/lib/server-api";
+import type { AgentOptions, AgentVersionView, AgentView } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+type Params = Promise<{ tenantId: string; workspaceId: string; agentId: string }>;
+
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const { tenantId, workspaceId, agentId } = await params;
+  const res = await apiGet<AgentView>(
+    `/tenants/${tenantId}/workspaces/${workspaceId}/agents/${agentId}`,
+  );
+  const t = await getTranslations("agents");
+  return { title: res.ok ? res.data.name : t("title") };
+}
+
+export default async function AgentPage({ params }: { params: Params }) {
+  const { tenantId, workspaceId, agentId } = await params;
+  const t = await getTranslations("agents");
+  const format = await getFormatter();
+  const base = `/tenants/${tenantId}/workspaces/${workspaceId}/agents/${agentId}`;
+  const here = `/orgs/${tenantId}/agents/${workspaceId}/${agentId}`;
+  const [agent, versions, options] = await Promise.all([
+    loadForPage<AgentView>(base, here),
+    loadForPage<AgentVersionView[]>(`${base}/versions`, here),
+    apiGet<AgentOptions>(`/tenants/${tenantId}/agent-options`),
+  ]);
+  if (!agent.ok) {
+    return <Alert tone="danger">{t("unavailable")}</Alert>;
+  }
+  const a = agent.data;
+  const modelText = (v: { model_id?: string | null; model_name?: string | null }) =>
+    v.model_id
+      ? (v.model_name ?? t("unknownModel"))
+      : t("defaultModel", { name: v.model_name ?? t("noDefault") });
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-2">
+        <Link
+          href={`/orgs/${tenantId}/agents`}
+          className="text-primary text-sm underline-offset-4 hover:underline"
+        >
+          {t("back")}
+        </Link>
+        <h1 className="text-xl font-semibold break-words">{a.name}</h1>
+        <p className="text-text-muted text-sm">
+          {t("versionLine", { version: a.version })}
+          {" · "}
+          {t("updated", { date: format.dateTime(new Date(a.updated_at), { dateStyle: "medium" }) })}
+        </p>
+      </div>
+
+      {a.model_unavailable ? (
+        <Alert tone="info">{t("modelOffWarning", { name: a.model_name ?? "" })}</Alert>
+      ) : null}
+
+      <Card className="max-w-3xl">
+        <h2 className="mb-4 text-lg font-semibold">{t("setup")}</h2>
+        {a.can_manage && options.ok ? (
+          <AgentForm
+            key={a.version}
+            tenantId={tenantId}
+            workspaceId={workspaceId}
+            models={options.data.models}
+            agent={a}
+          />
+        ) : (
+          <dl className="flex flex-col gap-3">
+            <div>
+              <dt className="text-sm font-medium">{t("description")}</dt>
+              <dd className="text-text-muted break-words">{a.description || t("none")}</dd>
+            </div>
+            <div>
+              <dt className="text-sm font-medium">{t("model")}</dt>
+              <dd className="text-text-muted">{modelText(a)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm font-medium">{t("instructions")}</dt>
+              <dd className="bg-surface-muted rounded-ui p-3 text-sm break-words whitespace-pre-wrap">
+                {a.instructions}
+              </dd>
+            </div>
+          </dl>
+        )}
+      </Card>
+
+      <section aria-labelledby="history-title" className="flex max-w-3xl flex-col gap-3">
+        <h2 id="history-title" className="text-lg font-semibold">
+          {t("history")}
+        </h2>
+        <p className="text-text-muted text-sm">{t("historyIntro")}</p>
+        {!versions.ok ? (
+          <Alert tone="danger">{t("unavailable")}</Alert>
+        ) : (
+          <ol className="flex flex-col gap-3">
+            {versions.data.map((v) => (
+              <li key={v.version}>
+                <Card className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex flex-col gap-1">
+                      <h3 className="font-semibold">
+                        {t("versionLine", { version: v.version })}
+                        {v.version === a.version ? (
+                          <span className="rounded-ui bg-success-bg text-success ms-2 px-2 py-0.5 text-sm font-normal">
+                            {t("current")}
+                          </span>
+                        ) : null}
+                      </h3>
+                      <p className="text-text-muted text-sm">
+                        {t("savedBy", {
+                          name: v.created_by_name ?? t("formerMember"),
+                          date: format.dateTime(new Date(v.created_at), {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          }),
+                        })}
+                        {v.restored_from
+                          ? ` · ${t("restoredFrom", { version: v.restored_from })}`
+                          : ""}
+                      </p>
+                      <p className="text-sm">
+                        {t("model")}: {modelText(v)}
+                      </p>
+                    </div>
+                    {a.can_manage && v.version !== a.version ? (
+                      <RestoreButton
+                        tenantId={tenantId}
+                        workspaceId={workspaceId}
+                        agentId={a.id}
+                        version={v.version}
+                      />
+                    ) : null}
+                  </div>
+                  <details>
+                    <summary className="text-primary cursor-pointer text-sm">
+                      {t("showInstructions")}
+                    </summary>
+                    <p className="bg-surface-muted rounded-ui mt-2 p-3 text-sm break-words whitespace-pre-wrap">
+                      {v.instructions}
+                    </p>
+                  </details>
+                </Card>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -14,6 +14,7 @@
     "modules": "Modules",
     "bundles": "Bundles",
     "ai": "AI models",
+    "agentTemplates": "Agent templates",
     "settings": "Settings",
     "languages": "Languages",
     "branding": "Branding",
@@ -309,6 +310,35 @@
     },
     "note": "Agents and chat come next. Customer credits come with billing."
   },
+  "agentTemplates": {
+    "title": "Agent templates",
+    "intro": "Starting points every organization can pick when it creates an agent. Organizations get their own copy, so changing a template doesn't change agents already made from it.",
+    "empty": "No templates yet.",
+    "publishedBadge": "Published",
+    "draftBadge": "Draft",
+    "model": "Model",
+    "modelHint": "Usually the default model, so agents follow it when you change it.",
+    "defaultModel": "Default model ({name})",
+    "defaultModelNone": "Default model",
+    "usedBy": "Used by",
+    "agentCount": "{count, plural, =0 {no agents yet} one {# agent} other {# agents}}",
+    "edit": "Edit {name}",
+    "showInstructions": "Show instructions",
+    "addTitle": "Add a template",
+    "addIntro": "Give it a name in each language, and instructions written for the agent.",
+    "name": "Name",
+    "description": "Description",
+    "instructions": "Instructions",
+    "instructionsHint": "What the agent should do and how it should answer. Organizations can change this after they pick the template.",
+    "order": "Order",
+    "orderHint": "Lower numbers are listed first.",
+    "published": "Published",
+    "publishedHint": "Offered to every organization. Drafts are visible only here.",
+    "save": "Save",
+    "saving": "Saving…",
+    "add": "Add template",
+    "saved": "Saved."
+  },
   "settings": {
     "title": "Settings",
     "intro": "Changes apply to the whole platform within a few seconds, without a restart. Every change is recorded in the audit log.",
@@ -477,7 +507,9 @@
       "ai_provider_updated": "Changed an AI provider",
       "ai_model_created": "Added an AI model",
       "ai_model_updated": "Changed an AI model",
-      "ai_model_tested": "Tested an AI model"
+      "ai_model_tested": "Tested an AI model",
+      "agent_template_created": "Added an agent template",
+      "agent_template_updated": "Changed an agent template"
     }
   },
   "notFound": {
@@ -619,6 +651,12 @@
     },
     "provider_id": {
       "invalid": "Choose a provider."
+    },
+    "instructions": {
+      "invalid": "Write instructions (up to 20,000 characters)."
+    },
+    "model_id": {
+      "invalid": "Choose a model that is switched on."
     }
   }
 }

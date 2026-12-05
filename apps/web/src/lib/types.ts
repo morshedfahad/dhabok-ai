@@ -90,3 +90,54 @@ export interface TenantModules {
     direct: boolean;
   }[];
 }
+
+/** A model members can choose for an agent. */
+export interface ModelChoice {
+  id: string;
+  name: string;
+  is_default: boolean;
+}
+
+/** A starting point published by the platform. */
+export interface TemplateChoice {
+  id: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  instructions: string;
+  model_id?: string | null;
+}
+
+export interface AgentOptions {
+  models: ModelChoice[];
+  templates: TemplateChoice[];
+}
+
+export interface AgentView {
+  id: string;
+  workspace_id: string;
+  name: string;
+  description: string;
+  version: number;
+  instructions: string;
+  /** Null: the platform's default model. */
+  model_id?: string | null;
+  model_name?: string | null;
+  model_unavailable: boolean;
+  updated_at: string;
+  can_manage: boolean;
+}
+
+export interface AgentList {
+  can_manage: boolean;
+  agents: AgentView[];
+}
+
+export interface AgentVersionView {
+  version: number;
+  instructions: string;
+  model_id?: string | null;
+  model_name?: string | null;
+  restored_from?: number | null;
+  created_by_name?: string | null;
+  created_at: string;
+}

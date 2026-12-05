@@ -204,6 +204,52 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await page.getByRole("button", { name: "Give" }).first().click();
   await expect(page.getByRole("button", { name: "Remove E2E test bundle" })).toBeVisible();
   await expectAccessible(page);
+
+  // With the bundle's Agents module, the customer sets up an agent on the
+  // site: create, change (a new version), and restore the first version.
+  const customer = await page.context().browser()!.newContext({ baseURL: WEB_URL });
+  const shop = await customer.newPage();
+  await shop.goto("/sign-in");
+  await shop.getByLabel("Email address").fill(member.email);
+  await shop.getByLabel("Password", { exact: true }).fill(member.password);
+  await shop.getByRole("button", { name: "Sign in", exact: true }).last().click();
+  await shop.waitForURL((url) => !url.pathname.startsWith("/sign-in"));
+  await shop.goto("/orgs");
+  await shop
+    .getByRole("link", { name: new RegExp(orgName) })
+    .first()
+    .click();
+  await shop
+    .getByRole("navigation", { name: "Organization sections" })
+    .getByRole("link", { name: "Agents" })
+    .click();
+  await expect(shop.getByRole("heading", { name: "Agents", level: 1 })).toBeVisible();
+  await expectAccessible(shop);
+  await shop
+    .getByRole("link", { name: /^New agent in / })
+    .first()
+    .click();
+  await expect(shop.getByRole("heading", { level: 1 })).toContainText("New agent in");
+  await shop.getByRole("button", { name: "Create agent" }).click();
+  await expect(shop.getByText("Enter a name (up to 100 characters).")).toBeVisible();
+  await shop.getByLabel("Name", { exact: true }).fill("Homework helper");
+  await shop.getByLabel("Instructions").fill("Help students with homework. Be brief.");
+  await shop.getByRole("button", { name: "Create agent" }).click();
+  await expect(shop.getByRole("heading", { name: "Homework helper", level: 1 })).toBeVisible();
+  await expect(shop.getByText("Version 1 ·")).toBeVisible();
+  await expectAccessible(shop);
+  await shop.getByLabel("Instructions").fill("Help students with homework. Answer in Bangla.");
+  await shop.getByRole("button", { name: "Save changes" }).click();
+  await expect(shop.getByText("Version 2 ·")).toBeVisible();
+  shop.once("dialog", (d) => void d.accept());
+  await shop.getByRole("button", { name: "Restore version 1" }).click();
+  await expect(shop.getByText("Version 3 ·")).toBeVisible();
+  await expect(shop.getByText("restored from version 1")).toBeVisible();
+  await expect(shop.getByLabel("Instructions")).toHaveValue(
+    "Help students with homework. Be brief.",
+  );
+  await expectAccessible(shop);
+  await customer.close();
   await page.getByRole("button", { name: "Remove E2E test bundle" }).click();
   await page.getByRole("group").getByRole("button", { name: "Remove" }).click();
   await expect(page.getByText("No bundles.")).toBeVisible();
@@ -226,6 +272,20 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await page.locator("#provider-new-key").fill("not-a-real-key-123");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(page.getByText("Enter your Azure OpenAI endpoint")).toBeVisible();
+  await expectAccessible(page);
+
+  // Agent templates: the add form explains what is missing. Nothing is saved.
+  await nav.getByRole("link", { name: "Agent templates" }).click();
+  await expect(page.getByRole("heading", { name: "Agent templates", level: 1 })).toBeVisible();
+  const instructions = page.locator("#tpl-new-instructions");
+  if (!(await instructions.isVisible())) {
+    await page.getByText("Add a template", { exact: true }).click();
+  }
+  await page.getByRole("button", { name: "Add template" }).click();
+  await expect(page.getByText("Write instructions (up to 20,000 characters).")).toBeVisible();
+  await instructions.fill("Help parents with school questions.");
+  await page.getByRole("button", { name: "Add template" }).click();
+  await expect(page.getByText("Enter a name in the default language.")).toBeVisible();
   await expectAccessible(page);
 
   // Settings: rename the site, then put the name back (this may run against a
@@ -411,6 +471,7 @@ test("staff set up two-step verification, then manage accounts, organizations an
           "/bundles",
           "/bundles/new",
           "/ai",
+          "/agent-templates",
           "/settings",
           "/languages",
           "/branding",

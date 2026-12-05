@@ -10,6 +10,7 @@
 //!   already see the resource.
 
 pub mod access;
+pub mod agents;
 pub mod audit;
 pub mod catalog;
 pub mod context;

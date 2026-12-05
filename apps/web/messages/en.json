@@ -133,6 +133,7 @@
     "yourRoles": "Your roles",
     "sections": "Organization sections",
     "tabOverview": "Workspaces",
+    "tabAgents": "Agents",
     "tabMembers": "Members",
     "tabModules": "Modules",
     "tabAudit": "Audit log",
@@ -196,6 +197,64 @@
     "viaBundle": "Included in {names}",
     "viaDirect": "Added for your organization"
   },
+  "agents": {
+    "title": "Agents",
+    "intro": "AI agents your team sets up for each workspace: what they do, how they answer, and which model they use. Every saved change is kept as a version.",
+    "notEnabled": "Your organization doesn't have Agents yet.",
+    "seeModules": "See your modules",
+    "noWorkspaces": "You don't have access to any workspace with agents.",
+    "new": "New agent",
+    "newInWorkspace": "New agent in {workspace}",
+    "emptyCanCreate": "No agents here yet. Create the first one.",
+    "empty": "No agents here yet.",
+    "modelOff": "Model {name} is switched off",
+    "modelLine": "Model: {name}",
+    "modelDefault": "Default model ({name})",
+    "noDefault": "none set",
+    "versionLine": "Version {version}",
+    "newTitle": "New agent",
+    "newIn": "New agent in {workspace}",
+    "back": "← All agents",
+    "unavailable": "Agents can't be loaded right now.",
+    "startFrom": "Start from",
+    "startFromHint": "Pick a ready-made starting point, or start blank. You can change everything afterwards.",
+    "blank": "Blank agent",
+    "name": "Name",
+    "description": "Short description",
+    "descriptionHint": "Optional. Helps your team pick the right agent.",
+    "instructions": "Instructions",
+    "instructionsHint": "Tell the agent who it helps, what it should do and how it should answer.",
+    "model": "Model",
+    "modelHint": "The default model follows the platform's choice when it changes.",
+    "defaultModel": "Default model ({name})",
+    "defaultModelNone": "Default model",
+    "modelOffOption": "{name} (switched off)",
+    "save": "Save changes",
+    "create": "Create agent",
+    "saved": "Saved.",
+    "conflict": {
+      "agent_exists": "This workspace already has an agent with that name.",
+      "version_changed": "Someone else saved this agent while you were editing. Reload the page to see their changes.",
+      "model_unavailable": "That model is switched off. Choose another one.",
+      "restore_model_unavailable": "That version uses a model that is switched off, so it can't be restored.",
+      "already_current": "That version is already the current one."
+    },
+    "restore": "Restore",
+    "restoreLabel": "Restore version {version}",
+    "restoreConfirm": "Make version {version} current again? It is saved as a new version.",
+    "updated": "Updated {date}",
+    "modelOffWarning": "This agent's model, {name}, is switched off. Choose another model and save.",
+    "setup": "Setup",
+    "none": "None",
+    "unknownModel": "Removed model",
+    "history": "Version history",
+    "historyIntro": "Every saved change to the instructions or model. Restoring a version adds it again as the newest one, so nothing is lost.",
+    "current": "Current",
+    "savedBy": "Saved by {name} on {date}",
+    "formerMember": "a former member",
+    "restoredFrom": "restored from version {version}",
+    "showInstructions": "Show instructions"
+  },
   "roles": {
     "tenant_owner": "Owner",
     "workspace_admin": "Workspace admin",
@@ -252,6 +311,20 @@
       "too_long": "Use 128 characters or fewer.",
       "too_personal": "Don't use your name or email as your password.",
       "breached": "This password has appeared in a data breach. Please choose another."
+    },
+    "description": {
+      "invalid": "Use 500 characters or fewer."
+    },
+    "instructions": {
+      "required": "Write instructions for the agent.",
+      "too_long": "Use 20,000 characters or fewer.",
+      "invalid": "Remove unusual hidden characters from the instructions."
+    },
+    "model_id": {
+      "invalid": "Choose a model from the list."
+    },
+    "template_id": {
+      "invalid": "That starting point is no longer offered. Choose another one."
     }
   }
 }

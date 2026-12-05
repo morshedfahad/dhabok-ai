@@ -14,6 +14,7 @@
 //!   `admin.roles.manage` can disable another staff member.
 
 pub mod access;
+pub mod agent_templates;
 pub mod ai;
 pub mod audit;
 pub mod bootstrap;

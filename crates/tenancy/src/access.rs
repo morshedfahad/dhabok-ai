@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use sqlx::{PgConnection, Row as _};
 use uuid::Uuid;
 
-/// Phase 2 permissions. Keys match the `permissions` table.
+/// Tenant permissions. Keys match the `permissions` table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Permission {
     TenantRead,
@@ -24,6 +24,8 @@ pub enum Permission {
     TeamRead,
     TeamManage,
     AuditRead,
+    AgentRead,
+    AgentManage,
 }
 
 impl Permission {
@@ -42,6 +44,8 @@ impl Permission {
             Self::TeamRead => "team.read",
             Self::TeamManage => "team.manage",
             Self::AuditRead => "audit.read",
+            Self::AgentRead => "agent.read",
+            Self::AgentManage => "agent.manage",
         }
     }
 }

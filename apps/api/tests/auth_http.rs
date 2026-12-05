@@ -2273,3 +2273,336 @@ async fn ai_providers_models_and_usage() {
         .await;
     assert!(audit.to_string().contains("ai_model.tested"), "{audit}");
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn agents_versions_and_templates() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+
+    // Agents ship with this version.
+    let (_, _, modules) = h.send(admin("GET", "/api/v1/admin/modules", None)).await;
+    assert_eq!(modules[0]["key"], "agents");
+    assert_eq!(modules[0]["shipped"], true, "{modules}");
+
+    // A provider with a default model, another model, and a switched-off one.
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    let provider_id = id(&provider);
+    let mut models = Vec::new();
+    for (deployment, name, enabled, default) in [
+        ("gpt-5-mini", "GPT-5 mini", true, true),
+        ("gpt-5", "GPT-5", true, false),
+        ("old", "Old model", false, false),
+    ] {
+        let (s, _, m) = h
+            .send(admin(
+                "POST",
+                "/api/v1/admin/ai/models",
+                Some(json!({
+                    "provider_id": provider_id, "deployment": deployment, "name": name,
+                    "enabled": enabled, "is_default": default, "input_price": "0", "output_price": "0",
+                    "max_output_tokens": 4000,
+                })),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{m}");
+        models.push(id(&m));
+    }
+    let (mini, big, old) = (&models[0], &models[1], &models[2]);
+
+    // Templates: a published one and a draft. Names need the default language.
+    let template = |name: Value, published: bool, model: Option<&String>| {
+        json!({
+            "name": name, "description": { "en": "Answers questions from parents." },
+            "instructions": "You help parents. Be brief.", "model_id": model,
+            "published": published, "sort_order": 1,
+        })
+    };
+    let (s, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/agent-templates",
+            Some(template(json!({ "bn-BD": "সহায়ক" }), true, None)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["error"]["details"]["fields"][0]["code"],
+        "missing_default_language"
+    );
+    let (s, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/agent-templates",
+            Some(template(json!({ "en": "Helper" }), true, Some(old))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["details"]["fields"][0]["field"], "model_id");
+    let (s, _, published) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/agent-templates",
+            Some(template(
+                json!({ "en": "Parent helper", "bn-BD": "অভিভাবক সহায়ক" }),
+                true,
+                None,
+            )),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{published}");
+    let template_id = id(&published);
+    let (_, _, draft) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/agent-templates",
+            Some(template(json!({ "en": "Draft" }), false, Some(big))),
+        ))
+        .await;
+    let draft_id = id(&draft);
+
+    // An organization without the module can't use agents.
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let agents_path = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents");
+    let (s, _, body) = h.send(get(&agents_path, &alice)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(body["error"]["code"], "module_not_enabled");
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/agents"),
+            None,
+        ))
+        .await;
+    assert!(s.is_success(), "{s}");
+
+    // Options: switched-on models, default first; published templates only.
+    let (s, _, options) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/agent-options"), &alice))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{options}");
+    let ids: Vec<&str> = options["models"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|m| m["id"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(ids, [mini.as_str(), big.as_str()]);
+    assert_eq!(options["templates"].as_array().map(Vec::len), Some(1));
+    assert_eq!(options["templates"][0]["name"]["bn-BD"], "অভিভাবক সহায়ক");
+
+    // Create from the template, on the default model.
+    let new_agent = |name: &str, model: Option<&String>, template: Option<&String>| {
+        json!({
+            "name": name, "description": "For parents", "instructions": "You help parents. Be brief.",
+            "model_id": model, "template_id": template,
+        })
+    };
+    let (s, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &agents_path,
+            Some(new_agent(" Parent helper ", None, Some(&template_id))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{agent}");
+    assert_eq!(agent["name"], "Parent helper");
+    assert_eq!(agent["version"], 1);
+    assert_eq!(agent["model_id"], Value::Null);
+    assert_eq!(agent["model_name"], "GPT-5 mini");
+    assert_eq!(agent["can_manage"], true);
+    let agent_id = id(&agent);
+    let agent_path = format!("{agents_path}/{agent_id}");
+
+    for (body, status, what) in [
+        (
+            new_agent("Parent helper", None, None),
+            StatusCode::CONFLICT,
+            "agent_exists",
+        ),
+        (
+            new_agent("Other", Some(old), None),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "model_id",
+        ),
+        (
+            new_agent("Other", None, Some(&draft_id)),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "template_id",
+        ),
+        (
+            json!({ "name": "Other", "instructions": "  " }),
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "instructions",
+        ),
+    ] {
+        let (s, _, r) = h.send(as_alice("POST", &agents_path, Some(body))).await;
+        assert_eq!(s, status, "{what}: {r}");
+        let got = r["error"]["details"]["reason"]
+            .as_str()
+            .or_else(|| r["error"]["details"]["fields"][0]["field"].as_str());
+        assert_eq!(got, Some(what));
+    }
+
+    // A new name alone keeps the version; new instructions or model add one.
+    let update = |name: &str, instructions: &str, model: Option<&String>, base: i64| {
+        json!({ "name": name, "description": "", "instructions": instructions, "model_id": model, "base_version": base })
+    };
+    let (s, _, a) = h
+        .send(as_alice(
+            "PUT",
+            &agent_path,
+            Some(update("Helper", "You help parents. Be brief.", None, 1)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    assert_eq!((a["name"].as_str(), a["version"].as_i64()), (Some("Helper"), Some(1)));
+    let (_, _, a) = h
+        .send(as_alice(
+            "PUT",
+            &agent_path,
+            Some(update("Helper", "Answer in Bangla.", Some(big), 1)),
+        ))
+        .await;
+    assert_eq!(a["version"], 2, "{a}");
+    assert_eq!(a["model_name"], "GPT-5");
+    // Someone else saved in between.
+    let (s, _, r) = h
+        .send(as_alice(
+            "PUT",
+            &agent_path,
+            Some(update("Helper", "Stale edit", None, 1)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(r["error"]["details"]["reason"], "version_changed");
+
+    // History, newest first; restoring adds a version.
+    let (_, _, versions) = h.send(get(&format!("{agent_path}/versions"), &alice)).await;
+    assert_eq!(versions.as_array().map(Vec::len), Some(2), "{versions}");
+    assert_eq!(versions[0]["version"], 2);
+    assert_eq!(versions[1]["model_name"], "GPT-5 mini");
+    assert_eq!(versions[1]["created_by_name"], "Rahim Uddin");
+    let (s, _, a) = h
+        .send(as_alice("POST", &format!("{agent_path}/versions/1/restore"), None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    assert_eq!(a["version"], 3);
+    assert_eq!(a["instructions"], "You help parents. Be brief.");
+    assert_eq!(a["model_id"], Value::Null);
+    let (s, _, r) = h
+        .send(as_alice("POST", &format!("{agent_path}/versions/3/restore"), None))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(r["error"]["details"]["reason"], "already_current");
+    let (_, _, versions) = h.send(get(&format!("{agent_path}/versions"), &alice)).await;
+    assert_eq!(versions[0]["restored_from"], 1);
+
+    // Versions can't be changed, even by the database owner.
+    let changed = sqlx::query("UPDATE agent_versions SET instructions = 'x'")
+        .execute(&h.owner)
+        .await;
+    assert!(changed.is_err());
+
+    // A switched-off model shows as unavailable; restoring onto it is refused.
+    sqlx::query("UPDATE ai_models SET enabled = false WHERE id = $1::uuid")
+        .bind(big)
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (s, _, r) = h
+        .send(as_alice("POST", &format!("{agent_path}/versions/2/restore"), None))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(r["error"]["details"]["reason"], "model_unavailable");
+
+    // A member reads but can't change; outsiders see nothing.
+    let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
+    sqlx::query(
+        "WITH m AS (INSERT INTO memberships (id, tenant_id, user_id)
+                    SELECT gen_random_uuid(), $1::uuid, id FROM users WHERE email = 'bob@example.com'
+                    RETURNING id, tenant_id)
+         INSERT INTO role_bindings (id, tenant_id, membership_id, role_key)
+         SELECT gen_random_uuid(), tenant_id, id, 'member' FROM m",
+    )
+    .bind(&tenant)
+    .execute(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    let (s, _, list) = h.send(get(&agents_path, &bob)).await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    assert_eq!(list["can_manage"], false);
+    assert_eq!(list["agents"][0]["name"], "Helper");
+    let (s, _, _) = h
+        .send(authed(
+            "PUT",
+            &agent_path,
+            Some(update("Mine", "x", None, 3)),
+            &bob,
+            Some(&bob_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (carol, _) = h.signed_in("carol@example.com").await;
+    assert_eq!(h.send(get(&agent_path, &carol)).await.0, StatusCode::NOT_FOUND);
+
+    // Staff see how many agents came from each template; changes are audited.
+    let (_, _, templates) = h
+        .send(admin("GET", "/api/v1/admin/ai/agent-templates", None))
+        .await;
+    assert_eq!(templates[0]["agent_count"], 1, "{templates}");
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/ai/agent-templates/{draft_id}"),
+            Some(template(json!({ "en": "Draft" }), true, None)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(
+        h.send(get("/api/v1/admin/ai/agent-templates", &alice)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (_, _, events) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/audit-events"), &alice))
+        .await;
+    let actions: Vec<&str> = events
+        .as_array()
+        .map(|a| a.iter().filter_map(|e| e["action"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(
+        actions[..4],
+        ["agent.version_restored", "agent.updated", "agent.updated", "agent.created"]
+    );
+    let (_, _, events) = h.send(get("/api/v1/admin/audit-events", &staff)).await;
+    assert_eq!(events[0]["action"], "agent_template.updated");
+    h.drop().await;
+}

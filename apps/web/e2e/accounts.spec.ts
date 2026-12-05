@@ -156,6 +156,7 @@ test.describe("signed in", () => {
     `/orgs/${tenantId}`,
     `/orgs/${tenantId}/members`,
     `/orgs/${tenantId}/modules`,
+    `/orgs/${tenantId}/agents`,
     `/orgs/${tenantId}/audit`,
     `/orgs/${tenantId}/workspaces/${workspaceId}`,
     "/account",

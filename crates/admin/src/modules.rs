@@ -26,14 +26,14 @@ pub type Localized = BTreeMap<String, String>;
 const NAME_MAX: usize = 80;
 const DESCRIPTION_MAX: usize = 400;
 
-fn localized(value: serde_json::Value) -> Localized {
+pub(crate) fn localized(value: serde_json::Value) -> Localized {
     serde_json::from_value(value).unwrap_or_default()
 }
 
 /// Checks text per language: known language codes only, trimmed, within
 /// `max` characters, and (when `required`) present for the default language.
 /// Empty entries are dropped.
-async fn check_localized(
+pub(crate) async fn check_localized(
     conn: &mut PgConnection,
     field: &'static str,
     value: &Localized,
