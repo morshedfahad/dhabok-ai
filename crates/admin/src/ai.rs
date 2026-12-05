@@ -640,6 +640,72 @@ pub struct ModelTarget {
 
 type TargetRow = (Uuid, String, String, Option<String>, Vec<u8>);
 
+type RuntimeRow = (
+    Uuid,
+    Uuid,
+    String,
+    String,
+    i32,
+    String,
+    Option<String>,
+    Vec<u8>,
+);
+
+/// A switched-on model, with its provider opened, for an agent's reply.
+#[derive(Debug)]
+pub struct RuntimeTarget {
+    pub target: ModelTarget,
+    pub name: String,
+    pub max_output_tokens: u32,
+}
+
+/// Loads a switched-on model (or the default model when `model_id` is
+/// `None`) and opens its provider's key, so the customer side can call it.
+/// There is no staff check: the caller has already authorized the customer
+/// for the agent, and the key never leaves the server. `None` when there is
+/// no such switched-on model.
+///
+/// # Errors
+/// `Conflict` (`key_unreadable`); database errors.
+pub async fn runtime_target(
+    conn: &mut PgConnection,
+    secrets: &SecretBox,
+    model_id: Option<Uuid>,
+) -> Result<Option<RuntimeTarget>, AdminError> {
+    let row: Option<RuntimeRow> = sqlx::query_as(
+        "SELECT m.id, p.id, m.deployment, m.name, m.max_output_tokens,
+                    p.endpoint, p.api_version, p.key_sealed
+               FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+              WHERE m.enabled AND p.enabled
+                AND (m.id = $1 OR ($1 IS NULL AND m.is_default))",
+    )
+    .bind(model_id)
+    .fetch_optional(conn)
+    .await?;
+    let Some((model_id, provider_id, deployment, name, max, endpoint, api_version, sealed)) = row
+    else {
+        return Ok(None);
+    };
+    let key = secrets
+        .open(&sealed, &key_context(provider_id))
+        .ok()
+        .and_then(|k| String::from_utf8(k).ok())
+        .ok_or(AdminError::Conflict("key_unreadable"))?;
+    Ok(Some(RuntimeTarget {
+        target: ModelTarget {
+            model_id,
+            deployment,
+            client: ai::azure::AzureOpenAi {
+                endpoint,
+                api_key: key,
+                api_version,
+            },
+        },
+        name,
+        max_output_tokens: u32::try_from(max).unwrap_or(4000),
+    }))
+}
+
 /// Loads a model's provider and opens its key, for a test call. Works for
 /// switched-off models and providers too, so staff can check them first.
 ///

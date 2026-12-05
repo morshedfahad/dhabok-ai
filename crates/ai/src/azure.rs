@@ -1,5 +1,8 @@
 //! Azure OpenAI chat completions.
 //!
+//! Replies come whole ([`AzureOpenAi::complete`]) or streamed piece by piece
+//! as server-sent events ([`AzureOpenAi::stream`]).
+//!
 //! Two address styles:
 //! - no API version: the v1 API, `POST {endpoint}/openai/v1/chat/completions`
 //!   with the deployment name as `model`;
@@ -12,6 +15,7 @@
 
 use std::time::Duration;
 
+use futures_util::StreamExt as _;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -158,6 +162,151 @@ impl AzureOpenAi {
     }
 }
 
+#[derive(Deserialize)]
+struct StreamDelta {
+    #[serde(default)]
+    content: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct StreamChoice {
+    #[serde(default)]
+    delta: Option<StreamDelta>,
+    #[serde(default)]
+    finish_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct StreamChunk {
+    #[serde(default)]
+    choices: Vec<StreamChoice>,
+    #[serde(default)]
+    usage: Option<ApiUsage>,
+}
+
+/// Reads server-sent events from the provider, a line at a time. Text pieces
+/// go to `on_text`; the usage (sent last) and the stop reason are collected.
+#[derive(Default)]
+struct StreamReader {
+    buffer: Vec<u8>,
+    text: String,
+    usage: TokenUsage,
+    finish_reason: Option<String>,
+    done: bool,
+}
+
+impl StreamReader {
+    /// Longest line kept while waiting for its end (a chunk is far smaller).
+    const MAX_LINE: usize = 1 << 20;
+
+    fn feed(&mut self, bytes: &[u8], on_text: &mut impl FnMut(&str)) -> Result<(), AiError> {
+        self.buffer.extend_from_slice(bytes);
+        while let Some(end) = self.buffer.iter().position(|b| *b == b'\n') {
+            let line: Vec<u8> = self.buffer.drain(..=end).collect();
+            self.line(&line, on_text)?;
+        }
+        if self.buffer.len() > Self::MAX_LINE {
+            return Err(AiError::BadResponse);
+        }
+        Ok(())
+    }
+
+    fn line(&mut self, raw: &[u8], on_text: &mut impl FnMut(&str)) -> Result<(), AiError> {
+        let line = std::str::from_utf8(raw)
+            .map_err(|_| AiError::BadResponse)?
+            .trim_end_matches(['\r', '\n']);
+        let Some(data) = line.strip_prefix("data:") else {
+            return Ok(()); // blank lines, comments, other fields
+        };
+        let data = data.trim_start();
+        if data == "[DONE]" {
+            self.done = true;
+            return Ok(());
+        }
+        let chunk: StreamChunk = serde_json::from_str(data).map_err(|_| AiError::BadResponse)?;
+        if let Some(u) = chunk.usage {
+            self.usage = TokenUsage {
+                input_tokens: u.prompt_tokens,
+                output_tokens: u.completion_tokens,
+            };
+        }
+        for choice in chunk.choices {
+            if let Some(text) = choice
+                .delta
+                .and_then(|d| d.content)
+                .filter(|t| !t.is_empty())
+            {
+                self.text.push_str(&text);
+                on_text(&text);
+            }
+            if choice.finish_reason.is_some() {
+                self.finish_reason = choice.finish_reason;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl AzureOpenAi {
+    /// Asks for a reply streamed piece by piece. Each piece of text is passed
+    /// to `on_text` as it arrives; the whole reply and its token usage are
+    /// returned at the end.
+    ///
+    /// # Errors
+    /// See [`AiError`]. A stream that breaks off is `Unavailable`.
+    pub async fn stream(
+        &self,
+        http: &reqwest::Client,
+        deployment: &str,
+        req: &ChatRequest,
+        mut on_text: impl FnMut(&str),
+    ) -> Result<Completion, AiError> {
+        let mut body = self.body(deployment, req);
+        body["stream"] = json!(true);
+        body["stream_options"] = json!({ "include_usage": true });
+        let res = http
+            .post(self.url(deployment))
+            .header("api-key", &self.api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e, "AI provider request failed");
+                AiError::Unavailable
+            })?;
+        let status = res.status();
+        if !status.is_success() {
+            let code = res
+                .json::<ApiErrorBody>()
+                .await
+                .ok()
+                .and_then(|b| b.error)
+                .and_then(|e| e.code);
+            return Err(error_for(status.as_u16(), code));
+        }
+        let mut reader = StreamReader::default();
+        let mut bytes = res.bytes_stream();
+        while let Some(piece) = bytes.next().await {
+            let piece = piece.map_err(|e| {
+                tracing::warn!(error = %e, "AI provider stream broke off");
+                AiError::Unavailable
+            })?;
+            reader.feed(&piece, &mut on_text)?;
+            if reader.done {
+                break;
+            }
+        }
+        if !reader.done && reader.finish_reason.is_none() {
+            return Err(AiError::Unavailable);
+        }
+        Ok(Completion {
+            text: reader.text,
+            usage: reader.usage,
+            finish_reason: reader.finish_reason,
+        })
+    }
+}
+
 /// Maps a provider status (and its error code) to an [`AiError`].
 #[must_use]
 pub fn error_for(status: u16, code: Option<String>) -> AiError {
@@ -240,6 +389,43 @@ mod tests {
             error_for(400, Some("<script>".into())),
             AiError::Rejected { code } if code == "bad_request"
         ));
+    }
+
+    #[test]
+    fn reads_streamed_pieces_split_anywhere() {
+        let events = concat!(
+            ": keep-alive\n\n",
+            "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\r\n\r\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"lo শুভ\"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":5}}\n\n",
+            "data: [DONE]\n\n",
+        )
+        .as_bytes();
+        // Split into 7-byte pieces, cutting through lines and a Bangla letter.
+        let mut reader = StreamReader::default();
+        let mut seen = Vec::new();
+        for piece in events.chunks(7) {
+            reader
+                .feed(piece, &mut |t| seen.push(t.to_owned()))
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+        assert!(reader.done);
+        assert_eq!(seen, ["Hel", "lo শুভ"]);
+        assert_eq!(reader.text, "Hello শুভ");
+        assert_eq!(reader.finish_reason.as_deref(), Some("stop"));
+        assert_eq!(reader.usage.input_tokens, 12);
+        assert_eq!(reader.usage.output_tokens, 5);
+    }
+
+    #[test]
+    fn refuses_garbage_and_endless_lines() {
+        let mut reader = StreamReader::default();
+        assert!(reader.feed(b"data: {not json}\n", &mut |_| {}).is_err());
+        let mut reader = StreamReader::default();
+        let long = vec![b'a'; StreamReader::MAX_LINE + 1];
+        assert!(reader.feed(&long, &mut |_| {}).is_err());
     }
 
     #[test]

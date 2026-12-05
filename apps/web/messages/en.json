@@ -325,6 +325,44 @@
     },
     "template_id": {
       "invalid": "That starting point is no longer offered. Choose another one."
+    },
+    "message": {
+      "required": "Write a message first.",
+      "too_long": "Keep the message under 8,000 characters.",
+      "invalid": "The message contains characters that can't be sent."
+    }
+  },
+  "chat": {
+    "title": "Chat",
+    "pageTitle": "Chat with {name}",
+    "back": "Back to {name}",
+    "unavailable": "This can't be shown right now. Try again later.",
+    "notAllowed": "Your role can look at this agent but not chat with it.",
+    "modelOff": "This agent's model is switched off, so it can't answer until someone picks another model.",
+    "conversations": "Your conversations",
+    "newConversation": "New conversation",
+    "noConversations": "No conversations yet.",
+    "conversation": "Conversation",
+    "empty": "Write a message to start. Only you can see your conversations.",
+    "you": "You",
+    "agent": "Agent",
+    "thinking": "Writing…",
+    "lost": "The connection was lost. The reply is still saved: reload the page to see it.",
+    "messageLabel": "Message",
+    "messageHint": "Enter sends; Shift+Enter starts a new line.",
+    "send": "Send",
+    "sending": "Sending…",
+    "chatButton": "Chat with this agent",
+    "replyError": {
+      "no_model": "No AI model is available yet. Ask the platform team to switch one on.",
+      "rate_limited": "The AI service is busy. Try again in a moment.",
+      "unavailable": "The AI service couldn't be reached. Try again later.",
+      "key_rejected": "The AI service refused the connection. The platform team has to check its settings.",
+      "deployment_not_found": "The AI model couldn't be found. The platform team has to check its settings.",
+      "rejected": "The AI service refused this message. Try rewording it.",
+      "bad_response": "The AI service sent an answer that couldn't be read. Try again.",
+      "empty_reply": "The agent gave an empty answer. Try asking differently.",
+      "other": "The agent couldn't answer. Try again."
     }
   }
 }

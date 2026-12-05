@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { Alert } from "@dhabok/ui/alert";
+import { buttonVariants } from "@dhabok/ui/button";
 import { Card } from "@dhabok/ui/card";
 import { AgentForm, RestoreButton } from "@/components/agents/agent-form";
 import { apiGet, loadForPage } from "@/lib/server-api";
@@ -24,6 +25,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 export default async function AgentPage({ params }: { params: Params }) {
   const { tenantId, workspaceId, agentId } = await params;
   const t = await getTranslations("agents");
+  const tc = await getTranslations("chat");
   const format = await getFormatter();
   const base = `/tenants/${tenantId}/workspaces/${workspaceId}/agents/${agentId}`;
   const here = `/orgs/${tenantId}/agents/${workspaceId}/${agentId}`;
@@ -56,6 +58,13 @@ export default async function AgentPage({ params }: { params: Params }) {
           {" · "}
           {t("updated", { date: format.dateTime(new Date(a.updated_at), { dateStyle: "medium" }) })}
         </p>
+        {a.can_chat ? (
+          <div>
+            <Link href={`${here}/chat`} className={buttonVariants()}>
+              {tc("chatButton")}
+            </Link>
+          </div>
+        ) : null}
       </div>
 
       {a.model_unavailable ? (

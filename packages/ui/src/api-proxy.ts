@@ -46,6 +46,8 @@ const FORWARD_RESPONSE_HEADERS = [
   "x-content-type-options",
   "x-frame-options",
   "x-request-id",
+  // Streamed replies: tells the edge proxy not to hold them back.
+  "x-accel-buffering",
 ];
 
 function apiBase(): string {
@@ -105,7 +107,10 @@ export function createApiProxy({ allow }: { allow: (section: string) => boolean 
         body: hasBody ? await request.arrayBuffer() : null,
         redirect: "manual",
         cache: "no-store",
-        signal: AbortSignal.timeout(30_000),
+        // Streamed replies (an agent writing) may take a few minutes.
+        signal: AbortSignal.timeout(
+          request.headers.get("accept")?.includes("text/event-stream") ? 300_000 : 30_000,
+        ),
       });
     } catch {
       return Response.json(

@@ -125,6 +125,7 @@ export interface AgentView {
   model_unavailable: boolean;
   updated_at: string;
   can_manage: boolean;
+  can_chat: boolean;
 }
 
 export interface AgentList {
@@ -140,4 +141,27 @@ export interface AgentVersionView {
   restored_from?: number | null;
   created_by_name?: string | null;
   created_at: string;
+}
+
+export interface ConversationView {
+  id: string;
+  title: string;
+  updated_at: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  agent_version?: number | null;
+  /** Replies that failed: a short code. */
+  error?: string | null;
+  created_at: string;
+}
+
+export interface ConversationDetail {
+  id: string;
+  agent_id: string;
+  title: string;
+  messages: ChatMessage[];
 }

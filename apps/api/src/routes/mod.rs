@@ -4,6 +4,7 @@ pub mod admin;
 pub mod admin_ai;
 pub mod admin_modules;
 pub mod admin_settings;
+pub mod agent_chat;
 pub mod agents;
 pub mod auth;
 pub mod health;

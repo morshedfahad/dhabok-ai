@@ -178,6 +178,25 @@ impl Harness {
         )
     }
 
+    /// Like `send`, for a streamed reply: the status and the whole body as text.
+    async fn send_text(&self, req: Request<Body>) -> (StatusCode, HeaderMap, String) {
+        let res = self.app.clone().oneshot(req).await.ok();
+        let Some(res) = res else {
+            panic!("request failed")
+        };
+        let (parts, body) = res.into_parts();
+        let bytes = body
+            .collect()
+            .await
+            .map(|b| b.to_bytes())
+            .unwrap_or_default();
+        (
+            parts.status,
+            parts.headers,
+            String::from_utf8_lossy(&bytes).into_owned(),
+        )
+    }
+
     async fn post(&self, path: &str, body: Value) -> (StatusCode, HeaderMap, Value) {
         self.send(post(path, &body, &[("origin", ORIGIN)])).await
     }
@@ -2070,6 +2089,38 @@ async fn fake_azure() -> String {
                 .into_response();
         }
         assert!(body.get("temperature").is_none());
+        if body["stream"] == true {
+            // Agents: the instructions first, then the conversation. The reply
+            // repeats the last message and counts the messages it was sent.
+            assert_eq!(body["messages"][0]["role"], "system");
+            assert_eq!(body["stream_options"]["include_usage"], true);
+            let messages = body["messages"].as_array().map_or(0, Vec::len);
+            let last = body["messages"][messages - 1]["content"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let piece = |text: &str| {
+                format!(
+                    "data: {}\n\n",
+                    json!({ "choices": [{ "delta": { "content": text } }] })
+                )
+            };
+            let sse = [
+                piece("You said: "),
+                piece(&format!("{last} ({messages} messages)")),
+                format!(
+                    "data: {}\n\n",
+                    json!({ "choices": [{ "delta": {}, "finish_reason": "stop" }] })
+                ),
+                format!(
+                    "data: {}\n\n",
+                    json!({ "choices": [], "usage": { "prompt_tokens": 100, "completion_tokens": 20 } })
+                ),
+                "data: [DONE]\n\n".to_owned(),
+            ]
+            .concat();
+            return ([("content-type", "text/event-stream")], sse).into_response();
+        }
         assert_eq!(body["max_completion_tokens"], 1024);
         axum::Json(json!({
             "choices": [{ "message": { "role": "assistant", "content": "Hello! হ্যালো!" }, "finish_reason": "stop" }],
@@ -2633,5 +2684,266 @@ async fn agents_versions_and_templates() {
     );
     let (_, _, events) = h.send(get("/api/v1/admin/audit-events", &staff)).await;
     assert_eq!(events[0]["action"], "agent_template.updated");
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn chatting_with_an_agent_streams_and_stays_private() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+
+    // An organization with the module and an agent, but no model yet.
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    h.send(admin(
+        "PUT",
+        &format!("/api/v1/admin/tenants/{tenant}/modules/agents"),
+        None,
+    ))
+    .await;
+    let (_, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents"),
+            Some(json!({ "name": "Helper", "instructions": "Be brief." })),
+        ))
+        .await;
+    let agent_path = format!(
+        "/api/v1/tenants/{tenant}/workspaces/{ws}/agents/{}",
+        id(&agent)
+    );
+    let chat = |who: &str, csrf: &str, body: Value| {
+        authed(
+            "POST",
+            &format!("{agent_path}/chat"),
+            Some(body),
+            who,
+            Some(csrf),
+        )
+    };
+    let events = |text: &str| -> Vec<(String, Value)> {
+        text.split("\n\n")
+            .filter_map(|block| {
+                let name = block.lines().find_map(|l| l.strip_prefix("event: "))?;
+                let data = block.lines().find_map(|l| l.strip_prefix("data: "))?;
+                Some((
+                    name.to_owned(),
+                    serde_json::from_str(data).unwrap_or(Value::Null),
+                ))
+            })
+            .collect()
+    };
+
+    // No model: the message is kept and the reply says why it failed.
+    let (s, headers, text) = h
+        .send_text(chat(&alice, &alice_csrf, json!({ "message": "Hello?" })))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert_eq!(
+        headers.get("content-type").and_then(|v| v.to_str().ok()),
+        Some("text/event-stream")
+    );
+    let ev = events(&text);
+    assert_eq!(ev[0].0, "start", "{text}");
+    let first_conversation = ev[0].1["conversation_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(ev.last().map(|e| e.0.as_str()), Some("error"));
+    assert_eq!(
+        ev.last().map(|e| e.1["code"].clone()),
+        Some(json!("no_model"))
+    );
+
+    // A provider and a default model.
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    let (_, _, model) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(json!({
+                "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+                "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+                "max_output_tokens": 4000,
+            })),
+        ))
+        .await;
+    let model_id = id(&model);
+
+    // A new conversation: the reply streams in pieces and is stored.
+    let (s, _, text) = h
+        .send_text(chat(
+            &alice,
+            &alice_csrf,
+            json!({ "message": "  What is 2+2?  " }),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    let ev = events(&text);
+    let names: Vec<&str> = ev.iter().map(|e| e.0.as_str()).collect();
+    assert_eq!(names, ["start", "delta", "delta", "done"], "{text}");
+    assert_eq!(ev[0].1["message"]["content"], "What is 2+2?");
+    assert_eq!(ev[1].1["text"], "You said: ");
+    let conversation = ev[0].1["conversation_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_ne!(conversation, first_conversation);
+    assert_eq!(
+        ev[3].1["message"]["content"],
+        "You said: What is 2+2? (2 messages)"
+    );
+    assert_eq!(ev[3].1["message"]["agent_version"], 1);
+
+    // Continuing it sends the history: instructions, question, reply, new question.
+    let (_, _, text) = h
+        .send_text(chat(
+            &alice,
+            &alice_csrf,
+            json!({ "conversation_id": conversation, "message": "And 3+3?" }),
+        ))
+        .await;
+    let ev = events(&text);
+    assert_eq!(
+        ev.last().map(|e| e.1["message"]["content"].clone()),
+        Some(json!("You said: And 3+3? (4 messages)")),
+        "{text}"
+    );
+
+    // The conversation list and its messages.
+    let (_, _, list) = h
+        .send(get(&format!("{agent_path}/conversations"), &alice))
+        .await;
+    assert_eq!(list.as_array().map(Vec::len), Some(2), "{list}");
+    assert_eq!(list[0]["id"], conversation.as_str());
+    assert_eq!(list[0]["title"], "What is 2+2?");
+    let (_, _, detail) = h
+        .send(get(
+            &format!("{agent_path}/conversations/{conversation}"),
+            &alice,
+        ))
+        .await;
+    let roles: Vec<&str> = detail["messages"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|m| m["role"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(roles, ["user", "assistant", "user", "assistant"]);
+
+    // Usage is recorded for the organization, with cost.
+    let (calls, cost): (i64, String) = sqlx::query_as(
+        "SELECT count(*), sum(cost_usd)::text FROM ai_usage
+          WHERE purpose = 'agent' AND tenant_id = $1::uuid AND model_id = $2::uuid AND status = 'ok'",
+    )
+    .bind(&tenant)
+    .bind(&model_id)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(calls, 2);
+    // Each call: 100 × 0.25 + 20 × 2 = 65 per million.
+    assert_eq!(cost, "0.00013000");
+
+    // Messages can't be changed, even by the database owner.
+    assert!(
+        sqlx::query("UPDATE agent_messages SET content = 'x'")
+            .execute(&h.owner)
+            .await
+            .is_err()
+    );
+
+    // Empty messages are refused before anything is stored.
+    let (s, _, body) = h
+        .send(chat(&alice, &alice_csrf, json!({ "message": "   " })))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["details"]["fields"][0]["field"], "message");
+
+    // Another member can chat, but can't see or continue Alice's conversation.
+    let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
+    let (carol, carol_csrf) = h.signed_in("carol@example.com").await;
+    for (email, role) in [
+        ("bob@example.com", "member"),
+        ("carol@example.com", "auditor"),
+    ] {
+        sqlx::query(
+            "WITH m AS (INSERT INTO memberships (id, tenant_id, user_id)
+                        SELECT gen_random_uuid(), $1::uuid, id FROM users WHERE email = $2
+                        RETURNING id, tenant_id)
+             INSERT INTO role_bindings (id, tenant_id, membership_id, role_key)
+             SELECT gen_random_uuid(), tenant_id, id, $3 FROM m",
+        )
+        .bind(&tenant)
+        .bind(email)
+        .bind(role)
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    }
+    let (_, _, list) = h
+        .send(get(&format!("{agent_path}/conversations"), &bob))
+        .await;
+    assert_eq!(list, json!([]));
+    assert_eq!(
+        h.send(get(
+            &format!("{agent_path}/conversations/{conversation}"),
+            &bob
+        ))
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    let (s, _, _) = h
+        .send(chat(
+            &bob,
+            &bob_csrf,
+            json!({ "conversation_id": conversation, "message": "Hi" }),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, text) = h
+        .send_text(chat(&bob, &bob_csrf, json!({ "message": "Hi" })))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    // Auditors look at agents but don't chat.
+    let (s, _, _) = h
+        .send(chat(&carol, &carol_csrf, json!({ "message": "Hi" })))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    // Outsiders see nothing.
+    let (dave, dave_csrf) = h.signed_in("dave@example.com").await;
+    let (s, _, _) = h
+        .send(chat(&dave, &dave_csrf, json!({ "message": "Hi" })))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
     h.drop().await;
 }

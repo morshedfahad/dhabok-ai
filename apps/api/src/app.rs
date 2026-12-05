@@ -15,8 +15,8 @@ use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
-    admin as admin_routes, admin_ai, admin_modules, admin_settings, agents, auth as auth_routes,
-    health, mfa, site, tenancy,
+    admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
+    auth as auth_routes, health, mfa, site, tenancy,
 };
 use crate::state::AppState;
 
@@ -205,6 +205,18 @@ fn tenancy_router() -> Router<AppState> {
                 "{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/versions/{{version}}/restore"
             ),
             post(agents::restore_version),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/conversations"),
+            get(agent_chat::list_conversations),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/conversations/{{conversation_id}}"),
+            get(agent_chat::get_conversation),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/chat"),
+            post(agent_chat::send_message),
         )
 }
 
