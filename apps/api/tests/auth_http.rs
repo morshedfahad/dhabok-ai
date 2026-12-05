@@ -2408,7 +2408,10 @@ async fn agents_versions_and_templates() {
 
     // Options: switched-on models, default first; published templates only.
     let (s, _, options) = h
-        .send(get(&format!("/api/v1/tenants/{tenant}/agent-options"), &alice))
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/agent-options"),
+            &alice,
+        ))
         .await;
     assert_eq!(s, StatusCode::OK, "{options}");
     let ids: Vec<&str> = options["models"]
@@ -2473,9 +2476,7 @@ async fn agents_versions_and_templates() {
     }
 
     // A new name alone keeps the version; new instructions or model add one.
-    let update = |name: &str, instructions: &str, model: Option<&String>, base: i64| {
-        json!({ "name": name, "description": "", "instructions": instructions, "model_id": model, "base_version": base })
-    };
+    let update = |name: &str, instructions: &str, model: Option<&String>, base: i64| json!({ "name": name, "description": "", "instructions": instructions, "model_id": model, "base_version": base });
     let (s, _, a) = h
         .send(as_alice(
             "PUT",
@@ -2484,7 +2485,10 @@ async fn agents_versions_and_templates() {
         ))
         .await;
     assert_eq!(s, StatusCode::OK, "{a}");
-    assert_eq!((a["name"].as_str(), a["version"].as_i64()), (Some("Helper"), Some(1)));
+    assert_eq!(
+        (a["name"].as_str(), a["version"].as_i64()),
+        (Some("Helper"), Some(1))
+    );
     let (_, _, a) = h
         .send(as_alice(
             "PUT",
@@ -2512,14 +2516,22 @@ async fn agents_versions_and_templates() {
     assert_eq!(versions[1]["model_name"], "GPT-5 mini");
     assert_eq!(versions[1]["created_by_name"], "Rahim Uddin");
     let (s, _, a) = h
-        .send(as_alice("POST", &format!("{agent_path}/versions/1/restore"), None))
+        .send(as_alice(
+            "POST",
+            &format!("{agent_path}/versions/1/restore"),
+            None,
+        ))
         .await;
     assert_eq!(s, StatusCode::OK, "{a}");
     assert_eq!(a["version"], 3);
     assert_eq!(a["instructions"], "You help parents. Be brief.");
     assert_eq!(a["model_id"], Value::Null);
     let (s, _, r) = h
-        .send(as_alice("POST", &format!("{agent_path}/versions/3/restore"), None))
+        .send(as_alice(
+            "POST",
+            &format!("{agent_path}/versions/3/restore"),
+            None,
+        ))
         .await;
     assert_eq!(s, StatusCode::CONFLICT);
     assert_eq!(r["error"]["details"]["reason"], "already_current");
@@ -2539,7 +2551,11 @@ async fn agents_versions_and_templates() {
         .await
         .unwrap_or_else(|e| panic!("{e}"));
     let (s, _, r) = h
-        .send(as_alice("POST", &format!("{agent_path}/versions/2/restore"), None))
+        .send(as_alice(
+            "POST",
+            &format!("{agent_path}/versions/2/restore"),
+            None,
+        ))
         .await;
     assert_eq!(s, StatusCode::CONFLICT);
     assert_eq!(r["error"]["details"]["reason"], "model_unavailable");
@@ -2572,7 +2588,10 @@ async fn agents_versions_and_templates() {
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     let (carol, _) = h.signed_in("carol@example.com").await;
-    assert_eq!(h.send(get(&agent_path, &carol)).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        h.send(get(&agent_path, &carol)).await.0,
+        StatusCode::NOT_FOUND
+    );
 
     // Staff see how many agents came from each template; changes are audited.
     let (_, _, templates) = h
@@ -2588,11 +2607,16 @@ async fn agents_versions_and_templates() {
         .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     assert_eq!(
-        h.send(get("/api/v1/admin/ai/agent-templates", &alice)).await.0,
+        h.send(get("/api/v1/admin/ai/agent-templates", &alice))
+            .await
+            .0,
         StatusCode::FORBIDDEN
     );
     let (_, _, events) = h
-        .send(get(&format!("/api/v1/tenants/{tenant}/audit-events"), &alice))
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/audit-events"),
+            &alice,
+        ))
         .await;
     let actions: Vec<&str> = events
         .as_array()
@@ -2600,7 +2624,12 @@ async fn agents_versions_and_templates() {
         .unwrap_or_default();
     assert_eq!(
         actions[..4],
-        ["agent.version_restored", "agent.updated", "agent.updated", "agent.created"]
+        [
+            "agent.version_restored",
+            "agent.updated",
+            "agent.updated",
+            "agent.created"
+        ]
     );
     let (_, _, events) = h.send(get("/api/v1/admin/audit-events", &staff)).await;
     assert_eq!(events[0]["action"], "agent_template.updated");
