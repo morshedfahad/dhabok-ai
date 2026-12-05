@@ -13,6 +13,7 @@ pub mod access;
 pub mod agents;
 pub mod audit;
 pub mod catalog;
+pub mod chat;
 pub mod context;
 pub mod error;
 pub mod invitations;

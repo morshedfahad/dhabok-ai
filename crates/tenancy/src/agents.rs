@@ -75,6 +75,8 @@ pub struct AgentView {
     pub updated_at: OffsetDateTime,
     /// The caller may change it.
     pub can_manage: bool,
+    /// The caller may chat with it.
+    pub can_chat: bool,
 }
 
 /// A workspace's agents, and whether the caller may add or change them.
@@ -246,6 +248,8 @@ fn agent_view(r: &PgRow, can_manage: bool) -> Result<AgentView, sqlx::Error> {
         model_name: r.try_get("model_name")?,
         model_unavailable: r.try_get("model_unavailable")?,
         updated_at: r.try_get("updated_at")?,
+        // Every role that manages agents also chats with them.
+        can_chat: can_manage,
         can_manage,
     })
 }
@@ -327,6 +331,7 @@ pub async fn list(
 ) -> Result<AgentList, TenancyError> {
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
     let manage = access.can_in(Permission::AgentManage, workspace_id);
+    let chat = access.can_in(Permission::AgentChat, workspace_id);
     let rows = sqlx::query(agent_select!("ORDER BY a.name"))
         .bind(tenant_id)
         .bind(workspace_id)
@@ -337,7 +342,12 @@ pub async fn list(
         can_manage: manage,
         agents: rows
             .iter()
-            .map(|r| agent_view(r, manage))
+            .map(|r| {
+                agent_view(r, manage).map(|mut a| {
+                    a.can_chat = chat;
+                    a
+                })
+            })
             .collect::<Result<_, _>>()?,
     })
 }
@@ -355,7 +365,8 @@ pub async fn get(
 ) -> Result<AgentView, TenancyError> {
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
     let manage = access.can_in(Permission::AgentManage, workspace_id);
-    let view = load(&mut tx, tenant_id, workspace_id, agent_id, manage).await?;
+    let mut view = load(&mut tx, tenant_id, workspace_id, agent_id, manage).await?;
+    view.can_chat = access.can_in(Permission::AgentChat, workspace_id);
     tx.commit().await?;
     Ok(view)
 }

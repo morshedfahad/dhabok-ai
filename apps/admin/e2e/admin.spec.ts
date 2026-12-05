@@ -249,6 +249,21 @@ test("staff set up two-step verification, then manage accounts, organizations an
     "Help students with homework. Be brief.",
   );
   await expectAccessible(shop);
+  // Chat: the message is kept and a reply (or, without a model, the reason
+  // there is none) appears; the conversation is listed by its first line.
+  await shop.getByRole("link", { name: "Chat with this agent" }).click();
+  await expect(
+    shop.getByRole("heading", { name: "Chat with Homework helper", level: 1 }),
+  ).toBeVisible();
+  await expect(shop.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  await shop.getByLabel("Message", { exact: true }).fill("Say hello in one word");
+  await shop.getByLabel("Message", { exact: true }).press("Enter");
+  await expect(shop.getByRole("link", { name: "Say hello in one word" })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(shop.getByLabel("Message", { exact: true })).toHaveValue("");
+  await expect(shop).toHaveURL(/\/chat\?c=/);
+  await expectAccessible(shop);
   await customer.close();
   await page.getByRole("button", { name: "Remove E2E test bundle" }).click();
   await page.getByRole("group").getByRole("button", { name: "Remove" }).click();
