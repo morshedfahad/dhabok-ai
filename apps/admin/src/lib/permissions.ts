@@ -16,6 +16,8 @@ export const P = {
   modulesManage: "admin.modules.manage",
   aiRead: "admin.ai.read",
   aiManage: "admin.ai.manage",
+  billingRead: "admin.billing.read",
+  billingManage: "admin.billing.manage",
 } as const;
 
 export type Permission = (typeof P)[keyof typeof P];
@@ -33,6 +35,7 @@ export type NavIconName =
   | "bundles"
   | "ai"
   | "agentTemplates"
+  | "credits"
   | "settings"
   | "languages"
   | "branding"
@@ -55,6 +58,7 @@ export const adminNav: readonly NavItem[] = [
   { id: "bundles", href: "/bundles", permission: P.modulesRead },
   { id: "ai", href: "/ai", permission: P.aiRead },
   { id: "agentTemplates", href: "/agent-templates", permission: P.aiRead },
+  { id: "credits", href: "/credits", permission: P.billingRead },
   { id: "settings", href: "/settings", permission: P.settingsRead },
   { id: "languages", href: "/languages", permission: P.settingsRead },
   { id: "branding", href: "/branding", permission: P.settingsRead },

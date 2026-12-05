@@ -103,7 +103,7 @@ test("staff set up two-step verification, then manage accounts, organizations an
   page,
   baseURL,
 }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(300_000);
 
   // Signing in sends staff through two-step setup, then back where they were going.
   await page.goto("/users");
@@ -264,10 +264,32 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await expect(shop.getByLabel("Message", { exact: true })).toHaveValue("");
   await expect(shop).toHaveURL(/\/chat\?c=/);
   await expectAccessible(shop);
-  await customer.close();
   await page.getByRole("button", { name: "Remove E2E test bundle" }).click();
   await page.getByRole("group").getByRole("button", { name: "Remove" }).click();
   await expect(page.getByText("No bundles.")).toBeVisible();
+
+  // Credits: staff add some with a reason; the customer sees it in the history.
+  await nav.getByRole("link", { name: "Organizations" }).click();
+  await page.getByLabel("Search by name or address").fill(orgName);
+  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("link", { name: `Credits of ${orgName}` }).click();
+  await expect(page.getByRole("heading", { name: `Credits: ${orgName}` })).toBeVisible();
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText("Enter a number other than 0")).toBeVisible();
+  await page.getByLabel("Credits", { exact: true }).fill("25");
+  await page.getByLabel("Reason").fill("E2E top-up");
+  await page.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText("Done. The balance is updated.")).toBeVisible();
+  await expect(page.getByRole("cell", { name: /E2E top-up/ }).first()).toBeVisible();
+  await expectAccessible(page);
+  await shop
+    .getByRole("navigation", { name: "Organization sections" })
+    .getByRole("link", { name: "Credits" })
+    .click();
+  await expect(shop.getByRole("heading", { name: "Credits", level: 1 })).toBeVisible();
+  await expect(shop.getByRole("cell", { name: /E2E top-up/ }).first()).toBeVisible();
+  await expectAccessible(shop);
+  await customer.close();
 
   await nav.getByRole("link", { name: "Bundles" }).click();
   await testBundle.click();
@@ -487,6 +509,7 @@ test("staff set up two-step verification, then manage accounts, organizations an
           "/bundles/new",
           "/ai",
           "/agent-templates",
+          "/credits",
           "/settings",
           "/languages",
           "/branding",

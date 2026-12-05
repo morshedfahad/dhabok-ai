@@ -4,6 +4,7 @@ const KNOWN = {
   "module:agents": { path: "/agents", label: "tabAgents" },
   members: { path: "/members", label: "tabMembers" },
   modules: { path: "/modules", label: "tabModules" },
+  credits: { path: "/credits", label: "tabCredits" },
   audit: { path: "/audit", label: "tabAudit" },
 } as const;
 

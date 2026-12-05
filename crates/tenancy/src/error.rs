@@ -20,6 +20,9 @@ pub enum TenancyError {
     /// The organization doesn't have this module (or it is switched off).
     #[error("module not enabled")]
     ModuleNotEnabled(&'static str),
+    /// The organization has no credits left for AI use.
+    #[error("insufficient credits")]
+    InsufficientCredits,
     #[error("database error")]
     Database(#[from] sqlx::Error),
 }

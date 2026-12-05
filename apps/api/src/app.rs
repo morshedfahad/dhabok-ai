@@ -16,7 +16,7 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
-    auth as auth_routes, health, mfa, site, tenancy,
+    auth as auth_routes, credits, health, mfa, site, tenancy,
 };
 use crate::state::AppState;
 
@@ -72,6 +72,14 @@ fn admin_router() -> Router<AppState> {
         .route(
             "/tenants/{tenant_id}/modules",
             get(admin_modules::tenant_modules),
+        )
+        .route(
+            "/tenants/{tenant_id}/credits",
+            get(credits::admin_tenant_credits).post(credits::adjust),
+        )
+        .route(
+            "/billing/credits",
+            get(credits::get_settings).put(credits::update_settings),
         )
         .route(
             "/tenants/{tenant_id}/bundles/{bundle_id}",
@@ -218,6 +226,7 @@ fn tenancy_router() -> Router<AppState> {
             &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/chat"),
             post(agent_chat::send_message),
         )
+        .route(&format!("{T}/credits"), get(credits::tenant_credits))
 }
 
 async fn not_found() -> ApiError {

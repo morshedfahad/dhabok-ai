@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use crate::access::Permission;
 use crate::context;
+use crate::credits;
 use crate::error::TenancyError;
 use crate::modules::{keys, require_module};
 use crate::tenants::require_member;
@@ -248,7 +249,8 @@ pub async fn get(
 ///
 /// # Errors
 /// `NotFound` (agent, or a conversation that isn't the caller's),
-/// `Forbidden`, `ModuleNotEnabled`, validation errors on `message`.
+/// `Forbidden`, `ModuleNotEnabled`, `InsufficientCredits`, validation
+/// errors on `message`.
 pub async fn prepare(
     pool: &PgPool,
     actor: Uuid,
@@ -261,6 +263,7 @@ pub async fn prepare(
     let text = check_text(text)?;
     let mut tx = context::scoped(pool, actor, Some(tenant_id)).await?;
     check_agent(&mut tx, actor, tenant_id, workspace_id, agent_id).await?;
+    credits::require_credits(&mut tx, tenant_id).await?;
     let conversation_id = match conversation_id {
         Some(id) => {
             let mine: bool = sqlx::query_scalar(
@@ -359,8 +362,8 @@ fn history(newest_first: Vec<(String, String)>, latest: String) -> Vec<(String, 
     kept
 }
 
-/// Stores a reply (or its failure), records the model usage, and moves the
-/// conversation to the top.
+/// Stores a reply (or its failure), records the model usage, charges its
+/// credits, and moves the conversation to the top.
 ///
 /// # Errors
 /// Database errors.
@@ -398,6 +401,7 @@ pub async fn finish(
     .execute(&mut *tx)
     .await?;
     if let Some(model_id) = reply.model_id {
+        let usage_id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO ai_usage (id, model_id, tenant_id, workspace_id, user_id, purpose,
                                    input_tokens, output_tokens, cost_usd, latency_ms, status, error_code)
@@ -406,7 +410,7 @@ pub async fn finish(
                     $8, CASE WHEN $9::text IS NULL THEN 'ok' ELSE 'error' END, $9
                FROM ai_models m WHERE m.id = $2",
         )
-        .bind(Uuid::now_v7())
+        .bind(usage_id)
         .bind(model_id)
         .bind(tenant_id)
         .bind(workspace_id)
@@ -417,6 +421,7 @@ pub async fn finish(
         .bind(reply.error)
         .execute(&mut *tx)
         .await?;
+        credits::charge_usage(&mut tx, tenant_id, workspace_id, actor, usage_id).await?;
     }
     tx.commit().await?;
     Ok(message_view(&row)?)

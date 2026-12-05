@@ -742,6 +742,83 @@
         }
       }
     },
+    "/api/v1/admin/billing/credits": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "The credit price and starting credits. Needs `admin.billing.read`.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "Change the credit price and starting credits. Needs `admin.billing.manage`.",
+        "operationId": "update_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/branding": {
       "get": {
         "tags": [
@@ -2088,6 +2165,142 @@
         }
       }
     },
+    "/api/v1/admin/tenants/{tenant_id}/credits": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "An organization's credits and history. Needs `admin.billing.read`.",
+        "operationId": "admin_tenant_credits",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 100 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantCredits"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "Add or remove an organization's credits, with a reason. Needs\n`admin.billing.manage`. Returns the updated credits.",
+        "operationId": "adjust",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantCredits"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/tenants/{tenant_id}/modules": {
       "get": {
         "tags": [
@@ -3416,6 +3629,74 @@
                   "items": {
                     "$ref": "#/components/schemas/EventView"
                   }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/credits": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "The organization's credit balance and history, newest first. Needs\n`billing.read`.",
+        "operationId": "tenant_credits",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 100 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditSummary"
                 }
               }
             }
@@ -4866,6 +5147,68 @@
           }
         }
       },
+      "AdjustRequest": {
+        "type": "object",
+        "description": "Credits to add (positive) or remove (negative).",
+        "required": [
+          "amount",
+          "reason"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Decimal string, up to 4 decimals, e.g. `\"500\"` or `\"-20.5\"`."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why (shown to the organization), up to 200 characters."
+          }
+        }
+      },
+      "AdminCreditEntry": {
+        "type": "object",
+        "description": "One change to an organization's credits.",
+        "required": [
+          "id",
+          "kind",
+          "amount",
+          "balance_after",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "balance_after": {
+            "type": "string"
+          },
+          "by_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Usage: the member; staff entries: the staff member."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`starting`, `grant`, `adjustment` or `usage`."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "AdminModuleView": {
         "type": "object",
         "description": "A module, as staff see it.",
@@ -5685,6 +6028,102 @@
           }
         }
       },
+      "CreditEntryView": {
+        "type": "object",
+        "description": "One change to the credits.",
+        "required": [
+          "id",
+          "kind",
+          "amount",
+          "balance_after",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Positive adds credits, negative uses them (a decimal string)."
+          },
+          "balance_after": {
+            "type": "string",
+            "description": "The balance right after this change (a decimal string)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`starting`, `grant`, `adjustment` or `usage`."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Staff's reason for a grant or adjustment."
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Usage: who used them."
+          }
+        }
+      },
+      "CreditSettings": {
+        "type": "object",
+        "description": "The credit settings. Numbers are decimal strings.",
+        "required": [
+          "credits_per_usd",
+          "starting_credits"
+        ],
+        "properties": {
+          "credits_per_usd": {
+            "type": "string",
+            "description": "Credits charged per US dollar the AI provider charges (0: AI use is\nfree). Example: 1000 means a reply costing $0.002 uses 2 credits."
+          },
+          "starting_credits": {
+            "type": "string",
+            "description": "Credits a new organization starts with."
+          }
+        }
+      },
+      "CreditSummary": {
+        "type": "object",
+        "description": "The balance and recent history.",
+        "required": [
+          "balance",
+          "used_last_30_days",
+          "entries",
+          "total"
+        ],
+        "properties": {
+          "balance": {
+            "type": "string",
+            "description": "Decimal string, may be slightly below zero after a last reply."
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditEntryView"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All entries, for paging."
+          },
+          "used_last_30_days": {
+            "type": "string",
+            "description": "Credits used in the last 30 days (a positive decimal string)."
+          }
+        }
+      },
       "DependencyStatus": {
         "type": "object",
         "description": "One dependency's readiness.",
@@ -5860,6 +6299,7 @@
           "invalid_mfa_code",
           "sign_up_closed",
           "module_not_enabled",
+          "insufficient_credits",
           "forbidden",
           "not_found",
           "conflict",
@@ -7242,6 +7682,44 @@
           }
         }
       },
+      "TenantCredits": {
+        "type": "object",
+        "description": "An organization's credits.",
+        "required": [
+          "tenant_id",
+          "tenant_name",
+          "balance",
+          "used_last_30_days",
+          "entries",
+          "total"
+        ],
+        "properties": {
+          "balance": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminCreditEntry"
+            }
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenant_name": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All entries, for paging."
+          },
+          "used_last_30_days": {
+            "type": "string"
+          }
+        }
+      },
       "TenantModule": {
         "type": "object",
         "description": "A module an organization has on its own.",
@@ -7577,6 +8055,10 @@
     {
       "name": "agents",
       "description": "Agents in a workspace, with versioned setups. Needs the organization's agents module."
+    },
+    {
+      "name": "credits",
+      "description": "Credits pay for AI use: the organization's balance and history, and (staff) the price and adjustments."
     },
     {
       "name": "admin",

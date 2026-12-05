@@ -201,12 +201,13 @@ pub async fn navigation(
         .is_none_or(|ws| !ws.is_empty());
     Ok(menu(
         members,
+        access.can_tenant_wide(Permission::BillingRead),
         access.can_tenant_wide(Permission::AuditRead),
         &modules,
     ))
 }
 
-fn menu(members: bool, audit: bool, modules: &[String]) -> Vec<NavEntry> {
+fn menu(members: bool, credits: bool, audit: bool, modules: &[String]) -> Vec<NavEntry> {
     let entry = |key: &str| NavEntry {
         key: key.to_owned(),
     };
@@ -216,6 +217,9 @@ fn menu(members: bool, audit: bool, modules: &[String]) -> Vec<NavEntry> {
         out.push(entry("members"));
     }
     out.push(entry("modules"));
+    if credits {
+        out.push(entry("credits"));
+    }
     if audit {
         out.push(entry("audit"));
     }
@@ -230,9 +234,19 @@ mod tests {
     fn menu_follows_permissions_and_modules() {
         let keys = |m: Vec<NavEntry>| m.into_iter().map(|e| e.key).collect::<Vec<_>>();
         assert_eq!(
-            keys(menu(true, true, &["doots".to_owned()])),
-            ["workspaces", "module:doots", "members", "modules", "audit"]
+            keys(menu(true, true, true, &["agents".to_owned()])),
+            [
+                "workspaces",
+                "module:agents",
+                "members",
+                "modules",
+                "credits",
+                "audit"
+            ]
         );
-        assert_eq!(keys(menu(false, false, &[])), ["workspaces", "modules"]);
+        assert_eq!(
+            keys(menu(false, false, false, &[])),
+            ["workspaces", "modules"]
+        );
     }
 }

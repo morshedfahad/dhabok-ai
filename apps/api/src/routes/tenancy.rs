@@ -41,6 +41,7 @@ impl From<TenancyError> for ApiError {
             TenancyError::InvalidInvitation => Self::new(ErrorCode::InvalidToken),
             TenancyError::ModuleNotEnabled(module) => Self::new(ErrorCode::ModuleNotEnabled)
                 .with_details(json!({ "module": module })),
+            TenancyError::InsufficientCredits => Self::new(ErrorCode::InsufficientCredits),
             TenancyError::Database(e) => Self::internal(&e),
         }
     }

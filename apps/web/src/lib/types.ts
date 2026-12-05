@@ -165,3 +165,22 @@ export interface ConversationDetail {
   title: string;
   messages: ChatMessage[];
 }
+
+export interface CreditEntryView {
+  id: string;
+  /** `starting`, `grant`, `adjustment` or `usage`. */
+  kind: string;
+  /** Decimal string; negative uses credits. */
+  amount: string;
+  balance_after: string;
+  reason?: string | null;
+  user_name?: string | null;
+  created_at: string;
+}
+
+export interface CreditSummary {
+  balance: string;
+  used_last_30_days: string;
+  entries: CreditEntryView[];
+  total: number;
+}
