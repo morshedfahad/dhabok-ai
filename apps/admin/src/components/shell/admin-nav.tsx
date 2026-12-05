@@ -67,6 +67,10 @@ export function AdminNav({
             <li key={item.id}>
               <Link
                 href={item.href}
+                // Every section is a live, per-request page: preloading all of
+                // them on each render and refresh only adds server work (and
+                // can trip the edge's per-address rate limit).
+                prefetch={false}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "rounded-ui text-text-muted hover:bg-surface-muted hover:text-text flex h-11 items-center gap-3 px-3 text-sm font-medium whitespace-nowrap transition-colors duration-[var(--motion-fast)]",
