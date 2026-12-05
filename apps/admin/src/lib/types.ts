@@ -231,3 +231,18 @@ export interface ModelTestResult {
   latency_ms: number;
   cost_usd: string;
 }
+
+/** An agent template (`/admin/ai/agent-templates`). */
+export interface AgentTemplateView {
+  id: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  instructions: string;
+  /** Null: the default model. */
+  model_id?: string | null;
+  model_name?: string | null;
+  published: boolean;
+  sort_order: number;
+  agent_count: number;
+  updated_at: string;
+}

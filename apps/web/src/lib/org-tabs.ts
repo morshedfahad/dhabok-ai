@@ -1,6 +1,7 @@
 /** Tabs this app has pages for, keyed by the API's navigation entries. */
 const KNOWN = {
   workspaces: { path: "", label: "tabOverview", also: "/workspaces" },
+  "module:agents": { path: "/agents", label: "tabAgents" },
   members: { path: "/members", label: "tabMembers" },
   modules: { path: "/modules", label: "tabModules" },
   audit: { path: "/audit", label: "tabAudit" },

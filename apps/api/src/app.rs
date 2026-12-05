@@ -15,8 +15,8 @@ use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
-    admin as admin_routes, admin_ai, admin_modules, admin_settings, auth as auth_routes, health,
-    mfa, site, tenancy,
+    admin as admin_routes, admin_ai, admin_modules, admin_settings, agents, auth as auth_routes,
+    health, mfa, site, tenancy,
 };
 use crate::state::AppState;
 
@@ -108,6 +108,14 @@ fn admin_router() -> Router<AppState> {
             get(admin_ai::get_model).put(admin_ai::update_model),
         )
         .route("/ai/models/{model_id}/test", post(admin_ai::test_model))
+        .route(
+            "/ai/agent-templates",
+            get(admin_ai::list_agent_templates).post(admin_ai::create_agent_template),
+        )
+        .route(
+            "/ai/agent-templates/{template_id}",
+            get(admin_ai::get_agent_template).put(admin_ai::update_agent_template),
+        )
         .route("/roles", get(admin_routes::list_roles))
         .route("/audit-events", get(admin_routes::audit_events))
         .route("/settings", get(admin_settings::get_settings))
@@ -137,7 +145,7 @@ fn admin_router() -> Router<AppState> {
         )
 }
 
-/// Tenants, workspaces, members, invitations, teams and audit.
+/// Tenants, workspaces, members, invitations, teams, audit and agents.
 fn tenancy_router() -> Router<AppState> {
     const T: &str = "/api/v1/tenants/{tenant_id}";
     Router::new()
@@ -178,6 +186,25 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/teams/{{team_id}}/members"),
             post(tenancy::add_team_member),
+        )
+        .route(&format!("{T}/agent-options"), get(agents::agent_options))
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents"),
+            get(agents::list_agents).post(agents::create_agent),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}"),
+            get(agents::get_agent).put(agents::update_agent),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/versions"),
+            get(agents::agent_versions),
+        )
+        .route(
+            &format!(
+                "{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/versions/{{version}}/restore"
+            ),
+            post(agents::restore_version),
         )
 }
 

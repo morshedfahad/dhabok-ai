@@ -1,7 +1,9 @@
-//! Admin Portal: AI providers and models (roadmap step 4, part A).
+//! Admin Portal: AI providers and models (roadmap step 4, part A), and
+//! agent templates (part B).
 
 use std::time::{Duration, Instant};
 
+use admin::agent_templates::{TemplateInput, TemplateView};
 use admin::ai::{
     ModelInput, ModelTestResult, ModelView, ProviderInput, ProviderUpdate, ProviderView,
 };
@@ -252,4 +254,82 @@ pub async fn test_model(
     .await?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(result))
+}
+
+// ---------- agent templates ----------
+
+/// Every agent template, drafts included. Needs `admin.ai.read`.
+#[utoipa::path(get, path = "/api/v1/admin/ai/agent-templates", tag = "admin",
+    responses(
+        (status = 200, description = "Templates, in order", body = [TemplateView]),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn list_agent_templates(
+    State(state): State<AppState>,
+    staff: Staff,
+) -> Result<Json<Vec<TemplateView>>, ApiError> {
+    let mut conn = admin_conn(&state).await?;
+    Ok(Json(
+        admin::agent_templates::list(&mut conn, &staff.access).await?,
+    ))
+}
+
+/// Add an agent template. Published templates are offered to every
+/// organization. Needs `admin.ai.manage`.
+#[utoipa::path(post, path = "/api/v1/admin/ai/agent-templates", tag = "admin", request_body = TemplateInput,
+    responses(
+        (status = 201, description = "Created", body = TemplateView),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 422, description = "Invalid field", body = platform_core::ErrorEnvelope)))]
+pub async fn create_agent_template(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Json(body): Json<TemplateInput>,
+) -> Result<Response, ApiError> {
+    let mut tx = admin_tx(&state).await?;
+    let id =
+        admin::agent_templates::create(&mut tx, &staff.access, &body, &request_meta(&meta)).await?;
+    let view = admin::agent_templates::get(&mut tx, &staff.access, id).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok((StatusCode::CREATED, Json(view)).into_response())
+}
+
+/// One agent template. Needs `admin.ai.read`.
+#[utoipa::path(get, path = "/api/v1/admin/ai/agent-templates/{template_id}", tag = "admin",
+    params(("template_id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "Template", body = TemplateView),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 404, description = "No such template", body = platform_core::ErrorEnvelope)))]
+pub async fn get_agent_template(
+    State(state): State<AppState>,
+    staff: Staff,
+    Path(id): Path<Uuid>,
+) -> Result<Json<TemplateView>, ApiError> {
+    let mut conn = admin_conn(&state).await?;
+    Ok(Json(
+        admin::agent_templates::get(&mut conn, &staff.access, id).await?,
+    ))
+}
+
+/// Change an agent template. Agents already made from it keep their own
+/// copy. Needs `admin.ai.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/ai/agent-templates/{template_id}", tag = "admin",
+    request_body = TemplateInput, params(("template_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+        (status = 404, description = "No such template", body = platform_core::ErrorEnvelope),
+        (status = 422, description = "Invalid field", body = platform_core::ErrorEnvelope)))]
+pub async fn update_agent_template(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Path(id): Path<Uuid>,
+    Json(body): Json<TemplateInput>,
+) -> Result<Response, ApiError> {
+    let mut tx = admin_tx(&state).await?;
+    admin::agent_templates::update(&mut tx, &staff.access, id, &body, &request_meta(&meta)).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }

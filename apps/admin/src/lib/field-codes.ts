@@ -19,6 +19,8 @@ export const adminFieldCodes: FieldCodes = {
   output_price: ["invalid"],
   max_output_tokens: ["invalid"],
   provider_id: ["invalid"],
+  instructions: ["invalid"],
+  model_id: ["invalid"],
   host: ["invalid"],
   port: ["invalid"],
   security: ["invalid", "insecure"],

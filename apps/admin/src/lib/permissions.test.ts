@@ -20,6 +20,7 @@ describe("admin menu", () => {
     expect(visibleNav(security).map((i) => i.id)).toEqual([
       "overview",
       "ai",
+      "agentTemplates",
       "settings",
       "languages",
       "branding",

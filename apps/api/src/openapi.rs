@@ -5,7 +5,7 @@ use platform_core::{ErrorBody, ErrorCode, ErrorEnvelope};
 use utoipa::OpenApi;
 
 use crate::routes::{
-    admin, admin_ai, admin_modules, admin_settings, auth, health, mfa, site, tenancy,
+    admin, admin_ai, admin_modules, admin_settings, agents, auth, health, mfa, site, tenancy,
 };
 
 #[derive(OpenApi)]
@@ -49,6 +49,13 @@ use crate::routes::{
         tenancy::create_team,
         tenancy::add_team_member,
         tenancy::list_roles,
+        agents::agent_options,
+        agents::list_agents,
+        agents::create_agent,
+        agents::get_agent,
+        agents::update_agent,
+        agents::agent_versions,
+        agents::restore_version,
         admin::me,
         admin::list_users,
         admin::get_user,
@@ -74,6 +81,10 @@ use crate::routes::{
         admin_ai::get_model,
         admin_ai::update_model,
         admin_ai::test_model,
+        admin_ai::list_agent_templates,
+        admin_ai::create_agent_template,
+        admin_ai::get_agent_template,
+        admin_ai::update_agent_template,
         admin_modules::list_modules,
         admin_modules::update_module,
         admin_modules::list_bundles,
@@ -98,6 +109,7 @@ use crate::routes::{
     tags(
         (name = "system", description = "Health and readiness"),
         (name = "tenancy", description = "Tenants, workspaces, members, invitations, teams and the audit log. Resources outside the caller's reach answer 404."),
+        (name = "agents", description = "Agents in a workspace, with versioned setups. Needs the organization's agents module."),
         (name = "admin", description = "Platform administration (the admin module). Platform staff only, and the session must have passed two-step verification. Each operation also needs its own `admin.*` permission."),
         (name = "auth", description = "Accounts and sessions. State-changing requests need an allowed Origin; authenticated ones also need the X-CSRF-Token header.")
     )
