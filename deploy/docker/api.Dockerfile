@@ -15,10 +15,14 @@ COPY migrations migrations
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked -p dhabok-api \
- && cp target/release/dhabok-api /dhabok-api
+ && cp target/release/dhabok-api /dhabok-api \
+ && cp "$(gcc -print-file-name=libgcc_s.so.1)" /libgcc_s.so.1
 
-# Distroless: no shell, no package manager. Runs as the "nonroot" user (65532).
-FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
+# Distroless without OpenSSL: no shell, no package manager, no TLS library
+# (the API uses rustls, built in). Its only extra need, libgcc_s, is copied
+# from the build stage. Runs as the "nonroot" user (65532).
+FROM gcr.io/distroless/base-nossl-debian13:nonroot AS runtime
+COPY --from=build /libgcc_s.so.1 /usr/lib/libgcc_s.so.1
 COPY --from=build /dhabok-api /usr/local/bin/dhabok-api
 USER nonroot:nonroot
 EXPOSE 8080
