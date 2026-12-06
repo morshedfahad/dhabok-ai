@@ -86,6 +86,14 @@ fn admin_router() -> Router<AppState> {
             "/workflows/settings",
             get(workflows::get_settings).put(workflows::update_settings),
         )
+        .route(
+            "/workflows/templates",
+            get(workflows::admin_list_templates).post(workflows::admin_create_template),
+        )
+        .route(
+            "/workflows/templates/{template_id}",
+            put(workflows::admin_update_template),
+        )
         .route("/billing/payment-providers", get(payments::admin_providers))
         .route(
             "/billing/payment-providers/{kind}",
@@ -308,6 +316,18 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/workflow-runs/{{run_id}}/cancel"),
             post(workflows::cancel_run),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/workflow-templates"),
+            get(workflows::list_templates),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/workflows/{{workflow_id}}/schedules"),
+            get(workflows::list_schedules).post(workflows::create_schedule),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/workflow-schedules/{{schedule_id}}"),
+            put(workflows::update_schedule).delete(workflows::remove_schedule),
         )
 }
 

@@ -3166,6 +3166,149 @@
         }
       }
     },
+    "/api/v1/admin/workflows/templates": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Every workflow template, drafts included. Needs `admin.ai.read`.",
+        "operationId": "admin_list_templates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowTemplateView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Add a workflow template. Needs `admin.ai.manage`.",
+        "operationId": "admin_create_template",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowTemplateView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workflows/templates/{template_id}": {
+      "put": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Change a workflow template. Workflows already made from it keep their\ncopy. Needs `admin.ai.manage`.",
+        "operationId": "admin_update_template",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/mfa": {
       "get": {
         "tags": [
@@ -6323,6 +6466,212 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/workflow-schedules/{schedule_id}": {
+      "put": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Change a schedule; from now on it runs as you.",
+        "operationId": "update_schedule",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Remove a schedule. Runs it started stay.",
+        "operationId": "remove_schedule",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/workflow-templates": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Published workflow templates, with this workspace's agent suggested for\neach step where one was made from the step's agent template.",
+        "operationId": "list_templates",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowTemplateChoice"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/workflows": {
       "get": {
         "tags": [
@@ -6763,6 +7112,175 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/workflows/{workflow_id}/schedules": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "A workflow's schedules.",
+        "operationId": "list_schedules",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workflows"
+        ],
+        "summary": "Add a schedule (needs `workflow.manage` and `workflow.run`); it runs\nas you. `409 schedule_limit` at the organization's limit.",
+        "operationId": "create_schedule",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workflow_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleView"
                 }
               }
             }
@@ -9339,6 +9857,14 @@
             ],
             "description": "The last step's answer."
           },
+          "schedule_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The schedule that started it, if any."
+          },
           "started_by_name": {
             "type": [
               "string",
@@ -9367,6 +9893,164 @@
           },
           "workflow_name": {
             "type": "string"
+          }
+        }
+      },
+      "ScheduleInput": {
+        "type": "object",
+        "description": "A schedule, as saved.",
+        "required": [
+          "frequency",
+          "minute",
+          "timezone"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "frequency": {
+            "type": "string",
+            "description": "`hourly`, `daily` or `weekly`."
+          },
+          "hour": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0–23 (daily and weekly)."
+          },
+          "input": {
+            "type": "string",
+            "description": "What each run starts with."
+          },
+          "minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0–59."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "An IANA time zone, such as `Asia/Dhaka`."
+          },
+          "weekday": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 Monday … 7 Sunday (weekly)."
+          }
+        }
+      },
+      "ScheduleList": {
+        "type": "object",
+        "description": "A workflow's schedules.",
+        "required": [
+          "schedules",
+          "can_manage",
+          "max_schedules_per_org"
+        ],
+        "properties": {
+          "can_manage": {
+            "type": "boolean"
+          },
+          "max_schedules_per_org": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Schedules the organization may have in all."
+          },
+          "schedules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleView"
+            }
+          }
+        }
+      },
+      "ScheduleView": {
+        "type": "object",
+        "description": "A schedule, as shown.",
+        "required": [
+          "id",
+          "workflow_id",
+          "input",
+          "frequency",
+          "minute",
+          "hour",
+          "weekday",
+          "timezone",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "frequency": {
+            "type": "string"
+          },
+          "hour": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "input": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last time didn't start a run, such as `too_many_active_runs`,\n`insufficient_credits` or `not_allowed`."
+          },
+          "last_run_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "last_run_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last run's status, while it exists."
+          },
+          "minute": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "next_run_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it runs next (`None` while switched off)."
+          },
+          "run_as_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whose access the runs use."
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "weekday": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "workflow_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -9910,6 +10594,54 @@
           }
         }
       },
+      "TemplateStep": {
+        "type": "object",
+        "description": "A template step.",
+        "required": [
+          "instruction"
+        ],
+        "properties": {
+          "agent_template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent template the step is written for, if any."
+          },
+          "instruction": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplateStepChoice": {
+        "type": "object",
+        "description": "A step of a published workflow template, for one workspace.",
+        "required": [
+          "instruction"
+        ],
+        "properties": {
+          "agent_template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent template the step was written for, if any."
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "suggested_agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "An agent in this workspace made from that agent template."
+          }
+        }
+      },
       "TemplateSummary": {
         "type": "object",
         "description": "The newest version of one template in one language.",
@@ -10421,6 +11153,14 @@
             "items": {
               "$ref": "#/components/schemas/StepInput"
             }
+          },
+          "template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The published template it starts from, if any."
           }
         }
       },
@@ -10466,6 +11206,11 @@
             "format": "int64",
             "description": "Runs started in the last 24 hours, per organization."
           },
+          "max_schedules_per_org": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Schedules per organization."
+          },
           "max_steps": {
             "type": "integer",
             "format": "int64"
@@ -10491,10 +11236,114 @@
             "format": "int64",
             "description": "Runs started in 24 hours, per organization, 1 to 100,000."
           },
+          "max_schedules_per_org": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Schedules per organization, 0 (none) to 1,000."
+          },
           "max_steps": {
             "type": "integer",
             "format": "int64",
             "description": "Most steps in one workflow, 1 to 50."
+          }
+        }
+      },
+      "WorkflowTemplateChoice": {
+        "type": "object",
+        "description": "A published workflow template, to start a workflow from.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "steps"
+        ],
+        "properties": {
+          "description": {
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "object"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateStepChoice"
+            }
+          }
+        }
+      },
+      "WorkflowTemplateInput": {
+        "type": "object",
+        "description": "A new template, or changes to one.",
+        "required": [
+          "name",
+          "steps"
+        ],
+        "properties": {
+          "description": {
+            "type": "object"
+          },
+          "name": {
+            "type": "object"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateStep"
+            }
+          }
+        }
+      },
+      "WorkflowTemplateView": {
+        "type": "object",
+        "description": "A workflow template, as staff see it.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "steps",
+          "published",
+          "sort_order",
+          "updated_at"
+        ],
+        "properties": {
+          "description": {
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "object"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateStep"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

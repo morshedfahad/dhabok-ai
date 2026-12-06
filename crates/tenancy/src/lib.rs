@@ -25,6 +25,7 @@ pub mod payments;
 pub mod slug;
 pub mod teams;
 pub mod tenants;
+pub mod workflow_schedules;
 pub mod workflows;
 pub mod workspaces;
 

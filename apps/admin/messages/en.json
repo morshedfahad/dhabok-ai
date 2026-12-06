@@ -15,6 +15,7 @@
     "bundles": "Bundles",
     "ai": "AI models",
     "agentTemplates": "Agent templates",
+    "workflowTemplates": "Workflow templates",
     "knowledge": "Knowledge",
     "workflows": "Workflows",
     "settings": "Settings",
@@ -730,6 +731,12 @@
     },
     "max_runs_per_day_per_org": {
       "invalid": "Enter a whole number from 1 to 100,000."
+    },
+    "max_schedules_per_org": {
+      "invalid": "Enter a whole number from 0 to 1,000."
+    },
+    "steps": {
+      "invalid": "Every step needs an instruction (up to 4,000 characters), with at most 50 steps."
     }
   },
   "credits": {
@@ -805,6 +812,38 @@
     "maxDailyHint": "1 to 100,000, counted over the last 24 hours.",
     "save": "Save",
     "saving": "Saving…",
+    "saved": "Saved.",
+    "maxSchedules": "Schedules per organization",
+    "maxSchedulesHint": "0 to 1,000. 0 turns schedules off for new ones; existing schedules keep running."
+  },
+  "workflowTemplates": {
+    "title": "Workflow templates",
+    "intro": "Ready-made workflows every organization can start from. Each step can name an agent template, so an organization's agent made from it is picked for the step. Organizations get their own copy, so changing a template doesn't change workflows already made from it.",
+    "empty": "No workflow templates yet.",
+    "publishedBadge": "Published",
+    "draftBadge": "Draft",
+    "stepCount": "{count, plural, one {# step} other {# steps}}",
+    "edit": "Edit {name}",
+    "showSteps": "Show steps",
+    "addTitle": "Add a workflow template",
+    "name": "Name",
+    "description": "Description",
+    "steps": "Steps",
+    "step": "Step {n}",
+    "instruction": "Instruction",
+    "instructionHint": "Use {input} for what the run starts with and {previous} for the previous step's answer.",
+    "agentTemplate": "Agent template",
+    "agentTemplateHint": "Optional. Organizations' agents made from it are suggested for this step.",
+    "anyAgent": "Any agent",
+    "addStep": "Add a step",
+    "removeStep": "Remove step {n}",
+    "order": "Order",
+    "orderHint": "Lower numbers are listed first.",
+    "published": "Published",
+    "publishedHint": "Offered to every organization with Workflows. Drafts are visible only here.",
+    "save": "Save",
+    "saving": "Saving…",
+    "add": "Add template",
     "saved": "Saved."
   },
   "payments": {

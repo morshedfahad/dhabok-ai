@@ -23,6 +23,13 @@ pub struct WorkflowSettings {
     pub max_active_runs_per_org: i64,
     /// Runs started in 24 hours, per organization, 1 to 100,000.
     pub max_runs_per_day_per_org: i64,
+    /// Schedules per organization, 0 (none) to 1,000.
+    #[serde(default = "default_max_schedules")]
+    pub max_schedules_per_org: i64,
+}
+
+const fn default_max_schedules() -> i64 {
+    10
 }
 
 fn invalid(field: &'static str) -> AdminError {
@@ -42,6 +49,9 @@ fn check(input: &WorkflowSettings) -> Result<(), AdminError> {
     if !(1..=100_000).contains(&input.max_runs_per_day_per_org) {
         return Err(invalid("max_runs_per_day_per_org"));
     }
+    if !(0..=1000).contains(&input.max_schedules_per_org) {
+        return Err(invalid("max_schedules_per_org"));
+    }
     Ok(())
 }
 
@@ -57,6 +67,7 @@ async fn read_settings(conn: &mut PgConnection) -> Result<WorkflowSettings, Admi
             max_steps: 10,
             max_active_runs_per_org: 3,
             max_runs_per_day_per_org: 100,
+            max_schedules_per_org: default_max_schedules(),
         }))
 }
 
@@ -119,6 +130,7 @@ mod tests {
             max_steps: a,
             max_active_runs_per_org: b,
             max_runs_per_day_per_org: c,
+            max_schedules_per_org: 10,
         };
         assert!(check(&s(10, 3, 100)).is_ok());
         let field = |r: Result<(), AdminError>| match r {
@@ -129,5 +141,8 @@ mod tests {
         assert_eq!(field(check(&s(51, 3, 100))), "max_steps");
         assert_eq!(field(check(&s(5, 0, 100))), "max_active_runs_per_org");
         assert_eq!(field(check(&s(5, 3, 0))), "max_runs_per_day_per_org");
+        let mut many = s(5, 3, 100);
+        many.max_schedules_per_org = 1001;
+        assert_eq!(field(check(&many)), "max_schedules_per_org");
     }
 }

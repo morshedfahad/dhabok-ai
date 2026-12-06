@@ -316,6 +316,8 @@ export interface RunView {
   output?: string | null;
   error_code?: string | null;
   started_by_name?: string | null;
+  /** The schedule that started it, if any. */
+  schedule_id?: string | null;
   created_at: string;
   finished_at?: string | null;
 }
@@ -338,4 +340,40 @@ export interface RunDetail {
   run: RunView;
   steps: RunStepView[];
   can_cancel: boolean;
+}
+
+export interface ScheduleView {
+  id: string;
+  workflow_id: string;
+  input: string;
+  frequency: "hourly" | "daily" | "weekly";
+  minute: number;
+  hour: number;
+  /** 1 Monday … 7 Sunday. */
+  weekday: number;
+  timezone: string;
+  enabled: boolean;
+  next_run_at?: string | null;
+  last_run_at?: string | null;
+  last_run_id?: string | null;
+  last_run_status?: RunStatus | null;
+  last_error?: string | null;
+  run_as_name?: string | null;
+}
+
+export interface ScheduleList {
+  schedules: ScheduleView[];
+  can_manage: boolean;
+  max_schedules_per_org: number;
+}
+
+export interface WorkflowTemplateChoice {
+  id: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  steps: {
+    instruction: string;
+    agent_template_id?: string | null;
+    suggested_agent_id?: string | null;
+  }[];
 }

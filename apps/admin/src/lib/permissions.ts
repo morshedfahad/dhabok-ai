@@ -37,6 +37,7 @@ export type NavIconName =
   | "agentTemplates"
   | "knowledge"
   | "workflows"
+  | "workflowTemplates"
   | "credits"
   | "payments"
   | "settings"
@@ -61,6 +62,7 @@ export const adminNav: readonly NavItem[] = [
   { id: "bundles", href: "/bundles", permission: P.modulesRead },
   { id: "ai", href: "/ai", permission: P.aiRead },
   { id: "agentTemplates", href: "/agent-templates", permission: P.aiRead },
+  { id: "workflowTemplates", href: "/workflow-templates", permission: P.aiRead },
   { id: "knowledge", href: "/knowledge", permission: P.settingsRead },
   { id: "workflows", href: "/workflows", permission: P.settingsRead },
   { id: "credits", href: "/credits", permission: P.billingRead },

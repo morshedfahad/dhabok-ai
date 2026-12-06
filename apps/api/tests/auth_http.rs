@@ -4440,3 +4440,284 @@ async fn workflows_chain_agents_step_by_step() {
     assert_eq!(runs.as_array().map_or(0, Vec::len), 3);
     assert_eq!(runs[0]["status"], "cancelled");
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn workflow_schedules_and_templates() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let base = format!("/api/v1/tenants/{tenant}/workspaces/{ws}");
+    for module in ["agents", "workflows"] {
+        h.send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+            None,
+        ))
+        .await;
+    }
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+
+    // Templates: an agent template, an agent made from it, and a workflow
+    // template whose step suggests that agent.
+    let (s, _, agent_tpl) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/agent-templates",
+            Some(json!({ "name": { "en": "Writer" }, "instructions": "Write well.", "published": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{agent_tpl}");
+    let (_, _, writer) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/agents"),
+            Some(json!({ "name": "Writer", "instructions": "Write well.", "template_id": id(&agent_tpl) })),
+        ))
+        .await;
+    let (s, _, _) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/workflows/templates",
+            Some(json!({ "name": { "en": "Newsletter" }, "steps": [] })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let template_body = |published: bool| {
+        json!({
+            "name": { "en": "Newsletter", "bn-BD": "নিউজলেটার" },
+            "description": { "en": "Draft a newsletter." },
+            "steps": [{ "instruction": "Draft a newsletter about {{input}}", "agent_template_id": id(&agent_tpl) }],
+            "published": published,
+        })
+    };
+    let (s, _, wf_tpl) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/workflows/templates",
+            Some(template_body(false)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{wf_tpl}");
+    let (_, _, offered) = h
+        .send(get(&format!("{base}/workflow-templates"), &alice))
+        .await;
+    assert_eq!(offered, json!([]));
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/workflows/templates/{}", id(&wf_tpl)),
+            Some(template_body(true)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, offered) = h
+        .send(get(&format!("{base}/workflow-templates"), &alice))
+        .await;
+    assert_eq!(offered[0]["name"]["bn-BD"], "নিউজলেটার");
+    assert_eq!(offered[0]["steps"][0]["suggested_agent_id"], id(&writer));
+    let (s, _, flow) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/workflows"),
+            Some(
+                json!({ "name": "Newsletter", "template_id": id(&wf_tpl), "steps": [
+                { "agent_id": id(&writer), "instruction": "Draft a newsletter about {{input}}" },
+            ] }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{flow}");
+    let flow_id = id(&flow);
+
+    // Next times, in the schedule's own time zone (6 December 2026 is a Sunday).
+    let next = |f: &'static str,
+                minute: i32,
+                hour: i32,
+                weekday: i32,
+                tz: &'static str,
+                after: &'static str| {
+        let pool = h.owner.clone();
+        async move {
+            let at: String = sqlx::query_scalar(
+                "SELECT to_char(workflow_schedule_next($1, $2, $3, $4, $5, $6::timestamptz) AT TIME ZONE 'UTC',
+                                'YYYY-MM-DD HH24:MI')",
+            )
+            .bind(f)
+            .bind(minute)
+            .bind(hour)
+            .bind(weekday)
+            .bind(tz)
+            .bind(after)
+            .fetch_one(&pool)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+            at
+        }
+    };
+    assert_eq!(
+        next("hourly", 15, 0, 1, "UTC", "2026-12-06 10:20Z").await,
+        "2026-12-06 11:15"
+    );
+    assert_eq!(
+        next("daily", 30, 9, 1, "Asia/Dhaka", "2026-12-06 04:00Z").await,
+        "2026-12-07 03:30"
+    );
+    assert_eq!(
+        next("daily", 30, 9, 1, "Asia/Dhaka", "2026-12-06 03:00Z").await,
+        "2026-12-06 03:30"
+    );
+    assert_eq!(
+        next("weekly", 0, 9, 1, "UTC", "2026-12-06 10:00Z").await,
+        "2026-12-07 09:00"
+    );
+    assert_eq!(
+        next("weekly", 0, 9, 7, "UTC", "2026-12-06 10:00Z").await,
+        "2026-12-13 09:00"
+    );
+
+    // Schedules are checked; a good one runs as the person who saved it.
+    let schedules = format!("{base}/workflows/{flow_id}/schedules");
+    let schedule = |tz: &str, enabled: bool| json!({ "input": "tea", "frequency": "daily", "minute": 30, "hour": 9, "timezone": tz, "enabled": enabled });
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &schedules,
+            Some(schedule("Mars/Olympus", true)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(b["error"]["details"]["fields"][0]["field"], "timezone");
+    let (s, _, sched) = h
+        .send(as_alice(
+            "POST",
+            &schedules,
+            Some(schedule("Asia/Dhaka", true)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{sched}");
+    assert!(
+        sched["next_run_at"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("T03:30:00"),
+        "{sched}"
+    );
+    assert!(sched["run_as_name"].is_string());
+    let sched_id = id(&sched);
+
+    // When it is due, the worker starts one run and moves it on.
+    let due = || async {
+        sqlx::query("UPDATE workflow_schedules SET next_run_at = now() - interval '1 hour' WHERE id = $1::uuid")
+            .bind(&sched_id)
+            .execute(&h.owner)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+    };
+    due().await;
+    assert_eq!(
+        dhabok_api::workflow_runner::schedule_pass(&h.pool, 20).await,
+        1
+    );
+    assert_eq!(
+        dhabok_api::workflow_runner::schedule_pass(&h.pool, 20).await,
+        0
+    );
+    let (_, _, runs) = h
+        .send(get(&format!("{base}/workflows/{flow_id}/runs"), &alice))
+        .await;
+    assert_eq!(runs.as_array().map_or(0, Vec::len), 1);
+    assert_eq!(runs[0]["schedule_id"], sched_id);
+    assert_eq!(runs[0]["input"], "tea");
+    let (_, _, list) = h.send(get(&schedules, &alice)).await;
+    assert_eq!(list["schedules"][0]["last_run_id"], runs[0]["id"]);
+    assert_eq!(list["schedules"][0]["last_run_status"], "queued");
+    assert!(list["schedules"][0]["last_error"].is_null());
+
+    // A time that can't start a run keeps the reason.
+    h.send(admin(
+        "PUT",
+        "/api/v1/admin/workflows/settings",
+        Some(json!({ "max_steps": 10, "max_active_runs_per_org": 1, "max_runs_per_day_per_org": 100, "max_schedules_per_org": 1 })),
+    ))
+    .await;
+    due().await;
+    assert_eq!(
+        dhabok_api::workflow_runner::schedule_pass(&h.pool, 20).await,
+        1
+    );
+    let (_, _, list) = h.send(get(&schedules, &alice)).await;
+    assert_eq!(list["schedules"][0]["last_error"], "too_many_active_runs");
+    assert_eq!(list["max_schedules_per_org"], 1);
+    let (s, _, b) = h
+        .send(as_alice("POST", &schedules, Some(schedule("UTC", true))))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(b["error"]["details"]["reason"], "schedule_limit");
+
+    // Switched off: no next time, and nothing runs.
+    let one = format!("{base}/workflow-schedules/{sched_id}");
+    let (s, _, off) = h
+        .send(as_alice("PUT", &one, Some(schedule("Asia/Dhaka", false))))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{off}");
+    assert!(off["next_run_at"].is_null());
+    due().await;
+    assert_eq!(
+        dhabok_api::workflow_runner::schedule_pass(&h.pool, 20).await,
+        0
+    );
+
+    // Outsiders see nothing; removing keeps the runs.
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    let (s, _, _) = h.send(get(&schedules, &bob)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = h.send(as_alice("DELETE", &one, None)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, list) = h.send(get(&schedules, &alice)).await;
+    assert_eq!(list["schedules"], json!([]));
+    let (_, _, runs) = h
+        .send(get(&format!("{base}/workflows/{flow_id}/runs"), &alice))
+        .await;
+    assert_eq!(runs.as_array().map_or(0, Vec::len), 1);
+}

@@ -27,6 +27,7 @@ export function WorkflowSettingsForm({
   const [steps, setSteps] = useState(String(settings.max_steps));
   const [active, setActive] = useState(String(settings.max_active_runs_per_org));
   const [daily, setDaily] = useState(String(settings.max_runs_per_day_per_org));
+  const [schedules, setSchedules] = useState(String(settings.max_schedules_per_org));
   const [saved, setSaved] = useState(false);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -38,6 +39,7 @@ export function WorkflowSettingsForm({
         max_steps: Number(steps),
         max_active_runs_per_org: Number(active),
         max_runs_per_day_per_org: Number(daily),
+        max_schedules_per_org: Number(schedules),
       }),
     );
     if (ok) {
@@ -78,6 +80,15 @@ export function WorkflowSettingsForm({
           value={daily}
           onChange={(e) => setDaily(e.target.value)}
           error={form.fieldError("max_runs_per_day_per_org")}
+        />
+        <TextField
+          id="max_schedules_per_org"
+          label={t("maxSchedules")}
+          hint={t("maxSchedulesHint")}
+          inputMode="numeric"
+          value={schedules}
+          onChange={(e) => setSchedules(e.target.value)}
+          error={form.fieldError("max_schedules_per_org")}
         />
       </fieldset>
       {canManage ? (

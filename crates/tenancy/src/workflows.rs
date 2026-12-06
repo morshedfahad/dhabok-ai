@@ -49,6 +49,13 @@ pub struct WorkflowRules {
     pub max_active_runs_per_org: i64,
     /// Runs started in the last 24 hours, per organization.
     pub max_runs_per_day_per_org: i64,
+    /// Schedules per organization.
+    #[serde(default = "default_max_schedules")]
+    pub max_schedules_per_org: i64,
+}
+
+const fn default_max_schedules() -> i64 {
+    10
 }
 
 /// A step as saved.
@@ -97,6 +104,9 @@ pub struct WorkflowInput {
     #[serde(default)]
     pub description: String,
     pub steps: Vec<StepInput>,
+    /// The published template it starts from, if any.
+    #[serde(default)]
+    pub template_id: Option<Uuid>,
 }
 
 /// Changes to a workflow.
@@ -128,6 +138,8 @@ pub struct RunView {
     pub output: Option<String>,
     pub error_code: Option<String>,
     pub started_by_name: Option<String>,
+    /// The schedule that started it, if any.
+    pub schedule_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -177,10 +189,11 @@ pub async fn rules(conn: &mut PgConnection) -> Result<WorkflowRules, TenancyErro
             max_steps: 10,
             max_active_runs_per_org: 3,
             max_runs_per_day_per_org: 100,
+            max_schedules_per_org: default_max_schedules(),
         }))
 }
 
-async fn open(
+pub(crate) async fn open(
     pool: &PgPool,
     actor: Uuid,
     tenant_id: Uuid,
@@ -197,7 +210,7 @@ async fn open(
     Ok((tx, access))
 }
 
-fn plain(text: &str, max: usize, field: &'static str) -> Result<String, TenancyError> {
+pub(crate) fn plain(text: &str, max: usize, field: &'static str) -> Result<String, TenancyError> {
     let text = text.trim();
     if text.chars().count() > max
         || text
@@ -360,6 +373,93 @@ pub async fn get(
     Ok(view)
 }
 
+/// A step of a published workflow template, for one workspace.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct TemplateStepChoice {
+    pub instruction: String,
+    /// The agent template the step was written for, if any.
+    pub agent_template_id: Option<Uuid>,
+    /// An agent in this workspace made from that agent template.
+    pub suggested_agent_id: Option<Uuid>,
+}
+
+/// A published workflow template, to start a workflow from.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct WorkflowTemplateChoice {
+    pub id: Uuid,
+    #[schema(value_type = Object)]
+    pub name: crate::modules::Localized,
+    #[schema(value_type = Object)]
+    pub description: crate::modules::Localized,
+    pub steps: Vec<TemplateStepChoice>,
+}
+
+/// A template as stored: id, name, description, steps.
+type TemplateRow = (
+    Uuid,
+    sqlx::types::Json<crate::modules::Localized>,
+    sqlx::types::Json<crate::modules::Localized>,
+    sqlx::types::Json<Vec<TemplateStep>>,
+);
+
+#[derive(Deserialize)]
+struct TemplateStep {
+    instruction: String,
+    #[serde(default)]
+    agent_template_id: Option<Uuid>,
+}
+
+/// Published workflow templates, with an agent of this workspace suggested
+/// for each step where one was made from the step's agent template.
+///
+/// # Errors
+/// `NotFound`; `ModuleNotEnabled`; database errors.
+pub async fn templates(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+) -> Result<Vec<WorkflowTemplateChoice>, TenancyError> {
+    let (mut tx, _) = open(pool, actor, tenant_id, workspace_id).await?;
+    let rows: Vec<TemplateRow> = sqlx::query_as(
+        "SELECT id, name, description, steps FROM workflow_templates
+          WHERE published ORDER BY sort_order, created_at",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let made: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (v.template_id) v.template_id, a.id
+           FROM agent_versions v
+           JOIN agents a ON a.tenant_id = v.tenant_id AND a.id = v.agent_id
+          WHERE a.tenant_id = $1 AND a.workspace_id = $2 AND v.template_id IS NOT NULL
+          ORDER BY v.template_id, a.created_at",
+    )
+    .bind(tenant_id)
+    .bind(workspace_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, name, description, steps)| WorkflowTemplateChoice {
+            id,
+            name: name.0,
+            description: description.0,
+            steps: steps
+                .0
+                .into_iter()
+                .map(|s| TemplateStepChoice {
+                    suggested_agent_id: s
+                        .agent_template_id
+                        .and_then(|t| made.iter().find(|(m, _)| *m == t).map(|(_, a)| *a)),
+                    instruction: s.instruction,
+                    agent_template_id: s.agent_template_id,
+                })
+                .collect(),
+        })
+        .collect())
+}
+
 async fn insert_version(
     tx: &mut Transaction<'static, Postgres>,
     tenant_id: Uuid,
@@ -403,10 +503,21 @@ pub async fn create(
         return Err(TenancyError::Forbidden);
     }
     let steps = check_steps(&mut tx, tenant_id, workspace_id, &input.steps).await?;
+    if let Some(template) = input.template_id {
+        let ok: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM workflow_templates WHERE id = $1 AND published)",
+        )
+        .bind(template)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !ok {
+            return Err(TenancyError::field("template_id", "invalid"));
+        }
+    }
     let id = Uuid::now_v7();
     let inserted = sqlx::query(
-        "INSERT INTO workflows (id, tenant_id, workspace_id, name, description, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        "INSERT INTO workflows (id, tenant_id, workspace_id, name, description, created_by, template_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (tenant_id, workspace_id, name) DO NOTHING",
     )
     .bind(id)
@@ -415,6 +526,7 @@ pub async fn create(
     .bind(&name)
     .bind(&description)
     .bind(actor)
+    .bind(input.template_id)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -431,7 +543,7 @@ pub async fn create(
             action: "workflow.created",
             target_type: "workflow",
             target_id: Some(id.to_string()),
-            metadata: json!({ "name": name, "steps": steps.len() }),
+            metadata: json!({ "name": name, "steps": steps.len(), "template_id": input.template_id }),
         },
         meta,
     )
@@ -524,7 +636,7 @@ pub async fn update(
 
 const RUN_SELECT: &str = "SELECT r.id, r.workflow_id, w.name AS workflow_name, r.version, r.input,
         r.status, r.step_count, r.steps_done, r.output, r.error_code,
-        u.display_name AS started_by_name, r.created_at, r.finished_at, r.started_by
+        u.display_name AS started_by_name, r.schedule_id, r.created_at, r.finished_at, r.started_by
    FROM workflow_runs r
    JOIN workflows w ON w.tenant_id = r.tenant_id AND w.id = r.workflow_id
    LEFT JOIN users u ON u.id = r.started_by
@@ -543,9 +655,87 @@ fn run_view(r: &PgRow) -> Result<RunView, sqlx::Error> {
         output: r.try_get("output")?,
         error_code: r.try_get("error_code")?,
         started_by_name: r.try_get("started_by_name")?,
+        schedule_id: r.try_get("schedule_id")?,
         created_at: r.try_get("created_at")?,
         finished_at: r.try_get("finished_at")?,
     })
+}
+
+/// Starts a run inside the caller's transaction, after the run permission,
+/// credits and the organization's limits.
+pub(crate) async fn insert_run(
+    tx: &mut Transaction<'static, Postgres>,
+    access: &Access,
+    workspace_id: Uuid,
+    workflow_id: Uuid,
+    input: &str,
+    schedule_id: Option<Uuid>,
+    meta: &RequestMeta,
+) -> Result<Uuid, TenancyError> {
+    let tenant_id = access.tenant_id;
+    let actor = access.user_id;
+    if !access.can_in(Permission::WorkflowRun, workspace_id) {
+        return Err(TenancyError::Forbidden);
+    }
+    crate::credits::require_credits(&mut *tx, tenant_id).await?;
+    // One start at a time per organization, so the limits hold.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('workflow-runs:' || $1::text, 0))")
+        .bind(tenant_id)
+        .execute(&mut **tx)
+        .await?;
+    let rules = rules(&mut *tx).await?;
+    let (active, today): (i64, i64) = sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE status IN ('queued', 'running')),
+                count(*) FILTER (WHERE created_at > now() - interval '24 hours')
+           FROM workflow_runs WHERE tenant_id = $1",
+    )
+    .bind(tenant_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    if active >= rules.max_active_runs_per_org {
+        return Err(TenancyError::Conflict("too_many_active_runs"));
+    }
+    if today >= rules.max_runs_per_day_per_org {
+        return Err(TenancyError::Conflict("daily_run_limit"));
+    }
+    let id = Uuid::now_v7();
+    let inserted = sqlx::query(
+        "INSERT INTO workflow_runs (id, tenant_id, workspace_id, workflow_id, version, input,
+                                    step_count, started_by, schedule_id)
+         SELECT $1, w.tenant_id, w.workspace_id, w.id, w.current_version, $5,
+                jsonb_array_length(v.steps), $6, $7
+           FROM workflows w
+           JOIN workflow_versions v ON v.workflow_id = w.id AND v.version = w.current_version
+          WHERE w.tenant_id = $2 AND w.workspace_id = $3 AND w.id = $4",
+    )
+    .bind(id)
+    .bind(tenant_id)
+    .bind(workspace_id)
+    .bind(workflow_id)
+    .bind(input)
+    .bind(actor)
+    .bind(schedule_id)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return Err(TenancyError::NotFound);
+    }
+    audit::record(
+        tx,
+        Event {
+            tenant_id,
+            workspace_id: Some(workspace_id),
+            actor_user_id: Some(actor),
+            action: "workflow.run_started",
+            target_type: "workflow_run",
+            target_id: Some(id.to_string()),
+            metadata: json!({ "workflow_id": workflow_id, "schedule_id": schedule_id }),
+        },
+        meta,
+    )
+    .await?;
+    Ok(id)
 }
 
 /// Starts a run of a workflow's current version (needs `workflow.run`).
@@ -565,63 +755,13 @@ pub async fn start_run(
 ) -> Result<RunView, TenancyError> {
     let input = plain(input, INPUT_MAX, "input")?;
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
-    if !access.can_in(Permission::WorkflowRun, workspace_id) {
-        return Err(TenancyError::Forbidden);
-    }
-    crate::credits::require_credits(&mut tx, tenant_id).await?;
-    // One start at a time per organization, so the limits hold.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('workflow-runs:' || $1::text, 0))")
-        .bind(tenant_id)
-        .execute(&mut *tx)
-        .await?;
-    let rules = rules(&mut tx).await?;
-    let (active, today): (i64, i64) = sqlx::query_as(
-        "SELECT count(*) FILTER (WHERE status IN ('queued', 'running')),
-                count(*) FILTER (WHERE created_at > now() - interval '24 hours')
-           FROM workflow_runs WHERE tenant_id = $1",
-    )
-    .bind(tenant_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if active >= rules.max_active_runs_per_org {
-        return Err(TenancyError::Conflict("too_many_active_runs"));
-    }
-    if today >= rules.max_runs_per_day_per_org {
-        return Err(TenancyError::Conflict("daily_run_limit"));
-    }
-    let id = Uuid::now_v7();
-    let inserted = sqlx::query(
-        "INSERT INTO workflow_runs (id, tenant_id, workspace_id, workflow_id, version, input,
-                                    step_count, started_by)
-         SELECT $1, w.tenant_id, w.workspace_id, w.id, w.current_version, $5,
-                jsonb_array_length(v.steps), $6
-           FROM workflows w
-           JOIN workflow_versions v ON v.workflow_id = w.id AND v.version = w.current_version
-          WHERE w.tenant_id = $2 AND w.workspace_id = $3 AND w.id = $4",
-    )
-    .bind(id)
-    .bind(tenant_id)
-    .bind(workspace_id)
-    .bind(workflow_id)
-    .bind(&input)
-    .bind(actor)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if inserted == 0 {
-        return Err(TenancyError::NotFound);
-    }
-    audit::record(
+    let id = insert_run(
         &mut tx,
-        Event {
-            tenant_id,
-            workspace_id: Some(workspace_id),
-            actor_user_id: Some(actor),
-            action: "workflow.run_started",
-            target_type: "workflow_run",
-            target_id: Some(id.to_string()),
-            metadata: json!({ "workflow_id": workflow_id }),
-        },
+        &access,
+        workspace_id,
+        workflow_id,
+        &input,
+        None,
         meta,
     )
     .await?;
