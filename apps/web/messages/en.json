@@ -261,7 +261,10 @@
     "useKnowledgeHint": "The agent gets the passages that match each question from the Knowledge tab, and names its sources.",
     "knowledge": "Documents",
     "knowledgeOn": "Answers from the workspace's documents",
-    "knowledgeOff": "Doesn't use documents"
+    "knowledgeOff": "Doesn't use documents",
+    "tools": "Tools",
+    "toolsHint": "Web services this agent may call while it answers, such as looking up today's weather. Up to {max}.",
+    "toolOff": "A tool that has been switched off. Untick it to remove it."
   },
   "roles": {
     "tenant_owner": "Owner",
@@ -373,6 +376,10 @@
     },
     "timezone": {
       "invalid": "Choose a time zone from the list."
+    },
+    "tool_ids": {
+      "invalid": "One of the chosen tools isn't available any more. Untick it and try again.",
+      "too_many": "Choose fewer tools."
     }
   },
   "chat": {
@@ -629,5 +636,9 @@
       "not_allowed": "Last time it didn't run: the person it runs as no longer has access. Save it again to run as you.",
       "other": "Last time it didn't run. It will try again next time."
     }
+  },
+  "tools": {
+    "used": "Used:",
+    "failed": "failed"
   }
 }

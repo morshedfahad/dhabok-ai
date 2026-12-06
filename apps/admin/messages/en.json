@@ -16,6 +16,7 @@
     "ai": "AI models",
     "agentTemplates": "Agent templates",
     "workflowTemplates": "Workflow templates",
+    "tools": "Tools",
     "knowledge": "Knowledge",
     "workflows": "Workflows",
     "settings": "Settings",
@@ -737,6 +738,37 @@
     },
     "steps": {
       "invalid": "Every step needs an instruction (up to 4,000 characters), with at most 50 steps."
+    },
+    "summary": {
+      "invalid": "Enter a summary (up to 400 characters).",
+      "missing_default_language": "Enter a summary in the default language."
+    },
+    "method": {
+      "invalid": "Choose GET or POST."
+    },
+    "url_template": {
+      "invalid": "Enter an https:// address. Every {parameter} in it must be a required parameter."
+    },
+    "parameters": {
+      "invalid": "Check the parameters: each needs a unique lower-case name and a type."
+    },
+    "secret_header": {
+      "invalid": "Use letters, digits and - only, like X-Api-Key (not a standard header)."
+    },
+    "secret_value": {
+      "invalid": "Enter the secret key for this header (up to 4,096 characters)."
+    },
+    "allowed_domains": {
+      "invalid": "Enter domain names only, like api.example.com (no https:// or paths)."
+    },
+    "max_calls_per_answer": {
+      "invalid": "Enter a whole number from 1 to 20."
+    },
+    "timeout_seconds": {
+      "invalid": "Enter a whole number from 1 to 60."
+    },
+    "max_response_kb": {
+      "invalid": "Enter a whole number from 1 to 1,024."
     }
   },
   "credits": {
@@ -905,5 +937,66 @@
       "cancelled": "Cancelled",
       "other": "Unknown"
     }
+  },
+  "tools": {
+    "title": "Tools",
+    "intro": "Web tools agents can call while they answer, such as a weather or order-lookup service. Organizations need the Tools module, and each agent chooses its tools. Every call is recorded.",
+    "settings": "Allowed sites and limits",
+    "noDomains": "No sites are allowed yet, so every tool call is refused. Add the domains your tools use.",
+    "domains": "Allowed domains",
+    "domainsHint": "One per line, like api.example.com. A domain also allows the names below it. Tools can only reach these sites, and never private networks.",
+    "maxCalls": "Tool calls per answer",
+    "maxCallsHint": "1 to 20.",
+    "timeout": "Longest wait for a site (seconds)",
+    "timeoutHint": "1 to 60.",
+    "maxSize": "Largest answer read from a site (KB)",
+    "maxSizeHint": "1 to 1,024. Longer answers are cut short.",
+    "listTitle": "Tools",
+    "empty": "No tools yet.",
+    "onBadge": "On",
+    "offBadge": "Off",
+    "paramCount": "{count, plural, =0 {No parameters} one {# parameter} other {# parameters}}",
+    "hasSecret": "Secret key sent in {header}",
+    "edit": "Change {name}",
+    "addTitle": "Add a tool",
+    "key": "Key",
+    "keyHint": "What the AI model calls it by: lower-case letters, digits and _, starting with a letter. Example: weather_now.",
+    "name": "Name",
+    "summary": "Summary for customers",
+    "description": "What it does (told to the AI model)",
+    "descriptionHint": "Say what the tool returns and when to use it. Up to 1,000 characters.",
+    "method": "Method",
+    "methodHint": "GET sends the parameters in the address; POST sends them as JSON.",
+    "url": "Address",
+    "urlHint": "Must start with https://. Put a parameter in the path with braces, like {example}. Path parameters must be required.",
+    "parameters": "Parameters",
+    "parametersHint": "What the AI model fills in. Up to 20.",
+    "parameter": "Parameter {n}",
+    "removeParameter": "Remove parameter {n}",
+    "addParameter": "Add a parameter",
+    "paramName": "Name",
+    "paramNameHint": "Lower-case letters, digits and _.",
+    "paramType": "Type",
+    "paramDescription": "What it is",
+    "paramRequired": "Required",
+    "types": {
+      "string": "Text",
+      "number": "Number",
+      "integer": "Whole number",
+      "boolean": "Yes or no"
+    },
+    "secretHeader": "Secret header (optional)",
+    "secretHeaderHint": "A header to send an API key in, like X-Api-Key. Leave empty for none.",
+    "secretValue": "Secret key",
+    "secretValueHint": "Stored encrypted and never shown again.",
+    "secretKeepHint": "A key is saved. Leave empty to keep it, or enter a new one to replace it.",
+    "order": "Order",
+    "orderHint": "Lower numbers come first.",
+    "enabled": "Switched on",
+    "enabledHint": "Agents can only use tools that are switched on.",
+    "add": "Add tool",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved."
   }
 }

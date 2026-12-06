@@ -224,17 +224,17 @@ pub async fn test_model(
     };
     let request = ai::ChatRequest {
         messages: vec![
-            ai::Message {
-                role: ai::Role::System,
-                content: "You are checking that a connection works. Answer in one short line."
-                    .to_owned(),
-            },
-            ai::Message {
-                role: ai::Role::User,
-                content: "Say hello in English and in Bangla.".to_owned(),
-            },
+            ai::Message::new(
+                ai::Role::System,
+                "You are checking that a connection works. Answer in one short line.".to_owned(),
+            ),
+            ai::Message::new(
+                ai::Role::User,
+                "Say hello in English and in Bangla.".to_owned(),
+            ),
         ],
         max_output_tokens: 1024,
+        tools: Vec::new(),
     };
     let started = Instant::now();
     let outcome = if target.kind == "embedding" {
@@ -258,6 +258,7 @@ pub async fn test_model(
                     output_tokens: 0,
                 },
                 finish_reason: None,
+                tool_calls: Vec::new(),
             })
     } else {
         target

@@ -1835,7 +1835,7 @@ async fn modules_bundles_and_entitlements() {
         .as_array()
         .map(|a| a.iter().filter_map(|m| m["key"].as_str()).collect())
         .unwrap_or_default();
-    assert_eq!(keys, ["agents", "knowledge", "workflows"]);
+    assert_eq!(keys, ["agents", "knowledge", "workflows", "tools"]);
     assert_eq!(body["modules"][0]["enabled"], false);
     assert_eq!(body["modules"][0]["name"]["bn-BD"], "এজেন্ট");
     let (_, _, nav) = h
@@ -2007,7 +2007,8 @@ async fn modules_bundles_and_entitlements() {
     assert_eq!(modules[0]["available"], false);
     assert_eq!(modules[0]["tenant_count"], 2);
     assert_eq!(modules[2]["shipped"], true);
-    assert_eq!(modules[3]["shipped"], false);
+    assert_eq!(modules[3]["shipped"], true);
+    assert_eq!(modules[4]["shipped"], false);
     assert_eq!(h.send(switch(true)).await.0, StatusCode::NO_CONTENT);
     assert!(check(tenancy::modules::keys::AGENTS).await);
 
@@ -2133,7 +2134,32 @@ async fn fake_azure() -> String {
         if body["max_completion_tokens"] != 1024 {
             // Workflow steps: the last message decides. "BUSY" makes the
             // provider busy; otherwise the reply echoes it, upper-cased.
+            // With tools: "WEATHER" asks for the first tool (city Dhaka);
+            // a tool's result is answered with "Tool said: …".
             let messages = body["messages"].as_array().cloned().unwrap_or_default();
+            let last_message = messages.last().cloned().unwrap_or_default();
+            if last_message["role"] == "tool" {
+                return axum::Json(json!({
+                    "choices": [{ "message": { "role": "assistant", "content": format!("Tool said: {}", last_message["content"].as_str().unwrap_or_default()) }, "finish_reason": "stop" }],
+                    "usage": { "prompt_tokens": 50, "completion_tokens": 10 }
+                }))
+                .into_response();
+            }
+            if let Some(tool) = body["tools"][0]["function"]["name"].as_str()
+                && last_message["content"]
+                    .as_str()
+                    .is_some_and(|c| c.contains("WEATHER"))
+            {
+                assert_eq!(body["tools"][0]["type"], "function");
+                return axum::Json(json!({
+                    "choices": [{ "message": { "role": "assistant", "content": null, "tool_calls": [{
+                        "id": "call_1", "type": "function",
+                        "function": { "name": tool, "arguments": "{\"city\": \"Dhaka\"}" }
+                    }] }, "finish_reason": "tool_calls" }],
+                    "usage": { "prompt_tokens": 50, "completion_tokens": 10 }
+                }))
+                .into_response();
+            }
             let last = messages
                 .last()
                 .and_then(|m| m["content"].as_str())
@@ -4306,8 +4332,16 @@ async fn workflows_chain_agents_step_by_step() {
     let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
         .unwrap_or_else(|e| panic!("{e}"));
     let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
-    let pass =
-        || dhabok_api::workflow_runner::run_pass(&h.pool, &h.admin_pool, &secrets, &http, 10);
+    let pass = || {
+        dhabok_api::workflow_runner::run_pass(
+            &h.pool,
+            &h.admin_pool,
+            &secrets,
+            &http,
+            ai::endpoint::EndpointPolicy::AllowLocalForTests,
+            10,
+        )
+    };
 
     let (s, _, run) = h
         .send(as_alice(
@@ -4720,4 +4754,280 @@ async fn workflow_schedules_and_templates() {
         .send(get(&format!("{base}/workflows/{flow_id}/runs"), &alice))
         .await;
     assert_eq!(runs.as_array().map_or(0, Vec::len), 1);
+}
+
+/// A web tool on this machine: `GET /weather/{city}` answers when the
+/// `X-Api-Key` header is right.
+async fn fake_tool_site() -> String {
+    async fn weather(
+        headers: HeaderMap,
+        axum::extract::Path(city): axum::extract::Path<String>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse as _;
+        if headers.get("x-api-key").and_then(|v| v.to_str().ok()) != Some("tool-secret-1") {
+            return (StatusCode::UNAUTHORIZED, "no key").into_response();
+        }
+        axum::Json(json!({ "city": city, "temp_c": 31 })).into_response()
+    }
+    let app = axum::Router::new().route("/weather/{city}", axum::routing::get(weather));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn agents_call_web_tools() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let site = fake_tool_site().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+
+    // Staff set up a tool: the address and parameters are checked.
+    let tool = |url: &str| {
+        json!({
+            "key": "weather", "name": { "en": "Weather" }, "summary": { "en": "Today's weather" },
+            "description": "The weather in a city now.", "method": "GET",
+            "url_template": url,
+            "parameters": [{ "name": "city", "type": "string", "description": "City name", "required": true }],
+            "secret_header": "X-Api-Key", "secret_value": "tool-secret-1", "enabled": true,
+        })
+    };
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools",
+            Some(tool("http://example.com/{city}")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert_eq!(b["error"]["details"]["fields"][0]["field"], "url_template");
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools",
+            Some(tool(&format!("{site}/weather/{{town}}"))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, created) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools",
+            Some(tool(&format!("{site}/weather/{{city}}"))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+    assert_eq!(created["has_secret"], true);
+    assert!(!created.to_string().contains("tool-secret-1"));
+    let tool_id = id(&created);
+    let (s, _, _) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools",
+            Some(tool(&format!("{site}/weather/{{city}}"))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    // Changing it without a secret keeps the saved one.
+    let mut changed = tool(&format!("{site}/weather/{{city}}"));
+    changed["secret_value"] = json!("");
+    changed["description"] = json!("The weather in a city right now.");
+    let (s, _, saved) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tools/{tool_id}"),
+            Some(changed),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(saved["has_secret"], true);
+    // Customers can't read secrets, even from the database.
+    assert!(
+        sqlx::query("SELECT secret_sealed FROM tools")
+            .fetch_all(&h.pool)
+            .await
+            .is_err()
+    );
+
+    // Without the tools module, agents aren't offered tools.
+    h.send(admin(
+        "PUT",
+        &format!("/api/v1/admin/tenants/{tenant}/modules/agents"),
+        None,
+    ))
+    .await;
+    let (_, _, options) = h
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/agent-options"),
+            &alice,
+        ))
+        .await;
+    assert_eq!(options["tools"], json!([]));
+    h.send(admin(
+        "PUT",
+        &format!("/api/v1/admin/tenants/{tenant}/modules/tools"),
+        None,
+    ))
+    .await;
+    let (_, _, options) = h
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/agent-options"),
+            &alice,
+        ))
+        .await;
+    assert_eq!(options["tools"][0]["id"], tool_id.as_str(), "{options}");
+
+    let agents = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents");
+    let (s, _, _) = h
+        .send(as_alice(
+            "POST",
+            &agents,
+            Some(json!({ "name": "Bad", "instructions": "x", "tool_ids": [tenant] })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &agents,
+            Some(json!({ "name": "Helper", "instructions": "Be brief.", "tool_ids": [tool_id] })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{agent}");
+    assert_eq!(agent["tool_ids"][0], tool_id.as_str());
+    let chat = |message: &str| {
+        as_alice(
+            "POST",
+            &format!("{agents}/{}/chat", id(&agent)),
+            Some(json!({ "message": message })),
+        )
+    };
+    let done = |text: &str| {
+        text.split("event: done\ndata: ")
+            .nth(1)
+            .and_then(|d| d.lines().next())
+            .and_then(|d| serde_json::from_str::<Value>(d).ok())
+            .unwrap_or_default()
+    };
+
+    // The site isn't on the allowed list yet: the call fails, the model is
+    // told, and the call is kept.
+    let (s, _, text) = h.send_text(chat("WEATHER in Dhaka?")).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    let reply = done(&text);
+    assert!(
+        reply["message"]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("not on the allowed list"),
+        "{text}"
+    );
+    assert_eq!(reply["message"]["tools_used"][0]["key"], "weather");
+    assert_eq!(reply["message"]["tools_used"][0]["status"], "error");
+
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/tools/settings",
+            Some(json!({ "allowed_domains": ["https://x"], "max_calls_per_answer": 5, "timeout_seconds": 10, "max_response_kb": 64 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/tools/settings",
+            Some(json!({ "allowed_domains": ["127.0.0.1"], "max_calls_per_answer": 5, "timeout_seconds": 10, "max_response_kb": 64 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+
+    // Allowed: the tool is called with its secret, and the reply uses it.
+    let (_, _, text) = h.send_text(chat("WEATHER in Dhaka?")).await;
+    let reply = done(&text);
+    let content = reply["message"]["content"].as_str().unwrap_or_default();
+    assert!(content.contains("\"temp_c\":31"), "{text}");
+    assert!(content.contains("Dhaka"), "{text}");
+    assert_eq!(reply["message"]["tools_used"][0]["status"], "ok");
+    assert!(text.contains("event: delta"), "{text}");
+    // A message that needs no tool is answered directly.
+    let (_, _, text) = h.send_text(chat("hello")).await;
+    assert_eq!(done(&text)["message"]["tools_used"], json!([]), "{text}");
+
+    let calls: Vec<(String, Option<String>, Option<i32>, Value)> = sqlx::query_as(
+        "SELECT status, error_code, http_status, arguments FROM tool_calls
+          WHERE tenant_id = $1::uuid ORDER BY created_at",
+    )
+    .bind(&tenant)
+    .fetch_all(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].1.as_deref(), Some("domain_not_allowed"));
+    assert_eq!(calls[1].0, "ok");
+    assert_eq!(calls[1].2, Some(200));
+    assert_eq!(calls[1].3, json!({ "city": "Dhaka" }));
+    // Both rounds of each answer were charged as one reply.
+    let usage: Vec<(i32, i32)> = sqlx::query_as(
+        "SELECT input_tokens, output_tokens FROM ai_usage WHERE tenant_id = $1::uuid ORDER BY created_at",
+    )
+    .bind(&tenant)
+    .fetch_all(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(usage[1], (100, 20));
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM platform_audit_events WHERE action LIKE 'tool.%' OR action = 'settings.tools.updated'",
+    )
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(audited, 3);
 }

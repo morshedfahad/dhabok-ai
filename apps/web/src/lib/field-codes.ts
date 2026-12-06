@@ -25,5 +25,6 @@ export const webFieldCodes: FieldCodes = {
   steps: ["required", "too_many", "instruction_required", "agent_missing", "invalid"],
   template_id: ["invalid"],
   timezone: ["invalid"],
+  tool_ids: ["invalid", "too_many"],
   weekday: ["invalid"],
 };

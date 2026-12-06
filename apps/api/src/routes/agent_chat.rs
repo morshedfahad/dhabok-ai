@@ -5,7 +5,7 @@
 //! - `start`: `{ "conversation_id", "message" }` (the stored message);
 //! - `delta`: `{ "text" }`, a piece of the reply;
 //! - `done`: `{ "message" }`, the stored reply (with its `sources` when the
-//!   agent answers from the workspace's documents);
+//!   agent answers from the workspace's documents, and `tools_used`);
 //! - `error`: `{ "code", "message" }`, the stored failed reply (`code` is
 //!   `no_model`, `rate_limited`, `unavailable`, …).
 //!
@@ -198,67 +198,75 @@ async fn answer(
             Err(())
         }
     };
-    let (text, model_id, usage, error): (String, Option<Uuid>, ai::TokenUsage, Option<String>) =
-        match target {
-            Err(()) => (
-                String::new(),
-                None,
-                ai::TokenUsage::default(),
-                Some("unavailable".into()),
-            ),
-            Ok(None) => (
-                String::new(),
-                None,
-                ai::TokenUsage::default(),
-                Some("no_model".into()),
-            ),
-            Ok(Some(t)) => {
-                let mut messages = vec![ai::Message {
-                    role: ai::Role::System,
-                    content: prepared.instructions.clone(),
-                }];
-                if let Some(passages) = &prepared.passages {
-                    messages.push(ai::Message {
-                        role: ai::Role::System,
-                        content: chat::knowledge_prompt(passages),
-                    });
-                }
-                messages.extend(prepared.history.iter().map(|(role, content)| ai::Message {
-                    role: if role == "assistant" {
+    let (answer, model_id) = match target {
+        Err(()) => (
+            crate::tool_loop::Answer {
+                error: Some("unavailable".into()),
+                ..Default::default()
+            },
+            None,
+        ),
+        Ok(None) => (
+            crate::tool_loop::Answer {
+                error: Some("no_model".into()),
+                ..Default::default()
+            },
+            None,
+        ),
+        Ok(Some(t)) => {
+            let mut messages = vec![ai::Message::new(
+                ai::Role::System,
+                prepared.instructions.clone(),
+            )];
+            if let Some(passages) = &prepared.passages {
+                messages.push(ai::Message::new(
+                    ai::Role::System,
+                    chat::knowledge_prompt(passages),
+                ));
+            }
+            messages.extend(prepared.history.iter().map(|(role, content)| {
+                ai::Message::new(
+                    if role == "assistant" {
                         ai::Role::Assistant
                     } else {
                         ai::Role::User
                     },
-                    content: content.clone(),
-                }));
-                let request = ai::ChatRequest {
-                    messages,
-                    max_output_tokens: t.max_output_tokens,
-                };
-                let outcome = t
-                    .target
-                    .client
-                    .stream(&auth.ai_http, &t.target.deployment, &request, |piece| {
-                        let _ = tx.send(event("delta", &json!({ "text": piece })));
-                    })
-                    .await;
-                match outcome {
-                    Ok(c) if c.text.trim().is_empty() => (
-                        String::new(),
-                        Some(t.target.model_id),
-                        c.usage,
-                        Some("empty_reply".into()),
-                    ),
-                    Ok(c) => (c.text, Some(t.target.model_id), c.usage, None),
-                    Err(e) => (
-                        String::new(),
-                        Some(t.target.model_id),
-                        ai::TokenUsage::default(),
-                        Some(e.code().to_owned()),
-                    ),
-                }
-            }
-        };
+                    content.clone(),
+                )
+            }));
+            let request = ai::ChatRequest {
+                messages,
+                max_output_tokens: t.max_output_tokens,
+                tools: Vec::new(),
+            };
+            let tools = crate::tool_loop::load(
+                &auth.admin_pool,
+                &auth.secrets,
+                auth.ai_endpoints,
+                &prepared.tool_ids,
+            )
+            .await;
+            let answer = crate::tool_loop::answer(
+                &auth.ai_http,
+                &t.target,
+                request,
+                tools.as_ref(),
+                true,
+                |piece| {
+                    let _ = tx.send(event("delta", &json!({ "text": piece })));
+                },
+            )
+            .await;
+            (answer, Some(t.target.model_id))
+        }
+    };
+    let crate::tool_loop::Answer {
+        text,
+        usage,
+        error,
+        tools_used,
+        calls,
+    } = answer;
     let latency = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
     // Sources only for a reply that was written from them.
     let sources = match (&prepared.passages, &error) {
@@ -280,6 +288,9 @@ async fn answer(
             latency_ms: latency,
             error: error.as_deref(),
             sources: &sources,
+            tools_used: &tools_used,
+            tool_calls: &calls,
+            agent_id: prepared.agent_id,
         },
     )
     .await;

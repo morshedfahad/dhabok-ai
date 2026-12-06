@@ -29,6 +29,7 @@ pub mod roles;
 pub mod settings;
 pub mod templates;
 pub mod tenants;
+pub mod tools;
 pub mod users;
 pub mod workflow_templates;
 pub mod workflows;

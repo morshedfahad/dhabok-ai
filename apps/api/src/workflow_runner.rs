@@ -24,6 +24,7 @@ pub async fn run_pass(
     admin_pool: &PgPool,
     secrets: &SecretBox,
     http: &ai::HttpClient,
+    policy: ai::endpoint::EndpointPolicy,
     max: usize,
 ) -> usize {
     let mut done = 0;
@@ -38,7 +39,7 @@ pub async fn run_pass(
         };
         match workflows::load_step(pool, &claim).await {
             Ok(Some(job)) => {
-                let result = run_step(pool, admin_pool, secrets, http, &claim, job).await;
+                let result = run_step(pool, admin_pool, secrets, http, policy, &claim, job).await;
                 tracing::info!(run = %claim.run_id, ?result, "workflow step");
             }
             Ok(None) => {}
@@ -84,6 +85,7 @@ async fn run_step(
     admin_pool: &PgPool,
     secrets: &SecretBox,
     http: &ai::HttpClient,
+    policy: ai::endpoint::EndpointPolicy,
     claim: &Claim,
     mut job: StepJob,
 ) -> Option<StepResult> {
@@ -114,60 +116,49 @@ async fn run_step(
             Err(())
         }
     };
-    let (text, model_id, usage, error): (String, _, ai::TokenUsage, Option<String>) = match target {
+    let (answer, model_id) = match target {
         Err(()) => (
-            String::new(),
+            crate::tool_loop::Answer {
+                error: Some("unavailable".into()),
+                ..Default::default()
+            },
             None,
-            ai::TokenUsage::default(),
-            Some("unavailable".into()),
         ),
         Ok(None) => (
-            String::new(),
+            crate::tool_loop::Answer {
+                error: Some("no_model".into()),
+                ..Default::default()
+            },
             None,
-            ai::TokenUsage::default(),
-            Some("no_model".into()),
         ),
         Ok(Some(t)) => {
-            let mut messages = vec![ai::Message {
-                role: ai::Role::System,
-                content: job.instructions.clone(),
-            }];
+            let mut messages = vec![ai::Message::new(ai::Role::System, job.instructions.clone())];
             if let Some(passages) = &job.passages {
-                messages.push(ai::Message {
-                    role: ai::Role::System,
-                    content: chat::knowledge_prompt(passages),
-                });
+                messages.push(ai::Message::new(
+                    ai::Role::System,
+                    chat::knowledge_prompt(passages),
+                ));
             }
-            messages.push(ai::Message {
-                role: ai::Role::User,
-                content: job.message.clone(),
-            });
+            messages.push(ai::Message::new(ai::Role::User, job.message.clone()));
             let request = ai::ChatRequest {
                 messages,
                 max_output_tokens: t.max_output_tokens,
+                tools: Vec::new(),
             };
-            match t
-                .target
-                .client
-                .complete(http, &t.target.deployment, &request)
-                .await
-            {
-                Ok(c) if c.text.trim().is_empty() => (
-                    String::new(),
-                    Some(t.target.model_id),
-                    c.usage,
-                    Some("empty_reply".into()),
-                ),
-                Ok(c) => (c.text, Some(t.target.model_id), c.usage, None),
-                Err(e) => (
-                    String::new(),
-                    Some(t.target.model_id),
-                    ai::TokenUsage::default(),
-                    Some(e.code().to_owned()),
-                ),
-            }
+            let tools = crate::tool_loop::load(admin_pool, secrets, policy, &job.tool_ids).await;
+            let answer =
+                crate::tool_loop::answer(http, &t.target, request, tools.as_ref(), false, |_| {})
+                    .await;
+            (answer, Some(t.target.model_id))
         }
     };
+    let crate::tool_loop::Answer {
+        text,
+        usage,
+        error,
+        tools_used,
+        calls,
+    } = answer;
     let sources = match (&job.passages, &error) {
         (Some(passages), None) => chat::sources_of(passages),
         _ => Vec::new(),
@@ -181,6 +172,8 @@ async fn run_step(
         retryable: error.as_deref().is_some_and(retryable),
         error: error.as_deref(),
         sources: &sources,
+        tools_used: &tools_used,
+        tool_calls: &calls,
     };
     workflows::finish_step(pool, claim, &job, &outcome)
         .await

@@ -14,4 +14,5 @@ pub mod mfa;
 pub mod payments;
 pub mod site;
 pub mod tenancy;
+pub mod tools;
 pub mod workflows;

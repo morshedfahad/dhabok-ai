@@ -346,3 +346,33 @@ export interface WorkflowTemplateView {
   sort_order: number;
   updated_at: string;
 }
+
+export interface ToolParam {
+  name: string;
+  type: "string" | "number" | "integer" | "boolean";
+  description: string;
+  required: boolean;
+}
+
+export interface ToolView {
+  id: string;
+  key: string;
+  name: Record<string, string>;
+  summary: Record<string, string>;
+  description: string;
+  method: "GET" | "POST";
+  url_template: string;
+  parameters: ToolParam[];
+  secret_header: string | null;
+  has_secret: boolean;
+  enabled: boolean;
+  sort_order: number;
+  updated_at: string;
+}
+
+export interface ToolSettings {
+  allowed_domains: string[];
+  max_calls_per_answer: number;
+  timeout_seconds: number;
+  max_response_kb: number;
+}

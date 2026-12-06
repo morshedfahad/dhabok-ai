@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 
 import { Alert } from "@dhabok/ui/alert";
 import { buttonVariants } from "@dhabok/ui/button";
 import { Card } from "@dhabok/ui/card";
+import { pickText } from "@dhabok/ui/localized";
 import { AgentForm, RestoreButton } from "@/components/agents/agent-form";
 import { apiGet, loadForPage } from "@/lib/server-api";
+import { getSite } from "@/lib/site";
 import type { AgentOptions, AgentVersionView, AgentView } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +40,15 @@ export default async function AgentPage({ params }: { params: Params }) {
     return <Alert tone="danger">{t("unavailable")}</Alert>;
   }
   const a = agent.data;
+  const locale = await getLocale();
+  const fallback = (await getSite()).defaultLanguage;
+  const tools = options.ok
+    ? options.data.tools.map((x) => ({
+        id: x.id,
+        name: pickText(x.name, locale, fallback),
+        summary: pickText(x.summary, locale, fallback),
+      }))
+    : [];
   const modelText = (v: { model_id?: string | null; model_name?: string | null }) =>
     v.model_id
       ? (v.model_name ?? t("unknownModel"))
@@ -80,6 +91,7 @@ export default async function AgentPage({ params }: { params: Params }) {
             workspaceId={workspaceId}
             models={options.data.models}
             knowledge={options.data.knowledge}
+            tools={tools}
             agent={a}
           />
         ) : (

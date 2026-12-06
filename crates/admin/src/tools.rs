@@ -1,0 +1,626 @@
+//! Web tools, as platform staff set them up (roadmap step 8, part A).
+//!
+//! A tool is a web request an agent's model may ask for: a key the model
+//! calls it by, what it does, its parameters and its address. An optional
+//! secret header (an API key) is sealed with the master key, bound to the
+//! tool, and never returned. The `tools` setting holds the allowed domains
+//! and the limits for every call. Needs `admin.ai.read` to see,
+//! `admin.ai.manage` to change; changes are audited (never the secret).
+
+use std::time::Duration;
+
+use ai::endpoint::EndpointPolicy;
+use ai::tools::{CallLimits, ParamSpec, SetupError, ToolDef, check_setup, valid_domain};
+use infrastructure::crypto::SecretBox;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::postgres::PgRow;
+use sqlx::{PgConnection, Postgres, Row as _, Transaction};
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::RequestMeta;
+use crate::access::{AdminPermission, PlatformAccess};
+use crate::audit::{self, Actor};
+use crate::error::AdminError;
+use crate::modules::{Localized, check_localized, localized};
+
+const SETTING: &str = "tools";
+
+fn secret_context(id: Uuid) -> String {
+    format!("tool_secret:{id}")
+}
+
+fn invalid(field: &'static str) -> AdminError {
+    AdminError::Validation {
+        field,
+        code: "invalid",
+    }
+}
+
+/// A tool, as staff see it (never the secret itself).
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ToolView {
+    pub id: Uuid,
+    pub key: String,
+    #[schema(value_type = Object)]
+    pub name: Localized,
+    /// Shown to customers.
+    #[schema(value_type = Object)]
+    pub summary: Localized,
+    /// Told to the model.
+    pub description: String,
+    /// `GET` or `POST`.
+    pub method: String,
+    pub url_template: String,
+    #[schema(value_type = Vec<Object>)]
+    pub parameters: Vec<ParamSpec>,
+    pub secret_header: Option<String>,
+    pub has_secret: bool,
+    pub enabled: bool,
+    pub sort_order: i32,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+/// A new tool, or changes to one.
+#[derive(Clone, Debug, Default, Deserialize, ToSchema)]
+pub struct ToolInput {
+    /// What the model calls it by: lower case, digits and `_`.
+    pub key: String,
+    #[schema(value_type = Object)]
+    pub name: Localized,
+    #[serde(default)]
+    #[schema(value_type = Object)]
+    pub summary: Localized,
+    pub description: String,
+    pub method: String,
+    pub url_template: String,
+    #[serde(default)]
+    #[schema(value_type = Vec<Object>)]
+    pub parameters: Vec<ParamSpec>,
+    /// A header to send a secret in, such as `X-Api-Key`; empty for none.
+    #[serde(default)]
+    pub secret_header: Option<String>,
+    /// The secret. On changes, leave empty to keep the saved one.
+    #[serde(default)]
+    pub secret_value: Option<String>,
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub sort_order: i32,
+}
+
+/// The `tools` setting.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ToolSettings {
+    /// Domains tools may reach (a domain also allows the names below it).
+    pub allowed_domains: Vec<String>,
+    /// Tool calls one answer may make, 1 to 20.
+    pub max_calls_per_answer: i64,
+    /// Longest wait for a site, 1 to 60 seconds.
+    pub timeout_seconds: i64,
+    /// Largest answer read from a site, 1 to 1024 KB.
+    pub max_response_kb: i64,
+}
+
+impl Default for ToolSettings {
+    fn default() -> Self {
+        Self {
+            allowed_domains: Vec::new(),
+            max_calls_per_answer: 5,
+            timeout_seconds: 10,
+            max_response_kb: 64,
+        }
+    }
+}
+
+struct Checked {
+    key: String,
+    name: Localized,
+    summary: Localized,
+    description: String,
+    secret_header: Option<String>,
+}
+
+fn check_key(key: &str) -> Result<String, AdminError> {
+    let key = key.trim();
+    let mut chars = key.chars();
+    let ok = key.len() <= 48
+        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    if ok {
+        Ok(key.to_owned())
+    } else {
+        Err(invalid("key"))
+    }
+}
+
+fn check_header(h: Option<&str>) -> Result<Option<String>, AdminError> {
+    let Some(h) = h.map(str::trim).filter(|h| !h.is_empty()) else {
+        return Ok(None);
+    };
+    let lower = h.to_ascii_lowercase();
+    // Headers the server sets itself.
+    let reserved = [
+        "host",
+        "content-length",
+        "content-type",
+        "accept",
+        "user-agent",
+        "connection",
+        "transfer-encoding",
+    ];
+    if h.len() > 64
+        || !h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        || reserved.contains(&lower.as_str())
+    {
+        return Err(invalid("secret_header"));
+    }
+    Ok(Some(h.to_owned()))
+}
+
+async fn check(
+    conn: &mut PgConnection,
+    input: &ToolInput,
+    policy: EndpointPolicy,
+) -> Result<Checked, AdminError> {
+    let key = check_key(&input.key)?;
+    let name = check_localized(conn, "name", &input.name, 80, true).await?;
+    let summary = check_localized(conn, "summary", &input.summary, 400, false).await?;
+    let description = input.description.trim();
+    if description.is_empty()
+        || description.chars().count() > 1000
+        || description
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return Err(invalid("description"));
+    }
+    if !matches!(input.method.as_str(), "GET" | "POST") {
+        return Err(invalid("method"));
+    }
+    check_setup(input.url_template.trim(), &input.parameters, policy).map_err(|e| match e {
+        SetupError::Parameters => invalid("parameters"),
+        SetupError::Url => invalid("url_template"),
+    })?;
+    Ok(Checked {
+        key,
+        name,
+        summary,
+        description: description.to_owned(),
+        secret_header: check_header(input.secret_header.as_deref())?,
+    })
+}
+
+const SELECT: &str = "SELECT id, key, name, summary, description, method, url_template, parameters,
+        secret_header, secret_sealed IS NOT NULL AS has_secret, enabled, sort_order, updated_at
+   FROM tools ";
+
+fn view(r: &PgRow) -> Result<ToolView, sqlx::Error> {
+    let params: sqlx::types::Json<Vec<ParamSpec>> = r.try_get("parameters")?;
+    Ok(ToolView {
+        id: r.try_get("id")?,
+        key: r.try_get("key")?,
+        name: localized(r.try_get("name")?),
+        summary: localized(r.try_get("summary")?),
+        description: r.try_get("description")?,
+        method: r.try_get("method")?,
+        url_template: r.try_get("url_template")?,
+        parameters: params.0,
+        secret_header: r.try_get("secret_header")?,
+        has_secret: r.try_get("has_secret")?,
+        enabled: r.try_get("enabled")?,
+        sort_order: r.try_get("sort_order")?,
+        updated_at: r.try_get("updated_at")?,
+    })
+}
+
+/// Every tool, in order.
+///
+/// # Errors
+/// `Forbidden` without `admin.ai.read`; database errors.
+pub async fn list(
+    conn: &mut PgConnection,
+    access: &PlatformAccess,
+) -> Result<Vec<ToolView>, AdminError> {
+    access.require(AdminPermission::AiRead)?;
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{SELECT} ORDER BY sort_order, key"
+    )))
+    .fetch_all(conn)
+    .await?;
+    Ok(rows.iter().map(view).collect::<Result<_, _>>()?)
+}
+
+/// One tool.
+///
+/// # Errors
+/// `Forbidden`, `NotFound`; database errors.
+pub async fn get(
+    conn: &mut PgConnection,
+    access: &PlatformAccess,
+    id: Uuid,
+) -> Result<ToolView, AdminError> {
+    access.require(AdminPermission::AiRead)?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{SELECT} WHERE id = $1")))
+        .bind(id)
+        .fetch_optional(conn)
+        .await?
+        .ok_or(AdminError::NotFound)?;
+    Ok(view(&row)?)
+}
+
+fn seal_secret(
+    secrets: &SecretBox,
+    id: Uuid,
+    value: Option<&str>,
+) -> Result<Option<Vec<u8>>, AdminError> {
+    let Some(v) = value.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    if v.len() > 4096 || v.chars().any(char::is_control) {
+        return Err(invalid("secret_value"));
+    }
+    secrets
+        .seal(v.as_bytes(), &secret_context(id))
+        .map(Some)
+        .map_err(|_| invalid("secret_value"))
+}
+
+/// Adds a tool.
+///
+/// # Errors
+/// `Forbidden` without `admin.ai.manage`; `Validation`;
+/// `Conflict("tool_exists")` for a key already used; database errors.
+pub async fn create(
+    tx: &mut Transaction<'_, Postgres>,
+    access: &PlatformAccess,
+    secrets: &SecretBox,
+    policy: EndpointPolicy,
+    input: &ToolInput,
+    meta: &RequestMeta,
+) -> Result<Uuid, AdminError> {
+    access.require(AdminPermission::AiManage)?;
+    let c = check(tx, input, policy).await?;
+    let id = Uuid::now_v7();
+    let sealed = seal_secret(secrets, id, input.secret_value.as_deref())?;
+    if c.secret_header.is_some() != sealed.is_some() {
+        return Err(invalid("secret_value"));
+    }
+    let inserted = sqlx::query(
+        "INSERT INTO tools (id, key, name, summary, description, method, url_template, parameters,
+                            secret_header, secret_sealed, enabled, sort_order, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         ON CONFLICT (key) DO NOTHING",
+    )
+    .bind(id)
+    .bind(&c.key)
+    .bind(json!(c.name))
+    .bind(json!(c.summary))
+    .bind(&c.description)
+    .bind(&input.method)
+    .bind(input.url_template.trim())
+    .bind(json!(input.parameters))
+    .bind(&c.secret_header)
+    .bind(sealed)
+    .bind(input.enabled)
+    .bind(input.sort_order)
+    .bind(access.user_id)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return Err(AdminError::Conflict("tool_exists"));
+    }
+    audit::record(
+        tx,
+        Actor::Staff(access.user_id),
+        "tool.created",
+        ("tool", &id.to_string()),
+        json!({
+            "key": c.key, "method": input.method, "url_template": input.url_template.trim(),
+            "secret": c.secret_header.is_some(), "enabled": input.enabled,
+        }),
+        meta,
+    )
+    .await?;
+    Ok(id)
+}
+
+/// Changes a tool. An empty secret keeps the saved one; no header removes it.
+///
+/// # Errors
+/// As [`create`], plus `NotFound`.
+pub async fn update(
+    tx: &mut Transaction<'_, Postgres>,
+    access: &PlatformAccess,
+    secrets: &SecretBox,
+    policy: EndpointPolicy,
+    id: Uuid,
+    input: &ToolInput,
+    meta: &RequestMeta,
+) -> Result<(), AdminError> {
+    access.require(AdminPermission::AiManage)?;
+    let before: Option<(String, bool, Option<String>)> =
+        sqlx::query_as("SELECT key, enabled, secret_header FROM tools WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let (old_key, was_enabled, had_header) = before.ok_or(AdminError::NotFound)?;
+    let c = check(tx, input, policy).await?;
+    let sealed = seal_secret(secrets, id, input.secret_value.as_deref())?;
+    // A new header needs its secret; dropping the header drops the secret.
+    if c.secret_header.is_some() && sealed.is_none() && had_header.is_none() {
+        return Err(invalid("secret_value"));
+    }
+    let clash: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM tools WHERE key = $1 AND id <> $2)")
+            .bind(&c.key)
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?;
+    if clash {
+        return Err(AdminError::Conflict("tool_exists"));
+    }
+    sqlx::query(
+        "UPDATE tools SET key = $2, name = $3, summary = $4, description = $5, method = $6,
+                url_template = $7, parameters = $8, secret_header = $9,
+                secret_sealed = CASE WHEN $9::text IS NULL THEN NULL ELSE COALESCE($10, secret_sealed) END,
+                enabled = $11, sort_order = $12, updated_at = now(), updated_by = $13
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&c.key)
+    .bind(json!(c.name))
+    .bind(json!(c.summary))
+    .bind(&c.description)
+    .bind(&input.method)
+    .bind(input.url_template.trim())
+    .bind(json!(input.parameters))
+    .bind(&c.secret_header)
+    .bind(&sealed)
+    .bind(input.enabled)
+    .bind(input.sort_order)
+    .bind(access.user_id)
+    .execute(&mut **tx)
+    .await?;
+    audit::record(
+        tx,
+        Actor::Staff(access.user_id),
+        "tool.updated",
+        ("tool", &id.to_string()),
+        json!({
+            "key": { "from": old_key, "to": c.key }, "url_template": input.url_template.trim(),
+            "secret_changed": sealed.is_some(), "secret": c.secret_header.is_some(),
+            "enabled": { "from": was_enabled, "to": input.enabled },
+        }),
+        meta,
+    )
+    .await?;
+    Ok(())
+}
+
+async fn read_settings(conn: &mut PgConnection) -> Result<ToolSettings, AdminError> {
+    let value: Option<serde_json::Value> =
+        sqlx::query_scalar("SELECT value FROM platform_settings WHERE key = $1")
+            .bind(SETTING)
+            .fetch_optional(conn)
+            .await?;
+    Ok(value
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
+
+/// The tools setting. Needs `admin.ai.read`.
+///
+/// # Errors
+/// `Forbidden`; database errors.
+pub async fn settings(
+    conn: &mut PgConnection,
+    access: &PlatformAccess,
+) -> Result<ToolSettings, AdminError> {
+    access.require(AdminPermission::AiRead)?;
+    read_settings(conn).await
+}
+
+fn check_settings(input: &ToolSettings) -> Result<ToolSettings, AdminError> {
+    let mut domains: Vec<String> = input
+        .allowed_domains
+        .iter()
+        .map(|d| d.trim().trim_end_matches('.').to_ascii_lowercase())
+        .filter(|d| !d.is_empty())
+        .collect();
+    if domains.len() > 200
+        || domains
+            .iter()
+            .any(|d| !valid_domain(d) || !d.contains('.') && d != "localhost")
+    {
+        return Err(invalid("allowed_domains"));
+    }
+    domains.sort();
+    domains.dedup();
+    if !(1..=20).contains(&input.max_calls_per_answer) {
+        return Err(invalid("max_calls_per_answer"));
+    }
+    if !(1..=60).contains(&input.timeout_seconds) {
+        return Err(invalid("timeout_seconds"));
+    }
+    if !(1..=1024).contains(&input.max_response_kb) {
+        return Err(invalid("max_response_kb"));
+    }
+    Ok(ToolSettings {
+        allowed_domains: domains,
+        ..input.clone()
+    })
+}
+
+/// Changes the tools setting. Needs `admin.ai.manage`.
+///
+/// # Errors
+/// `Forbidden`; `Validation`; database errors.
+pub async fn update_settings(
+    tx: &mut Transaction<'_, Postgres>,
+    access: &PlatformAccess,
+    input: &ToolSettings,
+    meta: &RequestMeta,
+) -> Result<ToolSettings, AdminError> {
+    access.require(AdminPermission::AiManage)?;
+    let new = check_settings(input)?;
+    let before = read_settings(tx).await?;
+    sqlx::query(
+        "INSERT INTO platform_settings (key, value, updated_at, updated_by)
+         VALUES ($1, $2, now(), $3)
+         ON CONFLICT (key) DO UPDATE
+            SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by",
+    )
+    .bind(SETTING)
+    .bind(json!(new))
+    .bind(access.user_id)
+    .execute(&mut **tx)
+    .await?;
+    audit::record(
+        tx,
+        Actor::Staff(access.user_id),
+        "settings.tools.updated",
+        ("settings", SETTING),
+        json!({ "from": before, "to": new }),
+        meta,
+    )
+    .await?;
+    Ok(new)
+}
+
+// ---------- for calls ----------
+
+/// A tool ready to be offered to a model and called.
+#[derive(Clone, Debug)]
+pub struct RuntimeTool {
+    pub id: Uuid,
+    pub name: Localized,
+    pub description: String,
+    pub def: ToolDef,
+}
+
+/// Tools for one answer, with the limits for their calls.
+#[derive(Clone, Debug)]
+pub struct RuntimeTools {
+    pub tools: Vec<RuntimeTool>,
+    pub limits: CallLimits,
+    pub max_calls: usize,
+}
+
+/// The enabled tools among `ids`, with their secrets opened. Tools whose
+/// secret can't be opened are left out.
+///
+/// # Errors
+/// Database errors.
+pub async fn runtime(
+    conn: &mut PgConnection,
+    secrets: &SecretBox,
+    policy: EndpointPolicy,
+    ids: &[Uuid],
+) -> Result<RuntimeTools, AdminError> {
+    let settings = read_settings(conn).await?;
+    type Row = (
+        Uuid,
+        String,
+        sqlx::types::Json<Localized>,
+        String,
+        String,
+        String,
+        sqlx::types::Json<Vec<ParamSpec>>,
+        Option<String>,
+        Option<Vec<u8>>,
+    );
+    let rows: Vec<Row> = if ids.is_empty() {
+        Vec::new()
+    } else {
+        sqlx::query_as(
+            "SELECT id, key, name, description, method, url_template, parameters, secret_header,
+                    secret_sealed
+               FROM tools WHERE enabled AND id = ANY($1) ORDER BY sort_order, key",
+        )
+        .bind(ids)
+        .fetch_all(&mut *conn)
+        .await?
+    };
+    let tools = rows
+        .into_iter()
+        .filter_map(
+            |(id, key, name, description, method, url_template, params, header, sealed)| {
+                let secret = match (header, sealed) {
+                    (Some(h), Some(s)) => {
+                        let opened = secrets.open(&s, &secret_context(id)).ok()?;
+                        Some((h, String::from_utf8(opened).ok()?))
+                    }
+                    _ => None,
+                };
+                Some(RuntimeTool {
+                    id,
+                    name: name.0,
+                    description,
+                    def: ToolDef {
+                        key,
+                        method,
+                        url_template,
+                        params: params.0,
+                        secret,
+                    },
+                })
+            },
+        )
+        .collect();
+    Ok(RuntimeTools {
+        tools,
+        limits: CallLimits {
+            allowed_domains: settings.allowed_domains,
+            timeout: Duration::from_secs(u64::try_from(settings.timeout_seconds).unwrap_or(10)),
+            max_response_bytes: usize::try_from(settings.max_response_kb).unwrap_or(64) * 1024,
+            policy,
+        },
+        max_calls: usize::try_from(settings.max_calls_per_answer).unwrap_or(5),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_headers_and_settings_are_checked() {
+        assert!(check_key("weather_now").is_ok());
+        assert!(check_key("Weather").is_err());
+        assert!(check_key("1x").is_err());
+        assert_eq!(
+            check_header(Some(" X-Api-Key ")).ok(),
+            Some(Some("X-Api-Key".to_owned()))
+        );
+        assert_eq!(check_header(Some("")).ok(), Some(None));
+        assert!(check_header(Some("Host")).is_err());
+        assert!(check_header(Some("X Key")).is_err());
+        let ok = check_settings(&ToolSettings {
+            allowed_domains: vec![" API.Example.com ".into(), "api.example.com".into()],
+            ..ToolSettings::default()
+        });
+        assert_eq!(
+            ok.ok().map(|s| s.allowed_domains),
+            Some(vec!["api.example.com".to_owned()])
+        );
+        assert!(
+            check_settings(&ToolSettings {
+                allowed_domains: vec!["https://x.com".into()],
+                ..ToolSettings::default()
+            })
+            .is_err()
+        );
+        assert!(
+            check_settings(&ToolSettings {
+                max_calls_per_answer: 0,
+                ..ToolSettings::default()
+            })
+            .is_err()
+        );
+    }
+}

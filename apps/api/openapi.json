@@ -2901,6 +2901,250 @@
         }
       }
     },
+    "/api/v1/admin/tools": {
+      "get": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Every tool (never their secrets). Needs `admin.ai.read`.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ToolView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Add a tool. Needs `admin.ai.manage`.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tools/settings": {
+      "get": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "The allowed domains and limits for tool calls. Needs `admin.ai.read`.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Change the allowed domains and limits. Needs `admin.ai.manage`.",
+        "operationId": "update_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tools/{tool_id}": {
+      "put": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Change a tool. Leave the secret empty to keep the saved one. Needs\n`admin.ai.manage`.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "tool_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -7626,6 +7870,14 @@
             "format": "uuid",
             "description": "The template it started from, if any."
           },
+          "tool_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Tools it may call."
+          },
           "use_knowledge": {
             "type": "boolean",
             "description": "Answer from the workspace's documents."
@@ -7657,7 +7909,8 @@
         "required": [
           "models",
           "templates",
-          "knowledge"
+          "knowledge",
+          "tools"
         ],
         "properties": {
           "knowledge": {
@@ -7676,6 +7929,13 @@
             "items": {
               "$ref": "#/components/schemas/TemplateChoice"
             }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolChoice"
+            },
+            "description": "Switched-on tools agents may use (empty without the tools module)."
           }
         }
       },
@@ -7711,6 +7971,13 @@
           "name": {
             "type": "string"
           },
+          "tool_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           "use_knowledge": {
             "type": "boolean"
           }
@@ -7723,6 +7990,7 @@
           "version",
           "instructions",
           "use_knowledge",
+          "tool_ids",
           "created_at"
         ],
         "properties": {
@@ -7760,6 +8028,13 @@
             "format": "int32",
             "description": "Set when this version restored an older one."
           },
+          "tool_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           "use_knowledge": {
             "type": "boolean"
           },
@@ -7781,6 +8056,7 @@
           "instructions",
           "model_unavailable",
           "use_knowledge",
+          "tool_ids",
           "updated_at",
           "can_manage",
           "can_chat"
@@ -7825,6 +8101,14 @@
           },
           "name": {
             "type": "string"
+          },
+          "tool_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Tools it may call."
           },
           "updated_at": {
             "type": "string",
@@ -8913,6 +9197,7 @@
           "role",
           "content",
           "sources",
+          "tools_used",
           "created_at"
         ],
         "properties": {
@@ -8952,6 +9237,13 @@
               "$ref": "#/components/schemas/SourceView"
             },
             "description": "Replies from knowledge: the passages it was given."
+          },
+          "tools_used": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolUsed"
+            },
+            "description": "Replies: the tools it used."
           }
         }
       },
@@ -9757,6 +10049,7 @@
           "input_tokens",
           "output_tokens",
           "latency_ms",
+          "tools_used",
           "created_at"
         ],
         "properties": {
@@ -9808,6 +10101,13 @@
           "status": {
             "type": "string",
             "description": "`succeeded` or `failed`."
+          },
+          "tools_used": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolUsed"
+            },
+            "description": "Tools the step used."
           }
         }
       },
@@ -11030,6 +11330,212 @@
           }
         }
       },
+      "ToolChoice": {
+        "type": "object",
+        "description": "A tool an agent may use.",
+        "required": [
+          "id",
+          "name",
+          "summary"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "object"
+          },
+          "summary": {
+            "type": "object"
+          }
+        }
+      },
+      "ToolInput": {
+        "type": "object",
+        "description": "A new tool, or changes to one.",
+        "required": [
+          "key",
+          "name",
+          "description",
+          "method",
+          "url_template"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string",
+            "description": "What the model calls it by: lower case, digits and `_`."
+          },
+          "method": {
+            "type": "string"
+          },
+          "name": {
+            "type": "object"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "secret_header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A header to send a secret in, such as `X-Api-Key`; empty for none."
+          },
+          "secret_value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The secret. On changes, leave empty to keep the saved one."
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "summary": {
+            "type": "object"
+          },
+          "url_template": {
+            "type": "string"
+          }
+        }
+      },
+      "ToolSettings": {
+        "type": "object",
+        "description": "The `tools` setting.",
+        "required": [
+          "allowed_domains",
+          "max_calls_per_answer",
+          "timeout_seconds",
+          "max_response_kb"
+        ],
+        "properties": {
+          "allowed_domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Domains tools may reach (a domain also allows the names below it)."
+          },
+          "max_calls_per_answer": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tool calls one answer may make, 1 to 20."
+          },
+          "max_response_kb": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Largest answer read from a site, 1 to 1024 KB."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Longest wait for a site, 1 to 60 seconds."
+          }
+        }
+      },
+      "ToolUsed": {
+        "type": "object",
+        "description": "A tool an answer used, as shown with it.",
+        "required": [
+          "key",
+          "name",
+          "status"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "object"
+          },
+          "status": {
+            "type": "string",
+            "description": "`ok` or `error`."
+          }
+        }
+      },
+      "ToolView": {
+        "type": "object",
+        "description": "A tool, as staff see it (never the secret itself).",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "summary",
+          "description",
+          "method",
+          "url_template",
+          "parameters",
+          "has_secret",
+          "enabled",
+          "sort_order",
+          "updated_at"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Told to the model."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "has_secret": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "key": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "description": "`GET` or `POST`."
+          },
+          "name": {
+            "type": "object"
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "secret_header": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "summary": {
+            "type": "object",
+            "description": "Shown to customers."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "url_template": {
+            "type": "string"
+          }
+        }
+      },
       "UsageSummary": {
         "type": "object",
         "description": "Totals for the last 30 days.",
@@ -11474,6 +11980,10 @@
     {
       "name": "workflows",
       "description": "A workspace's agents chained into steps; runs are done in the background, step by step."
+    },
+    {
+      "name": "tools",
+      "description": "Web tools agents may call, set up by staff: approved domains only, every call recorded."
     },
     {
       "name": "credits",

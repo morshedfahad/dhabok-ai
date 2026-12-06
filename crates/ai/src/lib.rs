@@ -10,6 +10,7 @@
 
 pub mod azure;
 pub mod endpoint;
+pub mod tools;
 pub mod usage;
 
 /// The HTTP client type providers are called with.
@@ -25,12 +26,84 @@ pub enum Role {
     System,
     User,
     Assistant,
+    /// A tool's answer to one of the model's calls.
+    Tool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
     pub content: String,
+    /// The model's calls to tools (assistant messages only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_calls: Vec<ToolCall>,
+    /// The call this message answers (tool messages only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+}
+
+impl Message {
+    /// A plain message.
+    #[must_use]
+    pub fn new(role: Role, content: impl Into<String>) -> Self {
+        Self {
+            role,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: None,
+        }
+    }
+
+    /// The model's turn that asked for tools.
+    #[must_use]
+    pub fn assistant_calls(content: impl Into<String>, calls: Vec<ToolCall>) -> Self {
+        Self {
+            role: Role::Assistant,
+            content: content.into(),
+            tool_calls: calls,
+            tool_call_id: None,
+        }
+    }
+
+    /// A tool's answer to call `id`.
+    #[must_use]
+    pub fn tool_result(id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            role: Role::Tool,
+            content: content.into(),
+            tool_calls: Vec::new(),
+            tool_call_id: Some(id.into()),
+        }
+    }
+}
+
+/// A tool the model may call: a function with JSON-schema parameters.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: serde_json::Value,
+}
+
+/// The model's call to a tool, in the provider's shape.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub id: String,
+    #[serde(rename = "type", default = "function_kind")]
+    pub kind: String,
+    pub function: FunctionCall,
+}
+
+fn function_kind() -> String {
+    "function".to_owned()
+}
+
+/// Which function, with its arguments as JSON text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FunctionCall {
+    pub name: String,
+    #[serde(default)]
+    pub arguments: String,
 }
 
 /// One request for a reply.
@@ -39,6 +112,8 @@ pub struct ChatRequest {
     pub messages: Vec<Message>,
     /// Upper bound for the reply, including any reasoning tokens.
     pub max_output_tokens: u32,
+    /// Tools the model may call (only with [`azure::AzureOpenAi::complete`]).
+    pub tools: Vec<ToolSpec>,
 }
 
 /// Tokens the provider counted.
@@ -55,6 +130,8 @@ pub struct Completion {
     pub usage: TokenUsage,
     /// Why the provider stopped, as it reported (`stop`, `length`, …).
     pub finish_reason: Option<String>,
+    /// Tools the model wants called before it answers.
+    pub tool_calls: Vec<ToolCall>,
 }
 
 /// Why a call failed. The codes are shown to staff and stored with usage.

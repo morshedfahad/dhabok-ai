@@ -54,7 +54,22 @@ pub struct AgentOptions {
     pub templates: Vec<TemplateChoice>,
     /// The organization has the knowledge module, so agents may use it.
     pub knowledge: bool,
+    /// Switched-on tools agents may use (empty without the tools module).
+    pub tools: Vec<ToolChoice>,
 }
+
+/// A tool an agent may use.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ToolChoice {
+    pub id: Uuid,
+    #[schema(value_type = Object)]
+    pub name: Localized,
+    #[schema(value_type = Object)]
+    pub summary: Localized,
+}
+
+/// Most tools on one agent.
+pub const MAX_TOOLS: usize = 10;
 
 /// An agent with its current setup.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
@@ -75,6 +90,8 @@ pub struct AgentView {
     pub model_unavailable: bool,
     /// Answers from the workspace's documents.
     pub use_knowledge: bool,
+    /// Tools it may call.
+    pub tool_ids: Vec<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     /// The caller may change it.
@@ -98,6 +115,7 @@ pub struct AgentVersionView {
     pub model_id: Option<Uuid>,
     pub model_name: Option<String>,
     pub use_knowledge: bool,
+    pub tool_ids: Vec<Uuid>,
     /// Set when this version restored an older one.
     pub restored_from: Option<i32>,
     pub created_by_name: Option<String>,
@@ -118,6 +136,9 @@ pub struct AgentInput {
     /// Answer from the workspace's documents.
     #[serde(default)]
     pub use_knowledge: bool,
+    /// Tools it may call.
+    #[serde(default)]
+    pub tool_ids: Vec<Uuid>,
     /// The template it started from, if any.
     #[serde(default)]
     pub template_id: Option<Uuid>,
@@ -135,6 +156,8 @@ pub struct AgentUpdate {
     pub model_id: Option<Uuid>,
     #[serde(default)]
     pub use_knowledge: bool,
+    #[serde(default)]
+    pub tool_ids: Vec<Uuid>,
     /// The version the form was loaded from. When given and the agent has
     /// moved on, the save is refused (`version_changed`) so nobody's work is
     /// overwritten unseen.
@@ -236,7 +259,7 @@ macro_rules! agent_select {
     ($tail:literal) => {
         concat!(
             "SELECT a.id, a.workspace_id, a.name, a.description, a.current_version, a.updated_at,
-                    v.instructions, v.model_id, v.use_knowledge, ",
+                    v.instructions, v.model_id, v.use_knowledge, v.tool_ids, ",
             model_columns!(),
             " FROM agents a
               JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version ",
@@ -259,6 +282,7 @@ fn agent_view(r: &PgRow, can_manage: bool) -> Result<AgentView, sqlx::Error> {
         model_name: r.try_get("model_name")?,
         model_unavailable: r.try_get("model_unavailable")?,
         use_knowledge: r.try_get("use_knowledge")?,
+        tool_ids: r.try_get("tool_ids")?,
         updated_at: r.try_get("updated_at")?,
         // Every role that manages agents also chats with them.
         can_chat: can_manage,
@@ -328,15 +352,30 @@ pub async fn options(
         })
     })
     .collect::<Result<Vec<_>, sqlx::Error>>()?;
-    let knowledge = crate::modules::enabled(&mut tx, tenant_id)
-        .await?
-        .iter()
-        .any(|k| k == keys::KNOWLEDGE);
+    let enabled = crate::modules::enabled(&mut tx, tenant_id).await?;
+    let knowledge = enabled.iter().any(|k| k == keys::KNOWLEDGE);
+    let tools = if enabled.iter().any(|k| k == keys::TOOLS) {
+        sqlx::query("SELECT id, name, summary FROM tools WHERE enabled ORDER BY sort_order, key")
+            .fetch_all(&mut *tx)
+            .await?
+            .iter()
+            .map(|r| {
+                Ok(ToolChoice {
+                    id: r.try_get("id")?,
+                    name: serde_json::from_value(r.try_get("name")?).unwrap_or_default(),
+                    summary: serde_json::from_value(r.try_get("summary")?).unwrap_or_default(),
+                })
+            })
+            .collect::<Result<Vec<_>, sqlx::Error>>()?
+    } else {
+        Vec::new()
+    };
     tx.commit().await?;
     Ok(AgentOptions {
         models,
         templates,
         knowledge,
+        tools,
     })
 }
 
@@ -401,6 +440,7 @@ async fn insert_version(
     instructions: &str,
     model_id: Option<Uuid>,
     use_knowledge: bool,
+    tool_ids: &[Uuid],
     template_id: Option<Uuid>,
     restored_from: Option<i32>,
     actor: Uuid,
@@ -408,8 +448,8 @@ async fn insert_version(
     sqlx::query(
         "INSERT INTO agent_versions
              (id, tenant_id, agent_id, version, instructions, model_id, use_knowledge, template_id,
-              restored_from, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+              restored_from, created_by, tool_ids)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
@@ -421,9 +461,37 @@ async fn insert_version(
     .bind(template_id)
     .bind(restored_from)
     .bind(actor)
+    .bind(tool_ids)
     .execute(&mut **tx)
     .await
     .map(|_| ())
+}
+
+/// Checks an agent's tools: at most [`MAX_TOOLS`], each switched on (tools
+/// in `keep` may stay while switched off). Returns them sorted, once each.
+async fn check_tools(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+    keep: &[Uuid],
+) -> Result<Vec<Uuid>, TenancyError> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    if ids.len() > MAX_TOOLS {
+        return Err(TenancyError::field("tool_ids", "too_many"));
+    }
+    let new: Vec<Uuid> = ids.iter().filter(|i| !keep.contains(i)).copied().collect();
+    if !new.is_empty() {
+        let found: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM tools WHERE enabled AND id = ANY($1)")
+                .bind(&new)
+                .fetch_one(conn)
+                .await?;
+        if found != i64::try_from(new.len()).unwrap_or(0) {
+            return Err(TenancyError::field("tool_ids", "invalid"));
+        }
+    }
+    Ok(ids)
 }
 
 fn forbid_unless(access: &Access, workspace_id: Uuid) -> Result<(), TenancyError> {
@@ -451,6 +519,7 @@ pub async fn create(
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
     forbid_unless(&access, workspace_id)?;
     check_model(&mut tx, input.model_id).await?;
+    let tool_ids = check_tools(&mut tx, &input.tool_ids, &[]).await?;
     if let Some(template) = input.template_id {
         let published: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM agent_templates WHERE id = $1 AND published)",
@@ -488,6 +557,7 @@ pub async fn create(
         &checked.instructions,
         input.model_id,
         input.use_knowledge,
+        &tool_ids,
         input.template_id,
         None,
         actor,
@@ -504,7 +574,7 @@ pub async fn create(
             target_id: Some(id.to_string()),
             metadata: json!({
                 "name": checked.name, "model_id": input.model_id, "template_id": input.template_id,
-                "use_knowledge": input.use_knowledge,
+                "use_knowledge": input.use_knowledge, "tool_ids": tool_ids,
             }),
         },
         meta,
@@ -515,15 +585,19 @@ pub async fn create(
     Ok(view)
 }
 
+/// An agent's current version and setup: version, instructions, model,
+/// knowledge, tools.
+type Setup = (i32, String, Option<Uuid>, bool, Vec<Uuid>);
+
 /// Locks the agent and returns its current version and setup.
 async fn lock_current(
     tx: &mut Transaction<'static, Postgres>,
     tenant_id: Uuid,
     workspace_id: Uuid,
     agent_id: Uuid,
-) -> Result<(i32, String, Option<Uuid>, bool), TenancyError> {
+) -> Result<Setup, TenancyError> {
     sqlx::query_as(
-        "SELECT a.current_version, v.instructions, v.model_id, v.use_knowledge
+        "SELECT a.current_version, v.instructions, v.model_id, v.use_knowledge, v.tool_ids
            FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
           WHERE a.tenant_id = $1 AND a.workspace_id = $2 AND a.id = $3
           FOR UPDATE OF a",
@@ -552,15 +626,21 @@ pub async fn update(
 ) -> Result<AgentView, TenancyError> {
     let checked = check(&input.name, &input.description, &input.instructions)?;
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
-    let (current, instructions, model_id, use_knowledge) =
+    let (current, instructions, model_id, use_knowledge, old_tools) =
         lock_current(&mut tx, tenant_id, workspace_id, agent_id).await?;
     forbid_unless(&access, workspace_id)?;
+    let tool_ids = check_tools(&mut tx, &input.tool_ids, &old_tools).await?;
     if input.base_version.is_some_and(|b| b != current) {
         return Err(TenancyError::Conflict("version_changed"));
     }
     let setup_changed = instructions != checked.instructions
         || model_id != input.model_id
-        || use_knowledge != input.use_knowledge;
+        || use_knowledge != input.use_knowledge
+        || {
+            let mut old = old_tools.clone();
+            old.sort_unstable();
+            old != tool_ids
+        };
     // A model that was switched off may stay while it's unchanged.
     if model_id != input.model_id {
         check_model(&mut tx, input.model_id).await?;
@@ -588,6 +668,7 @@ pub async fn update(
             &checked.instructions,
             input.model_id,
             input.use_knowledge,
+            &tool_ids,
             None,
             None,
             actor,
@@ -620,6 +701,7 @@ pub async fn update(
                 "version": { "from": current, "to": version },
                 "model_id": { "from": model_id, "to": input.model_id },
                 "use_knowledge": { "from": use_knowledge, "to": input.use_knowledge },
+                "tool_ids": { "from": old_tools, "to": tool_ids },
             }),
         },
         meta,
@@ -654,7 +736,7 @@ pub async fn versions(
         return Err(TenancyError::NotFound);
     }
     let rows = sqlx::query(concat!(
-        "SELECT v.version, v.instructions, v.model_id, v.use_knowledge, v.restored_from, v.created_at,
+        "SELECT v.version, v.instructions, v.model_id, v.use_knowledge, v.tool_ids, v.restored_from, v.created_at,
                 u.display_name AS created_by_name, ",
         model_columns!(),
         " FROM agent_versions v LEFT JOIN users u ON u.id = v.created_by ",
@@ -674,6 +756,7 @@ pub async fn versions(
                 model_id: r.try_get("model_id")?,
                 model_name: r.try_get("model_name")?,
                 use_knowledge: r.try_get("use_knowledge")?,
+                tool_ids: r.try_get("tool_ids")?,
                 restored_from: r.try_get("restored_from")?,
                 created_by_name: r.try_get("created_by_name")?,
                 created_at: r.try_get("created_at")?,
@@ -699,9 +782,9 @@ pub async fn restore(
     meta: &RequestMeta,
 ) -> Result<AgentView, TenancyError> {
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
-    let (current, _, _, _) = lock_current(&mut tx, tenant_id, workspace_id, agent_id).await?;
-    let old: (String, Option<Uuid>, bool) = sqlx::query_as(
-        "SELECT instructions, model_id, use_knowledge FROM agent_versions
+    let (current, _, _, _, _) = lock_current(&mut tx, tenant_id, workspace_id, agent_id).await?;
+    let old: (String, Option<Uuid>, bool, Vec<Uuid>) = sqlx::query_as(
+        "SELECT instructions, model_id, use_knowledge, tool_ids FROM agent_versions
           WHERE tenant_id = $1 AND agent_id = $2 AND version = $3",
     )
     .bind(tenant_id)
@@ -726,6 +809,7 @@ pub async fn restore(
         &old.0,
         old.1,
         old.2,
+        &old.3,
         None,
         Some(version),
         actor,
