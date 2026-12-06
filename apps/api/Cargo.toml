@@ -21,6 +21,7 @@ settings = { version = "0.1.0", path = "../../crates/settings" }
 sha2 = "0.11.2"
 sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio"] }
 knowledge = { version = "0.1.0", path = "../../crates/knowledge" }
+payments = { version = "0.1.0", path = "../../crates/payments" }
 tenancy = { version = "0.1.0", path = "../../crates/tenancy" }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time"] }
@@ -37,6 +38,7 @@ workspace = true
 [dev-dependencies]
 admin = { path = "../../crates/admin" }
 http-body-util = "0.1.5"
+url = "2.5.9"
 identity = { path = "../../crates/identity" }
 opentelemetry_sdk = { version = "0.33.1", features = ["testing", "rt-tokio"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "test-util"] }

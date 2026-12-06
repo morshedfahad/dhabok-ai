@@ -28,6 +28,7 @@ pub enum Permission {
     AgentManage,
     AgentChat,
     BillingRead,
+    BillingManage,
     KnowledgeRead,
     KnowledgeManage,
 }
@@ -52,6 +53,7 @@ impl Permission {
             Self::AgentManage => "agent.manage",
             Self::AgentChat => "agent.chat",
             Self::BillingRead => "billing.read",
+            Self::BillingManage => "billing.manage",
             Self::KnowledgeRead => "knowledge.read",
             Self::KnowledgeManage => "knowledge.manage",
         }

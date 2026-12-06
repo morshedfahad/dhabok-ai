@@ -277,3 +277,47 @@ export interface TenantCredits {
   entries: AdminCreditEntry[];
   total: number;
 }
+
+export interface PaymentProviderView {
+  /** `stripe` or `sslcommerz`. */
+  kind: string;
+  sandbox: boolean;
+  enabled: boolean;
+  /** SSLCommerz: the store id. */
+  account_id?: string | null;
+  has_secret: boolean;
+  has_webhook_secret: boolean;
+  updated_at: string;
+}
+
+export interface CreditPack {
+  id: string;
+  credits: string;
+  price: string;
+  /** `BDT` or `USD`. */
+  currency: string;
+  active: boolean;
+  sort_order: number;
+}
+
+export interface PaymentOrderView {
+  id: string;
+  tenant_id: string;
+  tenant_name: string;
+  provider: string;
+  sandbox: boolean;
+  credits: string;
+  amount: string;
+  currency: string;
+  /** `pending`, `paid`, `failed` or `cancelled`. */
+  status: string;
+  failure?: string | null;
+  by_email?: string | null;
+  created_at: string;
+  paid_at?: string | null;
+}
+
+export interface PaymentOrderPage {
+  items: PaymentOrderView[];
+  total: number;
+}

@@ -21,7 +21,8 @@
     "branding": "Branding",
     "emails": "Emails",
     "audit": "Audit log",
-    "credits": "Credits"
+    "credits": "Credits",
+    "payments": "Payments"
   },
   "preferences": {
     "title": "Display",
@@ -687,6 +688,26 @@
     },
     "storage_mb_per_org": {
       "invalid": "Enter a whole number from 1 to 1,000,000."
+    },
+    "account_id": {
+      "invalid": "Enter the store ID as SSLCommerz shows it.",
+      "required": "Enter the store ID."
+    },
+    "secret": {
+      "invalid": "This key doesn't fit. In test mode use a test key (sk_test_…); for real money a live key.",
+      "required": "Enter the credentials again: they're needed to switch on, or after changing mode or store."
+    },
+    "webhook_secret": {
+      "invalid": "Enter the signing secret as Stripe shows it (whsec_…)."
+    },
+    "credits": {
+      "invalid": "Enter whole credits, from 1 to 100,000,000."
+    },
+    "price": {
+      "invalid": "Enter a price above 0 with at most two decimals."
+    },
+    "currency": {
+      "invalid": "Choose BDT or USD."
     }
   },
   "credits": {
@@ -749,5 +770,65 @@
     "save": "Save",
     "saving": "Saving…",
     "saved": "Saved."
+  },
+  "payments": {
+    "title": "Payments",
+    "intro": "Organizations buy credits through Stripe or SSLCommerz. Set up each provider, the credit packs on sale, and see every purchase.",
+    "providers": "Payment providers",
+    "provider": {
+      "stripe": "Stripe",
+      "sslcommerz": "SSLCommerz"
+    },
+    "stripeIntro": "Cards, worldwide. Use a test key (sk_test_…) from the Stripe dashboard for the sandbox. For instant confirmation, add a webhook in Stripe to /api/v1/payments/callbacks/stripe on the customer site, for the event checkout.session.completed.",
+    "sslcommerzIntro": "bKash, Nagad, Rocket, cards and banks in Bangladesh. A sandbox store comes from developer.sslcommerz.com.",
+    "onSandbox": "On · test mode",
+    "onLive": "On · real money",
+    "off": "Off",
+    "mode": "Mode",
+    "sandbox": "Test mode (sandbox)",
+    "sandboxHint": "Test payments only; no real money moves.",
+    "live": "Real money",
+    "liveHint": "Customers are charged. Needs live credentials.",
+    "storeId": "Store ID",
+    "storeIdHint": "From SSLCommerz, e.g. your sandbox store ID.",
+    "storePassword": "Store password",
+    "storePasswordHint": "The store password (API key) from SSLCommerz.",
+    "secretKey": "Secret key",
+    "secretKeyHint": "sk_test_… for test mode, sk_live_… for real money.",
+    "secretKept": "Saved. Leave empty to keep it.",
+    "webhookSecret": "Webhook signing secret",
+    "webhookSecretHint": "Optional: whsec_… from the Stripe webhook you add.",
+    "enabled": "Offer to organizations",
+    "enabledHint": "Organization owners can pay with it.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved.",
+    "packs": "Credit packs",
+    "packsIntro": "What organizations can buy. Changing a pack doesn't change purchases already made.",
+    "noPacks": "No packs yet: organizations can't buy credits until you add one.",
+    "packCredits": "Credits",
+    "packPrice": "Price",
+    "packCurrency": "Currency",
+    "packOrder": "Order",
+    "packActive": "On sale",
+    "packHidden": "not on sale",
+    "packLine": "{credits} credits · {price}",
+    "newPack": "New pack",
+    "addPack": "Add pack",
+    "orders": "Purchases ({total})",
+    "noOrders": "No purchases yet.",
+    "when": "When",
+    "organization": "Organization",
+    "what": "What",
+    "price": "Price",
+    "status": "Status",
+    "test": "test",
+    "state": {
+      "pending": "Waiting for payment",
+      "paid": "Paid",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "other": "Unknown"
+    }
   }
 }

@@ -15,6 +15,7 @@ dependencies = [
  "ai",
  "identity",
  "infrastructure",
+ "payments",
  "serde",
  "serde_json",
  "settings",
@@ -649,6 +650,7 @@ dependencies = [
  "knowledge",
  "opentelemetry",
  "opentelemetry_sdk",
+ "payments",
  "platform-core",
  "serde",
  "serde_json",
@@ -663,6 +665,7 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
+ "url",
  "utoipa",
  "uuid",
 ]
@@ -1962,6 +1965,22 @@ checksum = "aab41826031698d6ffcd9cff78ef56ef998e39dc7e5067cdfebe373842d4723b"
 dependencies = [
  "getrandom 0.4.3",
  "phc",
+]
+
+[[package]]
+name = "payments"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.2",
+ "subtle",
+ "thiserror",
+ "tokio",
+ "url",
 ]
 
 [[package]]

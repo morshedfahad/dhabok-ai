@@ -21,6 +21,7 @@ pub mod invitations;
 pub mod knowledge;
 pub mod members;
 pub mod modules;
+pub mod payments;
 pub mod slug;
 pub mod teams;
 pub mod tenants;

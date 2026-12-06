@@ -207,7 +207,7 @@ export interface ConversationDetail {
 
 export interface CreditEntryView {
   id: string;
-  /** `starting`, `grant`, `adjustment` or `usage`. */
+  /** `starting`, `grant`, `adjustment`, `usage` or `purchase`. */
   kind: string;
   /** Decimal string; negative uses credits. */
   amount: string;
@@ -222,4 +222,44 @@ export interface CreditSummary {
   used_last_30_days: string;
   entries: CreditEntryView[];
   total: number;
+}
+
+export interface PackChoice {
+  id: string;
+  credits: string;
+  price: string;
+  /** `BDT` or `USD`. */
+  currency: string;
+}
+
+export interface ProviderChoice {
+  /** `stripe` or `sslcommerz`. */
+  kind: string;
+  /** Test payments only. */
+  sandbox: boolean;
+}
+
+export interface PurchaseOptions {
+  can_buy: boolean;
+  packs: PackChoice[];
+  providers: ProviderChoice[];
+}
+
+export interface PaymentOrder {
+  id: string;
+  provider: string;
+  sandbox: boolean;
+  credits: string;
+  amount: string;
+  currency: string;
+  /** `pending`, `paid`, `failed` or `cancelled`. */
+  status: string;
+  failure?: string | null;
+  created_at: string;
+  paid_at?: string | null;
+}
+
+export interface StartedPurchase {
+  order: PaymentOrder;
+  redirect_url: string;
 }

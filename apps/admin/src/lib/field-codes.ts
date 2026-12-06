@@ -40,4 +40,10 @@ export const adminFieldCodes: FieldCodes = {
   primary_light: ["invalid", "low_contrast"],
   primary_dark: ["invalid", "low_contrast"],
   logo: ["unsupported_type", "too_large", "unsafe_svg"],
+  account_id: ["invalid", "required"],
+  secret: ["invalid", "required"],
+  webhook_secret: ["invalid"],
+  credits: ["invalid"],
+  price: ["invalid"],
+  currency: ["invalid"],
 };

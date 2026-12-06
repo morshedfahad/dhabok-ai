@@ -60,6 +60,8 @@ struct Harness {
     admin_pool: PgPool,
     app: Router,
     mail: Capture,
+    /// The fake Stripe and SSLCommerz.
+    pay_base: String,
 }
 
 #[derive(Default, Clone)]
@@ -99,6 +101,7 @@ impl Harness {
         let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
             .unwrap_or_else(|e| panic!("{e}"));
 
+        let pay_base = fake_payments().await;
         let auth = AuthState {
             accounts: Accounts::new(
                 pool.clone(),
@@ -126,6 +129,9 @@ impl Harness {
             ai_endpoints: ai::endpoint::EndpointPolicy::AllowLocalForTests,
             limiter: Arc::new(MemoryRateLimiter::default()),
             storage: Arc::new(infrastructure::storage::MemoryObjectStore::default()),
+            pay_http: payments::http_client().unwrap_or_else(|e| panic!("{e}")),
+            pay_hosts: payments::Hosts::local(&pay_base),
+            public_url: ORIGIN.to_owned(),
             cookies: CookieSettings { secure: false },
             allowed_origins: vec![ORIGIN.to_owned()],
             trust_forwarded_for: false,
@@ -146,6 +152,7 @@ impl Harness {
             admin_pool,
             app: app::build(state, &http),
             mail: Capture::default(),
+            pay_base,
         }
     }
 
@@ -3430,4 +3437,523 @@ async fn agents_answer_from_knowledge() {
     assert!(events.contains("knowledge.document_added"), "{events}");
     assert!(events.contains("knowledge.document_removed"), "{events}");
     h.drop().await;
+}
+
+// ---------- payments ----------
+
+const FAKE_STRIPE_KEY: &str = "sk_test_fake123";
+const FAKE_STORE_ID: &str = "dhabo_test";
+const FAKE_STORE_PASSWORD: &str = "dhabo_test@ssl";
+
+#[derive(Clone, Default)]
+struct FakePay {
+    /// Order id -> (minor units, currency) as the provider was asked.
+    orders: Arc<Mutex<HashMap<String, (i64, String)>>>,
+    /// Stripe sessions the customer has paid.
+    paid: Arc<Mutex<Vec<String>>>,
+}
+
+/// Stripe and SSLCommerz, faked at one address. `POST /test/stripe-pay/{session}`
+/// marks a Stripe session paid. SSLCommerz validation ids are `VAL-{order}`
+/// (paid in full) and `LESS-{order}` (paid 1.00).
+async fn fake_payments() -> String {
+    use axum::extract::{Path as P, Query as Q, State as St};
+    use axum::response::IntoResponse as _;
+    use axum::routing::{get as g, post as p};
+
+    fn form(body: &str) -> HashMap<String, String> {
+        url::form_urlencoded::parse(body.as_bytes())
+            .into_owned()
+            .collect()
+    }
+    fn bearer_ok(h: &HeaderMap) -> bool {
+        h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())
+            == Some(&format!("Bearer {FAKE_STRIPE_KEY}"))
+    }
+    async fn stripe_create(
+        St(fake): St<FakePay>,
+        h: HeaderMap,
+        body: String,
+    ) -> axum::response::Response {
+        if !bearer_ok(&h) {
+            return (
+                StatusCode::UNAUTHORIZED,
+                axum::Json(json!({ "error": { "message": "Invalid API Key" } })),
+            )
+                .into_response();
+        }
+        let f = form(&body);
+        let order = f["client_reference_id"].clone();
+        assert_eq!(f["metadata[order_id]"], order);
+        assert_eq!(f["mode"], "payment");
+        assert!(f["success_url"].contains(&format!("order={order}")));
+        let minor: i64 = f["line_items[0][price_data][unit_amount]"]
+            .parse()
+            .unwrap_or_default();
+        let currency = f["line_items[0][price_data][currency]"].to_ascii_uppercase();
+        fake.orders
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(order.clone(), (minor, currency));
+        let id = format!("cs_test_{}", order.replace('-', ""));
+        axum::Json(json!({ "id": id, "url": format!("https://checkout.stripe.test/c/{id}") }))
+            .into_response()
+    }
+    async fn stripe_get(
+        St(fake): St<FakePay>,
+        h: HeaderMap,
+        P(id): P<String>,
+    ) -> axum::response::Response {
+        if !bearer_ok(&h) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let orders = fake
+            .orders
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some((order, (minor, currency))) = orders
+            .into_iter()
+            .find(|(o, _)| format!("cs_test_{}", o.replace('-', "")) == id)
+        else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let paid = fake
+            .paid
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(&id);
+        axum::Json(json!({
+            "id": id,
+            "payment_status": if paid { "paid" } else { "unpaid" },
+            "amount_total": minor,
+            "currency": currency.to_ascii_lowercase(),
+            "client_reference_id": order,
+        }))
+        .into_response()
+    }
+    async fn stripe_pay(St(fake): St<FakePay>, P(id): P<String>) -> StatusCode {
+        fake.paid
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(id);
+        StatusCode::OK
+    }
+    async fn ssl_init(St(fake): St<FakePay>, body: String) -> axum::Json<Value> {
+        let f = form(&body);
+        if f["store_id"] != FAKE_STORE_ID || f["store_passwd"] != FAKE_STORE_PASSWORD {
+            return axum::Json(json!({
+                "status": "FAILED", "failedreason": "Store Credential Error Or Store is De-active"
+            }));
+        }
+        let order = f["tran_id"].clone();
+        assert!(f["success_url"].ends_with(&format!("/sslcommerz/{order}/success")));
+        assert!(f["ipn_url"].ends_with("/sslcommerz/ipn"));
+        let minor = payments::money::to_minor(&f["total_amount"]).unwrap_or_default();
+        fake.orders
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(order.clone(), (minor, f["currency"].clone()));
+        axum::Json(json!({
+            "status": "SUCCESS",
+            "sessionkey": format!("SK{}", order.replace('-', "")),
+            "GatewayPageURL": format!("https://sandbox.sslcommerz.test/pay/{order}"),
+        }))
+    }
+    async fn ssl_validate(
+        St(fake): St<FakePay>,
+        Q(q): Q<HashMap<String, String>>,
+    ) -> axum::Json<Value> {
+        assert_eq!(q["store_id"], FAKE_STORE_ID);
+        assert_eq!(q["store_passwd"], FAKE_STORE_PASSWORD);
+        let val = q["val_id"].clone();
+        let (full, order) = match val.split_once('-') {
+            Some(("VAL", o)) => (true, o.to_owned()),
+            Some(("LESS", o)) => (false, o.to_owned()),
+            _ => return axum::Json(json!({ "status": "INVALID_TRANSACTION" })),
+        };
+        let known = fake
+            .orders
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&order)
+            .cloned();
+        let Some((minor, currency)) = known else {
+            return axum::Json(json!({ "status": "INVALID_TRANSACTION" }));
+        };
+        let amount = if full {
+            format!("{}.{:02}0", minor / 100, minor % 100)
+        } else {
+            "1.00".to_owned()
+        };
+        axum::Json(json!({
+            "status": "VALID", "tran_id": order, "val_id": val,
+            "currency_type": currency, "currency_amount": amount,
+        }))
+    }
+    let app = axum::Router::new()
+        .route("/v1/checkout/sessions", p(stripe_create))
+        .route("/v1/checkout/sessions/{id}", g(stripe_get))
+        .route("/test/stripe-pay/{id}", p(stripe_pay))
+        .route("/gwprocess/v4/api.php", p(ssl_init))
+        .route("/validator/api/validationserverAPI.php", g(ssl_validate))
+        .with_state(FakePay::default());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+fn provider_form(path: &str, body: &str) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        // Providers post from their own site: another origin, no session.
+        .uri(path)
+        .header("origin", "https://sandbox.sslcommerz.com")
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(body.to_owned()))
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn credits_are_bought_through_stripe_and_sslcommerz() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let field = |b: &Value| {
+        let f = &b["error"]["details"]["fields"][0];
+        format!(
+            "{}:{}",
+            f["field"].as_str().unwrap_or_default(),
+            f["code"].as_str().unwrap_or_default()
+        )
+    };
+
+    // Staff set up packs and providers. Secrets are never returned.
+    let (s, _, providers) = h
+        .send(get("/api/v1/admin/billing/payment-providers", &staff))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{providers}");
+    assert_eq!(providers.as_array().map_or(0, Vec::len), 2);
+    assert_eq!(providers[0]["sandbox"], true);
+    assert_eq!(providers[0]["enabled"], false);
+    let stripe = "/api/v1/admin/billing/payment-providers/stripe";
+    let ssl = "/api/v1/admin/billing/payment-providers/sslcommerz";
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            stripe,
+            Some(json!({ "sandbox": true, "enabled": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(field(&b), "secret:required");
+    // A real-money key is refused in sandbox mode.
+    let (_, _, b) = h
+        .send(admin(
+            "PUT",
+            stripe,
+            Some(json!({ "sandbox": true, "enabled": true, "secret": "sk_live_abc" })),
+        ))
+        .await;
+    assert_eq!(field(&b), "secret:invalid");
+    let (s, _, saved) = h
+        .send(admin(
+            "PUT",
+            stripe,
+            Some(json!({
+                "sandbox": true, "enabled": true, "secret": FAKE_STRIPE_KEY,
+                "webhook_secret": "whsec_fake"
+            })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(saved["has_secret"], true);
+    assert_eq!(saved["has_webhook_secret"], true);
+    assert!(!saved.to_string().contains(FAKE_STRIPE_KEY));
+    let (s, _, saved) = h
+        .send(admin(
+            "PUT",
+            ssl,
+            Some(json!({
+                "sandbox": true, "enabled": true, "account_id": FAKE_STORE_ID,
+                "secret": FAKE_STORE_PASSWORD
+            })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    let sealed: Vec<u8> =
+        sqlx::query_scalar("SELECT secret_sealed FROM payment_providers WHERE kind = 'sslcommerz'")
+            .fetch_one(&h.owner)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+    assert!(!String::from_utf8_lossy(&sealed).contains(FAKE_STORE_PASSWORD));
+
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/billing/credit-packs",
+            Some(json!({ "credits": "1000", "price": "4.999", "currency": "BDT" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(field(&b), "price:invalid");
+    let (s, _, bdt) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/billing/credit-packs",
+            Some(json!({ "credits": "1000", "price": "499", "currency": "BDT" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{bdt}");
+    assert_eq!(bdt["price"], "499.00");
+    let (_, _, usd) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/billing/credit-packs",
+            Some(json!({ "credits": "500", "price": "4.99", "currency": "USD", "sort_order": 1 })),
+        ))
+        .await;
+    let (_, _, hidden) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/billing/credit-packs",
+            Some(json!({ "credits": "9", "price": "1", "currency": "USD", "active": false })),
+        ))
+        .await;
+
+    // An owner sees what can be bought; a plain member can't buy.
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (s, _, options) = h
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/billing/purchase-options"),
+            &alice,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{options}");
+    assert_eq!(options["can_buy"], true);
+    assert_eq!(options["packs"].as_array().map_or(0, Vec::len), 2);
+    assert_eq!(options["providers"][0]["kind"], "stripe");
+    let start = balance(&h, &tenant, &alice).await;
+    let orders = format!("/api/v1/tenants/{tenant}/payment-orders");
+    let buy = |pack: &Value, provider: &str| {
+        as_alice(
+            "POST",
+            &orders,
+            Some(json!({ "pack_id": id(pack), "provider": provider })),
+        )
+    };
+    let (_, _, b) = h.send(buy(&hidden, "stripe")).await;
+    assert_eq!(field(&b), "pack_id:invalid");
+
+    // Stripe: back from the payment page before paying: still pending.
+    let (s, _, started) = h.send(buy(&usd, "stripe")).await;
+    assert_eq!(s, StatusCode::CREATED, "{started}");
+    assert!(
+        started["redirect_url"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("https://checkout.stripe.test/")
+    );
+    let order = id(&started["order"]);
+    let (_, _, o) = h.send(get(&format!("{orders}/{order}"), &alice)).await;
+    assert_eq!(o["status"], "pending");
+    assert_eq!(balance(&h, &tenant, &alice).await, start);
+    // Paid: coming back adds the credits once.
+    let session = format!("cs_test_{}", order.replace('-', ""));
+    payments::http_client()
+        .unwrap_or_else(|e| panic!("{e}"))
+        .post(format!("{}/test/stripe-pay/{session}", h.pay_base))
+        .send()
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    for _ in 0..2 {
+        let (_, _, o) = h.send(get(&format!("{orders}/{order}"), &alice)).await;
+        assert_eq!(o["status"], "paid", "{o}");
+        assert_eq!(o["amount"], "4.99");
+    }
+    let after_stripe = balance(&h, &tenant, &alice).await;
+    assert_ne!(after_stripe, start);
+
+    // The Stripe webhook needs a valid signature.
+    let event = json!({
+        "type": "checkout.session.completed",
+        "data": { "object": {
+            "id": session, "payment_status": "paid", "amount_total": 499,
+            "currency": "usd", "client_reference_id": order
+        } }
+    })
+    .to_string();
+    let hook = |sig: &str| {
+        Request::builder()
+            .method("POST")
+            .uri("/api/v1/payments/callbacks/stripe")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("stripe-signature", sig)
+            .body(Body::from(event.clone()))
+            .unwrap_or_default()
+    };
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs()),
+    )
+    .unwrap_or_default();
+    let (s, _, _) = h.send(hook("t=1,v1=00")).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _, _) = h
+        .send(hook(&payments::stripe::sign_webhook(
+            event.as_bytes(),
+            "whsec_fake",
+            now,
+        )))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        balance(&h, &tenant, &alice).await,
+        after_stripe,
+        "paid once only"
+    );
+
+    // SSLCommerz: a forged success with no valid payment changes nothing.
+    let (s, _, started) = h.send(buy(&bdt, "sslcommerz")).await;
+    assert_eq!(s, StatusCode::CREATED, "{started}");
+    let order = id(&started["order"]);
+    let cb = format!("/api/v1/payments/callbacks/sslcommerz/{order}");
+    let (s, headers, _) = h
+        .send(provider_form(
+            &format!("{cb}/success"),
+            "val_id=FORGED&status=VALID",
+        ))
+        .await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    assert_eq!(
+        headers[header::LOCATION],
+        format!("{ORIGIN}/orgs/{tenant}/credits/return?order={order}").as_str()
+    );
+    let (_, _, o) = h.send(get(&format!("{orders}/{order}"), &alice)).await;
+    assert_eq!(o["status"], "pending");
+    // Paid less than the order: refused, credits unchanged.
+    let (_, _, _) = h
+        .send(provider_form(
+            &format!("{cb}/success"),
+            &format!("val_id=LESS-{order}"),
+        ))
+        .await;
+    let (_, _, o) = h.send(get(&format!("{orders}/{order}"), &alice)).await;
+    assert_eq!(o["status"], "failed");
+    assert_eq!(o["failure"], "amount_mismatch");
+    assert_eq!(balance(&h, &tenant, &alice).await, after_stripe);
+
+    // A new order, paid in full; the IPN and the return both arrive.
+    let (_, _, started) = h.send(buy(&bdt, "sslcommerz")).await;
+    let order = id(&started["order"]);
+    let (s, _, _) = h
+        .send(provider_form(
+            "/api/v1/payments/callbacks/sslcommerz/ipn",
+            &format!("tran_id={order}&val_id=VAL-{order}&status=VALID"),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    h.send(provider_form(
+        &format!("/api/v1/payments/callbacks/sslcommerz/{order}/success"),
+        &format!("val_id=VAL-{order}"),
+    ))
+    .await;
+    let (_, _, o) = h.send(get(&format!("{orders}/{order}"), &alice)).await;
+    assert_eq!(o["status"], "paid", "{o}");
+    let (_, _, credits) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/credits"), &alice))
+        .await;
+    let purchases = credits["entries"]
+        .as_array()
+        .map_or(0, |e| e.iter().filter(|e| e["kind"] == "purchase").count());
+    assert_eq!(purchases, 2, "{credits}");
+
+    // Cancelling: the order closes; no credits.
+    let (_, _, started) = h.send(buy(&bdt, "sslcommerz")).await;
+    let order = id(&started["order"]);
+    h.send(provider_form(
+        &format!("/api/v1/payments/callbacks/sslcommerz/{order}/cancel"),
+        "status=CANCELLED",
+    ))
+    .await;
+    let (_, _, o) = h.send(get(&format!("{orders}/{order}"), &alice)).await;
+    assert_eq!(o["status"], "cancelled");
+
+    // Wrong store credentials: the purchase fails cleanly.
+    h.send(admin(
+        "PUT",
+        ssl,
+        Some(json!({
+            "sandbox": true, "enabled": true, "account_id": FAKE_STORE_ID, "secret": "wrong"
+        })),
+    ))
+    .await;
+    let (s, _, b) = h.send(buy(&bdt, "sslcommerz")).await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{b}");
+    assert_eq!(b["error"]["details"]["reason"], "credentials_rejected");
+
+    // Switching to real money needs the credentials again.
+    let (_, _, b) = h
+        .send(admin(
+            "PUT",
+            stripe,
+            Some(json!({ "sandbox": false, "enabled": true })),
+        ))
+        .await;
+    assert_eq!(field(&b), "secret:required");
+
+    // Another organization's member sees none of this.
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    let (s, _, _) = h.send(get(&orders, &bob)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, _, mine) = h.send(get(&orders, &alice)).await;
+    assert_eq!(mine.as_array().map_or(0, Vec::len), 5);
+
+    // Staff see every order; purchases are in the audit log.
+    let (s, _, all) = h
+        .send(get("/api/v1/admin/billing/payment-orders", &staff))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{all}");
+    assert_eq!(all["total"], 5);
+    assert_eq!(all["items"][0]["tenant_name"], "School");
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM platform_audit_events WHERE action = 'payment_provider.updated'",
+    )
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or(0);
+    assert!(audited >= 3);
+    h.drop().await;
+}
+
+async fn balance(h: &Harness, tenant: &str, session: &str) -> String {
+    let (_, _, c) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/credits"), session))
+        .await;
+    c["balance"].as_str().unwrap_or_default().to_owned()
 }

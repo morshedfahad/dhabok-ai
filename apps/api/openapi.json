@@ -742,6 +742,155 @@
         }
       }
     },
+    "/api/v1/admin/billing/credit-packs": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "The credit packs. Needs `admin.billing.read`.",
+        "operationId": "admin_packs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PackView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "Add a credit pack. Needs `admin.billing.manage`.",
+        "operationId": "admin_create_pack",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/billing/credit-packs/{pack_id}": {
+      "put": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "Change a credit pack. Needs `admin.billing.manage`.",
+        "operationId": "admin_update_pack",
+        "parameters": [
+          {
+            "name": "pack_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/billing/credits": {
       "get": {
         "tags": [
@@ -799,6 +948,159 @@
           },
           "403": {
             "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/billing/payment-orders": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "Every purchase, newest first. Needs `admin.billing.read`.",
+        "operationId": "admin_orders",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 100 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/billing/payment-providers": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "The payment providers (credentials are never returned). Needs\n`admin.billing.read`.",
+        "operationId": "admin_providers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/billing/payment-providers/{kind}": {
+      "put": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "Set up a payment provider. Needs `admin.billing.manage`.",
+        "operationId": "admin_update_provider",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`stripe` or `sslcommerz`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3376,6 +3678,96 @@
         }
       }
     },
+    "/api/v1/payments/callbacks/sslcommerz/ipn": {
+      "post": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "SSLCommerz's server-to-server notice (IPN). Checked with SSLCommerz like\nthe customer's return.",
+        "operationId": "sslcommerz_ipn",
+        "responses": {
+          "200": {
+            "description": "Received"
+          }
+        }
+      }
+    },
+    "/api/v1/payments/callbacks/sslcommerz/{order_id}/{outcome}": {
+      "post": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "SSLCommerz sends the customer back here (a form POST) after paying,\nfailing or cancelling. The payment is checked with SSLCommerz; then the\ncustomer goes on to the site's result page.",
+        "operationId": "sslcommerz_return",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "path",
+            "description": "`success`, `fail` or `cancel`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "On to the result page"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payments/callbacks/stripe": {
+      "post": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "Stripe's webhook. Only events signed with the saved signing secret are\nread; a completed checkout settles its order.",
+        "operationId": "stripe_webhook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Received"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ready": {
       "get": {
         "tags": [
@@ -3706,6 +4098,55 @@
                   "items": {
                     "$ref": "#/components/schemas/EventView"
                   }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/billing/purchase-options": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "What can be bought, and whether the caller may buy. Needs `billing.read`.",
+        "operationId": "purchase_options",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOptions"
                 }
               }
             }
@@ -4108,6 +4549,200 @@
                   "items": {
                     "$ref": "#/components/schemas/NavEntry"
                   }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/payment-orders": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "The organization's purchases, newest first. Needs `billing.read`.",
+        "operationId": "list_orders",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrderView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "Start buying a credit pack. Needs `billing.manage`. Answers with the\nprovider's payment page; `service_unavailable` when the provider can't be\nreached or refuses.",
+        "operationId": "start_purchase",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartPurchase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedPurchase"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/payment-orders/{order_id}": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "One purchase. While it is pending, this also asks the provider whether it\nhas been paid (Stripe), so coming back from the payment page shows the\nresult. Needs `billing.read`.",
+        "operationId": "get_order",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -7377,6 +8012,207 @@
           }
         }
       },
+      "OrderPage": {
+        "type": "object",
+        "description": "A page of purchases.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderView"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "OrderView": {
+        "type": "object",
+        "description": "A purchase, as staff see it.",
+        "required": [
+          "id",
+          "tenant_id",
+          "tenant_name",
+          "provider",
+          "sandbox",
+          "credits",
+          "amount",
+          "currency",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "by_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credits": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paid_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "sandbox": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `paid`, `failed` or `cancelled`."
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tenant_name": {
+            "type": "string"
+          }
+        }
+      },
+      "PackChoice": {
+        "type": "object",
+        "description": "A pack that can be bought.",
+        "required": [
+          "id",
+          "credits",
+          "price",
+          "currency"
+        ],
+        "properties": {
+          "credits": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "description": "`BDT` or `USD`."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price": {
+            "type": "string"
+          }
+        }
+      },
+      "PackInput": {
+        "type": "object",
+        "description": "A new or changed pack.",
+        "required": [
+          "credits",
+          "price",
+          "currency"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "credits": {
+            "type": "string",
+            "description": "Whole credits, 1 to 100,000,000."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string",
+            "description": "Up to two decimals, e.g. `\"499\"` or `\"4.99\"`."
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PackView": {
+        "type": "object",
+        "description": "A credit pack.",
+        "required": [
+          "id",
+          "credits",
+          "price",
+          "currency",
+          "active",
+          "sort_order"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "credits": {
+            "type": "string",
+            "description": "Decimal string."
+          },
+          "currency": {
+            "type": "string",
+            "description": "`BDT` or `USD`."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price": {
+            "type": "string",
+            "description": "Decimal string with two decimals."
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ProviderChoice": {
+        "type": "object",
+        "description": "A switched-on provider.",
+        "required": [
+          "kind",
+          "sandbox"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`stripe` or `sslcommerz`."
+          },
+          "sandbox": {
+            "type": "boolean",
+            "description": "Test payments only."
+          }
+        }
+      },
       "ProviderInput": {
         "type": "object",
         "description": "A new provider.",
@@ -7528,6 +8364,32 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "PurchaseOptions": {
+        "type": "object",
+        "description": "What can be bought, and whether the caller may.",
+        "required": [
+          "can_buy",
+          "packs",
+          "providers"
+        ],
+        "properties": {
+          "can_buy": {
+            "type": "boolean"
+          },
+          "packs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackChoice"
+            }
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderChoice"
+            }
           }
         }
       },
@@ -7891,6 +8753,40 @@
           },
           "user": {
             "$ref": "#/components/schemas/UserView"
+          }
+        }
+      },
+      "StartPurchase": {
+        "type": "object",
+        "description": "A purchase to start.",
+        "required": [
+          "pack_id",
+          "provider"
+        ],
+        "properties": {
+          "pack_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string",
+            "description": "`stripe` or `sslcommerz`."
+          }
+        }
+      },
+      "StartedPurchase": {
+        "type": "object",
+        "description": "A started purchase: send the customer to `redirect_url`.",
+        "required": [
+          "order",
+          "redirect_url"
+        ],
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/OrderView"
+          },
+          "redirect_url": {
+            "type": "string"
           }
         }
       },

@@ -405,7 +405,48 @@
       "grant": "Added by the platform team",
       "adjustment": "Removed by the platform team",
       "usage": "Agent reply",
+      "purchase": "Bought",
       "other": "Change"
+    },
+    "emptyBuy": "No credits left: agents can't answer until more are added. Buy credits below.",
+    "buy": {
+      "title": "Buy credits",
+      "pack": "Credits",
+      "credits": "{credits} credits",
+      "provider": "Pay with",
+      "stripe": "Card (Stripe)",
+      "stripeHint": "Visa, Mastercard, American Express and more.",
+      "sslcommerz": "SSLCommerz",
+      "sslcommerzHint": "bKash, Nagad, Rocket, cards and internet banking in Bangladesh.",
+      "testMode": "Test mode",
+      "continue": "Continue to payment",
+      "opening": "Opening the payment page…",
+      "secureNote": "You pay on the provider's secure page. Card and wallet details never reach Dhabok.",
+      "unavailable": "The payment page can't be opened right now. Try again later or choose another way to pay."
+    },
+    "orders": {
+      "title": "Purchases",
+      "when": "When",
+      "what": "What",
+      "price": "Price",
+      "status": "Status",
+      "state": {
+        "pending": "Waiting for payment",
+        "paid": "Paid",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
+        "other": "Unknown"
+      }
+    },
+    "result": {
+      "title": "Payment",
+      "paid": "Payment received: {credits} credits for {price} were added.",
+      "pending": "We haven't received the payment confirmation yet. It can take a minute.",
+      "check": "Check again",
+      "cancelled": "The payment was cancelled. Nothing was charged.",
+      "failed": "The payment didn't go through. Nothing was added. You can try again.",
+      "notFound": "This payment can't be found.",
+      "back": "Back to credits"
     }
   },
   "knowledge": {

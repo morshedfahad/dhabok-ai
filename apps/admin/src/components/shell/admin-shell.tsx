@@ -32,6 +32,7 @@ export async function AdminShell({ prefs, children }: { prefs: Prefs; children: 
     agentTemplates: t("nav.agentTemplates"),
     knowledge: t("nav.knowledge"),
     credits: t("nav.credits"),
+    payments: t("nav.payments"),
     settings: t("nav.settings"),
     languages: t("nav.languages"),
     branding: t("nav.branding"),
