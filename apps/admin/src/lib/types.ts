@@ -323,3 +323,10 @@ export interface PaymentOrderPage {
   items: PaymentOrderView[];
   total: number;
 }
+
+/** Workflow limits (Admin Portal). */
+export interface WorkflowSettings {
+  max_steps: number;
+  max_active_runs_per_org: number;
+  max_runs_per_day_per_org: number;
+}

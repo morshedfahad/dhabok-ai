@@ -6,7 +6,7 @@ use utoipa::OpenApi;
 
 use crate::routes::{
     admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, credits, health,
-    knowledge, mfa, payments, site, tenancy,
+    knowledge, mfa, payments, site, tenancy, workflows,
 };
 
 #[derive(OpenApi)]
@@ -84,6 +84,16 @@ use crate::routes::{
         knowledge::remove_document,
         knowledge::get_settings,
         knowledge::update_settings,
+        workflows::list_workflows,
+        workflows::create_workflow,
+        workflows::get_workflow,
+        workflows::update_workflow,
+        workflows::start_run,
+        workflows::list_runs,
+        workflows::get_run,
+        workflows::cancel_run,
+        workflows::get_settings,
+        workflows::update_settings,
         admin::me,
         admin::list_users,
         admin::get_user,
@@ -139,6 +149,7 @@ use crate::routes::{
         (name = "tenancy", description = "Tenants, workspaces, members, invitations, teams and the audit log. Resources outside the caller's reach answer 404."),
         (name = "agents", description = "Agents in a workspace, with versioned setups. Needs the organization's agents module."),
         (name = "knowledge", description = "Documents a workspace's agents answer from, with sources."),
+        (name = "workflows", description = "A workspace's agents chained into steps; runs are done in the background, step by step."),
         (name = "credits", description = "Credits pay for AI use: the organization's balance and history, and (staff) the price and adjustments."),
         (name = "admin", description = "Platform administration (the admin module). Platform staff only, and the session must have passed two-step verification. Each operation also needs its own `admin.*` permission."),
         (name = "auth", description = "Accounts and sessions. State-changing requests need an allowed Origin; authenticated ones also need the X-CSRF-Token header.")

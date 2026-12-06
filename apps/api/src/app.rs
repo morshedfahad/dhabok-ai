@@ -17,7 +17,7 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
-    auth as auth_routes, credits, health, knowledge, mfa, payments, site, tenancy,
+    auth as auth_routes, credits, health, knowledge, mfa, payments, site, tenancy, workflows,
 };
 use crate::state::AppState;
 
@@ -81,6 +81,10 @@ fn admin_router() -> Router<AppState> {
         .route(
             "/knowledge/settings",
             get(knowledge::get_settings).put(knowledge::update_settings),
+        )
+        .route(
+            "/workflows/settings",
+            get(workflows::get_settings).put(workflows::update_settings),
         )
         .route("/billing/payment-providers", get(payments::admin_providers))
         .route(
@@ -284,6 +288,26 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/knowledge/{{document_id}}/file"),
             get(knowledge::download_document),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/workflows"),
+            get(workflows::list_workflows).post(workflows::create_workflow),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/workflows/{{workflow_id}}"),
+            get(workflows::get_workflow).put(workflows::update_workflow),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/workflows/{{workflow_id}}/runs"),
+            get(workflows::list_runs).post(workflows::start_run),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/workflow-runs/{{run_id}}"),
+            get(workflows::get_run),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/workflow-runs/{{run_id}}/cancel"),
+            post(workflows::cancel_run),
         )
 }
 

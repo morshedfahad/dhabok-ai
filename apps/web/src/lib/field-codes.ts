@@ -15,8 +15,10 @@ export const webFieldCodes: FieldCodes = {
     "no_text",
     "too_much_text",
   ],
+  input: ["invalid"],
   instructions: ["required", "too_long", "invalid"],
   message: ["required", "too_long", "invalid"],
   model_id: ["invalid"],
+  steps: ["required", "too_many", "instruction_required", "agent_missing", "invalid"],
   template_id: ["invalid"],
 };

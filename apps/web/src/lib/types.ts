@@ -267,3 +267,75 @@ export interface StartedPurchase {
   order: PaymentOrder;
   redirect_url: string;
 }
+
+export interface WorkflowRules {
+  max_steps: number;
+  max_active_runs_per_org: number;
+  max_runs_per_day_per_org: number;
+}
+
+export interface WorkflowStepInput {
+  agent_id: string;
+  instruction: string;
+}
+
+export interface WorkflowStepView extends WorkflowStepInput {
+  /** Null when the agent no longer exists. */
+  agent_name?: string | null;
+}
+
+export interface WorkflowView {
+  id: string;
+  workspace_id: string;
+  name: string;
+  description: string;
+  version: number;
+  steps: WorkflowStepView[];
+  updated_at: string;
+  can_manage: boolean;
+  can_run: boolean;
+}
+
+export interface WorkflowList {
+  workflows: WorkflowView[];
+  can_manage: boolean;
+  rules: WorkflowRules;
+}
+
+export type RunStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+
+export interface RunView {
+  id: string;
+  workflow_id: string;
+  workflow_name: string;
+  version: number;
+  input: string;
+  status: RunStatus;
+  step_count: number;
+  steps_done: number;
+  output?: string | null;
+  error_code?: string | null;
+  started_by_name?: string | null;
+  created_at: string;
+  finished_at?: string | null;
+}
+
+export interface RunStepView {
+  position: number;
+  agent_name: string;
+  input: string;
+  output: string;
+  status: "succeeded" | "failed";
+  error_code?: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  latency_ms: number;
+  sources?: ChatSource[] | null;
+  created_at: string;
+}
+
+export interface RunDetail {
+  run: RunView;
+  steps: RunStepView[];
+  can_cancel: boolean;
+}

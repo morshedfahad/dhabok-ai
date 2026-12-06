@@ -245,6 +245,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
     let ai_http = ai::azure::http_client(Duration::from_secs(60))
         .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?;
     let mut next_vectors = tokio::time::Instant::now();
+    let mut next_workflows = tokio::time::Instant::now();
     tracing::info!("email worker started");
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
@@ -282,6 +283,14 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
                 tracing::info!(passages = done, "knowledge vectors pass");
             }
             next_vectors = tokio::time::Instant::now() + Duration::from_secs(wait);
+        }
+        if tokio::time::Instant::now() >= next_workflows {
+            let steps =
+                dhabok_api::workflow_runner::run_pass(&pool, &admin_pool, &secrets, &ai_http, 10)
+                    .await;
+            // Busy: straight on; idle: look again in a few seconds.
+            next_workflows =
+                tokio::time::Instant::now() + Duration::from_secs(if steps > 0 { 0 } else { 3 });
         }
         match identity::email::process_due(&pool, &mailer, 20).await {
             Ok(report) if report.sent + report.retried + report.failed > 0 => {
