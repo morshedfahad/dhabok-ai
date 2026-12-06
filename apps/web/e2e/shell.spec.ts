@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test, type BrowserContext, type Page } from "./fixtures";
 
 const viewports = [
   { name: "375", width: 375, height: 812 },
@@ -80,6 +80,37 @@ for (const vp of viewports) {
     }
   }
 }
+
+test("pages carry a strict Content Security Policy with a fresh nonce", async ({
+  page,
+  cspViolations,
+}) => {
+  const nonces: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const response = await page.goto("/");
+    const policy = response?.headers()["content-security-policy"] ?? "";
+    expect(policy).toContain("'strict-dynamic'");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).not.toContain("unsafe-eval");
+    const nonce = /'nonce-([^']+)'/.exec(policy)?.[1] ?? "";
+    expect(nonce).not.toBe("");
+    nonces.push(nonce);
+  }
+  expect(nonces[0]).not.toBe(nonces[1]);
+  // Injected markup can't run code: an inline event handler is blocked.
+  const ran = await page.evaluate(async () => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      '<img src="/missing.png" alt="" onerror="window.__injected = true">',
+    );
+    await new Promise((r) => setTimeout(r, 500));
+    return (window as unknown as { __injected?: boolean }).__injected === true;
+  });
+  expect(ran).toBe(false);
+  // The browser reported the block; that one was expected.
+  await expect.poll(() => cspViolations.length).toBeGreaterThan(0);
+  cspViolations.length = 0;
+});
 
 test("every navigation link goes to a real page", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

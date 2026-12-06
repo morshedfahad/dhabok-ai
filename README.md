@@ -99,6 +99,24 @@ pnpm dev:admin            # Admin Portal on http://localhost:3011 (add it to ALL
 
 After an intended API change, refresh the committed OpenAPI document with `UPDATE_OPENAPI=1 cargo test -p dhabok-api --test openapi_snapshot`.
 
+### Release gate
+
+Run before each production release, on the staging stack.
+
+- **Security headers.** Every page has a Content Security Policy with a fresh nonce per request (`apps/*/src/proxy.ts`, `packages/ui/src/csp.ts`): only scripts carrying the nonce run, and everything loads from the site itself. The end-to-end tests fail if the browser blocks anything. API responses have their own stricter policy (`default-src 'none'`).
+- **Rate limits.** The edge allows 50 requests a second per IP (5 a second on `/api/v1/auth/`). Behind it, the API limits each account and IP on sign-up, sign-in, email sending, two-step codes, AI chat, uploads, workflows, invitations and payments; it refuses those requests if Redis is down.
+- **Load test.** `scripts/load-test.mjs`, run from inside the stack's network so the edge's per-IP limit doesn't apply:
+
+  ```sh
+  docker run --rm --network dhabok-net -v "$PWD/scripts:/s:ro" node:24-alpine \
+    node /s/load-test.mjs --base http://web:3000 --paths /,/status,/sign-in --duration 20 --concurrency 30 --max-p95 800
+  docker run --rm --network dhabok-net -v "$PWD/scripts:/s:ro" node:24-alpine \
+    node /s/load-test.mjs --base http://api:8080 --paths /api/v1/health,/api/v1/site --duration 20 --concurrency 30 --max-p95 200
+  ```
+
+  On the 4-CPU test server, December 2026: pages about 90 a second (p95 about 0.5 s), API about 2,400 requests a second (p95 under 50 ms), no errors.
+- **Restore drill.** `scripts/restore-drill.sh` takes a fresh backup (or restores the one given), restores it into a throwaway Postgres container with no network, and checks every table and the latest migration against the live database. It prints how long the restore took.
+
 ### Repository layout
 
 ```
@@ -114,7 +132,7 @@ crates/admin/           Admin module: platform staff access, users, organization
 crates/settings/        Reads admin-managed settings; the mailer that follows them
 migrations/             SQL migrations (SQLx)
 deploy/                 Dockerfiles, Nginx config and the Compose stack
-scripts/                Cross-platform helper scripts
+scripts/                Helper scripts: Compose wrapper, load test, restore drill
 ```
 
 ## License

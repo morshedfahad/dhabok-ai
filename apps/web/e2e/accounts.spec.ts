@@ -1,5 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, request, test, type APIRequestContext, type Page } from "@playwright/test";
+import { request, type APIRequestContext } from "@playwright/test";
+
+import { expect, test, type Page } from "./fixtures";
 
 /**
  * Accounts and organization screens. Needs the full stack, including Mailpit
