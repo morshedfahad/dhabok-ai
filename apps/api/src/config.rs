@@ -92,12 +92,67 @@ pub struct AuthSettings {
     pub breach_check: BreachCheck,
 }
 
+/// How the API logs in to PostgreSQL.
+///
+/// Staging and production use one login per role: the owner
+/// (`DATABASE_URL`) only for migrations and the command line, and
+/// `APP_DATABASE_URL` / `ADMIN_DATABASE_URL` for serving requests and the
+/// worker, so those never hold the owner's password. Locally the owner login
+/// serves too, switching to the restricted role on each connection.
+#[derive(Clone, Debug)]
+pub struct DatabaseLogins {
+    pub owner: Option<Secret>,
+    pub app: Option<Secret>,
+    pub admin: Option<Secret>,
+}
+
+/// The logins that serve requests: separate role logins, or the owner login
+/// that switches role (development and tests only).
+pub enum ServingLogins<'a> {
+    Separate { app: &'a str, admin: &'a str },
+    Owner(&'a str),
+}
+
+impl DatabaseLogins {
+    /// The owner login, for migrations and the command line.
+    ///
+    /// # Errors
+    /// Returns a message when `DATABASE_URL` is not set.
+    pub fn owner(&self) -> Result<&str, String> {
+        self.owner
+            .as_ref()
+            .map(Secret::expose)
+            .ok_or_else(|| "DATABASE_URL (the owner login) is required for this command".to_owned())
+    }
+
+    /// The logins for serving requests and the worker.
+    ///
+    /// # Errors
+    /// In staging and production, returns a message unless both role logins
+    /// are set: the API must not log in as the owner there.
+    pub fn serving(&self, environment: Environment) -> Result<ServingLogins<'_>, String> {
+        match (&self.app, &self.admin, &self.owner) {
+            (Some(app), Some(admin), _) => Ok(ServingLogins::Separate {
+                app: app.expose(),
+                admin: admin.expose(),
+            }),
+            _ if environment.is_deployed() => Err(
+                "APP_DATABASE_URL and ADMIN_DATABASE_URL are required in staging and production: \
+                 the API and worker must not log in as the database owner"
+                    .to_owned(),
+            ),
+            (_, _, Some(owner)) => Ok(ServingLogins::Owner(owner.expose())),
+            _ => Err("DATABASE_URL is required".to_owned()),
+        }
+    }
+}
+
 /// Everything the API needs to start.
 #[derive(Clone, Debug)]
 pub struct AppConfig {
     pub environment: Environment,
     pub http: HttpSettings,
-    pub database_url: Secret,
+    pub database: DatabaseLogins,
     pub database_max_connections: u32,
     pub redis_url: Secret,
     pub storage: S3Config,
@@ -219,7 +274,18 @@ impl AppConfig {
         let request_timeout = Duration::from_secs(r.parse("REQUEST_TIMEOUT_SECS", 30_u64));
         let max_body_bytes = r.parse("MAX_BODY_BYTES", 1024 * 1024_usize);
 
-        let database_url = Secret(r.required("DATABASE_URL"));
+        let database = DatabaseLogins {
+            owner: r.get("DATABASE_URL").map(Secret),
+            app: r.get("APP_DATABASE_URL").map(Secret),
+            admin: r.get("ADMIN_DATABASE_URL").map(Secret),
+        };
+        if database.app.is_some() != database.admin.is_some() {
+            r.problems
+                .push("APP_DATABASE_URL and ADMIN_DATABASE_URL must be set together".to_owned());
+        }
+        if database.owner.is_none() && database.app.is_none() {
+            r.problems.push("DATABASE_URL is required".to_owned());
+        }
         let database_max_connections = r.parse("DATABASE_MAX_CONNECTIONS", 10_u32);
         let redis_url = Secret(r.required("REDIS_URL"));
         let master_key = Secret(r.required("DHABOK_MASTER_KEY"));
@@ -408,7 +474,7 @@ impl AppConfig {
                 max_body_bytes,
                 hsts: environment.is_deployed(),
             },
-            database_url,
+            database,
             database_max_connections,
             redis_url,
             storage,
@@ -643,6 +709,52 @@ mod tests {
                 "{endpoint}: {msg}"
             );
         }
+    }
+
+    #[test]
+    fn deployed_api_must_use_separate_database_logins() {
+        let mut vars = local();
+        vars.insert("APP_ENV", "production");
+        vars.insert("COOKIE_SECURE", "true");
+        vars.insert("SMTP_SECURITY", "tls");
+        vars.insert("S3_ALLOW_HTTP", "false");
+        vars.insert("DHABOK_PUBLIC_URL", "https://app.example.com");
+        vars.insert("DHABOK_MASTER_KEY", "7e".repeat(32).leak());
+        // The owner login alone loads (the migration job), but can't serve.
+        let config = load(&vars).unwrap_or_else(|e| panic!("config should load: {e}"));
+        assert!(config.database.owner().is_ok());
+        let msg = config
+            .database
+            .serving(config.environment)
+            .err()
+            .unwrap_or_default();
+        assert!(msg.contains("APP_DATABASE_URL"), "{msg}");
+
+        // Both role logins: serving uses them; the API container needs no owner login.
+        vars.remove("DATABASE_URL");
+        vars.insert("APP_DATABASE_URL", "postgres://dhabok_app:a@db/dhabok");
+        vars.insert("ADMIN_DATABASE_URL", "postgres://dhabok_admin:b@db/dhabok");
+        let config = load(&vars).unwrap_or_else(|e| panic!("config should load: {e}"));
+        assert!(matches!(
+            config.database.serving(config.environment),
+            Ok(ServingLogins::Separate { app, admin })
+                if app.contains("dhabok_app") && admin.contains("dhabok_admin")
+        ));
+        assert!(config.database.owner().is_err());
+
+        // They come as a pair.
+        vars.remove("ADMIN_DATABASE_URL");
+        let msg = load(&vars).err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(msg.contains("must be set together"), "{msg}");
+    }
+
+    #[test]
+    fn development_serves_with_the_owner_login() {
+        let config = load(&local()).unwrap_or_else(|e| panic!("config should load: {e}"));
+        assert!(matches!(
+            config.database.serving(config.environment),
+            Ok(ServingLogins::Owner(_))
+        ));
     }
 
     #[test]
