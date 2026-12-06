@@ -13,6 +13,12 @@ ignore = [
   # Review when object_store drops them, or if either gains a vulnerability.
   { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; only via object_store, no fixed release" },
   { id = "RUSTSEC-2026-0542", reason = "humantime unmaintained; only via object_store, no fixed release" },
+  # ttf-parser was declared unmaintained (2026). It is not known to be
+  # vulnerable. It reaches us only through pdf-extract 0.12.1 → lopdf (the
+  # newest releases), to read fonts inside uploaded PDFs; reading runs off the
+  # async runtime, behind catch_unwind and a time limit (crates/knowledge).
+  # Review when lopdf moves to skrifa, or if it gains a vulnerability.
+  { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained; only via pdf-extract/lopdf, no fixed release" },
 ]
 
 [licenses]
