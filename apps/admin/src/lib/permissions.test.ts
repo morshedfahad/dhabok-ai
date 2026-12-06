@@ -22,6 +22,7 @@ describe("admin menu", () => {
       "ai",
       "agentTemplates",
       "workflowTemplates",
+      "tools",
       "knowledge",
       "workflows",
       "settings",

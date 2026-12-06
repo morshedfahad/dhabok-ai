@@ -17,7 +17,8 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
-    auth as auth_routes, credits, health, knowledge, mfa, payments, site, tenancy, workflows,
+    auth as auth_routes, credits, health, knowledge, mfa, payments, site, tenancy, tools,
+    workflows,
 };
 use crate::state::AppState;
 
@@ -94,6 +95,12 @@ fn admin_router() -> Router<AppState> {
             "/workflows/templates/{template_id}",
             put(workflows::admin_update_template),
         )
+        .route("/tools", get(tools::list).post(tools::create))
+        .route(
+            "/tools/settings",
+            get(tools::get_settings).put(tools::update_settings),
+        )
+        .route("/tools/{tool_id}", put(tools::update))
         .route("/billing/payment-providers", get(payments::admin_providers))
         .route(
             "/billing/payment-providers/{kind}",

@@ -108,6 +108,8 @@ pub struct MessageView {
     pub error: Option<String>,
     /// Replies from knowledge: the passages it was given.
     pub sources: Vec<SourceView>,
+    /// Replies: the tools it used.
+    pub tools_used: Vec<crate::tool_use::ToolUsed>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -138,6 +140,9 @@ pub struct Prepared {
     pub passages: Option<Vec<Passage>>,
     /// The person's new message.
     pub question: String,
+    pub agent_id: Uuid,
+    /// Tools the agent may call (empty without the tools module).
+    pub tool_ids: Vec<Uuid>,
 }
 
 /// The outcome of a reply, to store.
@@ -154,6 +159,9 @@ pub struct Reply<'a> {
     pub error: Option<&'a str>,
     /// The passages the model was given.
     pub sources: &'a [SourceView],
+    pub tools_used: &'a [crate::tool_use::ToolUsed],
+    pub tool_calls: &'a [crate::tool_use::ToolCallRecord],
+    pub agent_id: Uuid,
 }
 
 fn message_view(r: &PgRow) -> Result<MessageView, sqlx::Error> {
@@ -163,6 +171,7 @@ fn message_view(r: &PgRow) -> Result<MessageView, sqlx::Error> {
         content: r.try_get("content")?,
         agent_version: r.try_get("agent_version")?,
         error: r.try_get("error_code")?,
+        tools_used: crate::tool_use::read(r.try_get("tools_used")?),
         sources: r
             .try_get::<Option<sqlx::types::Json<Vec<SourceView>>>, _>("sources")?
             .map(|j| j.0)
@@ -296,7 +305,7 @@ pub async fn get(
     .await?
     .ok_or(TenancyError::NotFound)?;
     let rows = sqlx::query(
-        "SELECT id, role, content, agent_version, error_code, sources, created_at FROM agent_messages
+        "SELECT id, role, content, agent_version, error_code, sources, tools_used, created_at FROM agent_messages
           WHERE tenant_id = $1 AND conversation_id = $2 ORDER BY created_at, id",
     )
     .bind(tenant_id)
@@ -380,7 +389,7 @@ pub async fn prepare(
     let row = sqlx::query(
         "INSERT INTO agent_messages (id, tenant_id, conversation_id, role, content)
          VALUES ($1, $2, $3, 'user', $4)
-         RETURNING id, role, content, agent_version, error_code, sources, created_at",
+         RETURNING id, role, content, agent_version, error_code, sources, tools_used, created_at",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
@@ -389,9 +398,14 @@ pub async fn prepare(
     .fetch_one(&mut *tx)
     .await?;
     let user_message = message_view(&row)?;
-    let (agent_version, instructions, model_id, use_knowledge): (i32, String, Option<Uuid>, bool) =
-        sqlx::query_as(
-        "SELECT a.current_version, v.instructions, v.model_id, v.use_knowledge
+    let (agent_version, instructions, model_id, use_knowledge, tool_ids): (
+        i32,
+        String,
+        Option<Uuid>,
+        bool,
+        Vec<Uuid>,
+    ) = sqlx::query_as(
+        "SELECT a.current_version, v.instructions, v.model_id, v.use_knowledge, v.tool_ids
            FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
           WHERE a.tenant_id = $1 AND a.id = $2",
     )
@@ -399,13 +413,14 @@ pub async fn prepare(
     .bind(agent_id)
     .fetch_one(&mut *tx)
     .await?;
-    // Knowledge, when the agent uses it and the organization has it.
-    let passages = if use_knowledge
-        && modules::enabled(&mut tx, tenant_id)
-            .await?
-            .iter()
-            .any(|k| k == keys::KNOWLEDGE)
-    {
+    // Knowledge and tools, when the agent uses them and the organization has them.
+    let enabled = modules::enabled(&mut tx, tenant_id).await?;
+    let tool_ids = if enabled.iter().any(|k| k == keys::TOOLS) {
+        tool_ids
+    } else {
+        Vec::new()
+    };
+    let passages = if use_knowledge && enabled.iter().any(|k| k == keys::KNOWLEDGE) {
         Some(
             knowledge::search(
                 &mut tx,
@@ -429,6 +444,8 @@ pub async fn prepare(
         agent_version,
         instructions,
         model_id,
+        agent_id,
+        tool_ids,
     })
 }
 
@@ -469,9 +486,10 @@ pub async fn finish(
     let mut tx = context::scoped(pool, actor, Some(tenant_id)).await?;
     let row = sqlx::query(
         "INSERT INTO agent_messages (id, tenant_id, conversation_id, role, content, agent_version,
-                                     model_id, input_tokens, output_tokens, error_code, sources)
-         VALUES ($1, $2, $3, 'assistant', $4, $5, $6, $7, $8, $9, $10)
-         RETURNING id, role, content, agent_version, error_code, sources, created_at",
+                                     model_id, input_tokens, output_tokens, error_code, sources,
+                                     tools_used)
+         VALUES ($1, $2, $3, 'assistant', $4, $5, $6, $7, $8, $9, $10, $11)
+         RETURNING id, role, content, agent_version, error_code, sources, tools_used, created_at",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
@@ -483,7 +501,22 @@ pub async fn finish(
     .bind(i32::try_from(reply.output_tokens).unwrap_or(i32::MAX))
     .bind(reply.error)
     .bind((!reply.sources.is_empty()).then_some(sqlx::types::Json(reply.sources)))
+    .bind(crate::tool_use::stored(reply.tools_used))
     .fetch_one(&mut *tx)
+    .await?;
+    let message_id: Uuid = row.try_get("id")?;
+    crate::tool_use::record(
+        &mut tx,
+        &crate::tool_use::CallSource {
+            tenant_id,
+            workspace_id,
+            agent_id: Some(reply.agent_id),
+            source: "chat",
+            source_id: Some(message_id),
+            user_id: Some(actor),
+        },
+        reply.tool_calls,
+    )
     .await?;
     sqlx::query(
         "UPDATE agent_conversations SET updated_at = now() WHERE tenant_id = $1 AND id = $2",

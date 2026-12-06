@@ -112,6 +112,22 @@ export interface AgentOptions {
   templates: TemplateChoice[];
   /** The organization has the knowledge module. */
   knowledge: boolean;
+  /** Switched-on tools (empty without the tools module). */
+  tools: ToolChoice[];
+}
+
+/** A web tool an agent may call. */
+export interface ToolChoice {
+  id: string;
+  name: Record<string, string>;
+  summary: Record<string, string>;
+}
+
+/** A tool a reply or a step used. */
+export interface ToolUsed {
+  key: string;
+  name: Record<string, string>;
+  status: "ok" | "error";
 }
 
 export interface AgentView {
@@ -127,6 +143,8 @@ export interface AgentView {
   model_unavailable: boolean;
   /** Answers from the workspace's documents. */
   use_knowledge: boolean;
+  /** Tools it may call. */
+  tool_ids: string[];
   updated_at: string;
   can_manage: boolean;
   can_chat: boolean;
@@ -143,6 +161,7 @@ export interface AgentVersionView {
   model_id?: string | null;
   model_name?: string | null;
   use_knowledge: boolean;
+  tool_ids: string[];
   restored_from?: number | null;
   created_by_name?: string | null;
   created_at: string;
@@ -163,6 +182,8 @@ export interface ChatMessage {
   error?: string | null;
   /** Replies from knowledge: the passages it was given, numbered as cited. */
   sources?: ChatSource[];
+  /** Replies: the tools it used. */
+  tools_used?: ToolUsed[];
   created_at: string;
 }
 
@@ -333,6 +354,7 @@ export interface RunStepView {
   output_tokens: number;
   latency_ms: number;
   sources?: ChatSource[] | null;
+  tools_used?: ToolUsed[];
   created_at: string;
 }
 

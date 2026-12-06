@@ -63,6 +63,8 @@ struct ApiUsage {
 struct ApiMessage {
     #[serde(default)]
     content: Option<String>,
+    #[serde(default)]
+    tool_calls: Vec<crate::ToolCall>,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +113,13 @@ impl AzureOpenAi {
         if self.api_version.is_none() {
             body["model"] = json!(deployment);
         }
+        if !req.tools.is_empty() {
+            body["tools"] = req
+                .tools
+                .iter()
+                .map(|t| json!({ "type": "function", "function": t }))
+                .collect();
+        }
         body
     }
 
@@ -158,6 +167,7 @@ impl AzureOpenAi {
             text: choice.message.content.unwrap_or_default(),
             usage,
             finish_reason: choice.finish_reason,
+            tool_calls: choice.message.tool_calls,
         })
     }
 }
@@ -303,6 +313,7 @@ impl AzureOpenAi {
             text: reader.text,
             usage: reader.usage,
             finish_reason: reader.finish_reason,
+            tool_calls: Vec::new(),
         })
     }
 }
@@ -494,14 +505,25 @@ mod tests {
 
     #[test]
     fn body_uses_completion_tokens_and_no_temperature() {
-        let req = ChatRequest {
-            messages: vec![Message {
-                role: Role::User,
-                content: "Hi".into(),
-            }],
+        let mut req = ChatRequest {
+            messages: vec![Message::new(Role::User, "Hi")],
             max_output_tokens: 300,
+            tools: Vec::new(),
         };
         let v1 = client(None).body("gpt-5-mini", &req);
+        assert!(v1.get("tools").is_none());
+        assert!(v1["messages"][0].get("tool_calls").is_none());
+        req.tools.push(crate::ToolSpec {
+            name: "weather".into(),
+            description: "Today's weather".into(),
+            parameters: json!({ "type": "object", "properties": {} }),
+        });
+        req.messages.push(Message::tool_result("call_1", "sunny"));
+        let with_tools = client(None).body("gpt-5-mini", &req);
+        assert_eq!(with_tools["tools"][0]["type"], "function");
+        assert_eq!(with_tools["tools"][0]["function"]["name"], "weather");
+        assert_eq!(with_tools["messages"][1]["role"], "tool");
+        assert_eq!(with_tools["messages"][1]["tool_call_id"], "call_1");
         assert_eq!(v1["model"], "gpt-5-mini");
         assert_eq!(v1["max_completion_tokens"], 300);
         assert_eq!(v1["messages"][0]["role"], "user");

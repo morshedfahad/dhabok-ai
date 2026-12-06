@@ -70,6 +70,11 @@ export default async function NewAgentPage({
             workspaceId={workspaceId}
             models={options.data.models}
             knowledge={options.data.knowledge}
+            tools={options.data.tools.map((x) => ({
+              id: x.id,
+              name: pickText(x.name, locale, fallback),
+              summary: pickText(x.summary, locale, fallback),
+            }))}
             templates={templates}
           />
         </Card>

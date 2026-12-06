@@ -8,6 +8,7 @@ import { apiStream, type StreamEvent } from "@dhabok/ui/api-client";
 import { Button } from "@dhabok/ui/button";
 import { FormAlert } from "@dhabok/ui/form-alert";
 import { useApiForm } from "@dhabok/ui/use-api-form";
+import { ToolsUsed } from "@/components/tools/tools-used";
 import { webFieldCodes } from "@/lib/field-codes";
 import type { ChatMessage, ChatSource } from "@/lib/types";
 
@@ -136,6 +137,7 @@ export function ChatPanel({
           <Bubble key={m.id} role={m.role} label={m.role === "user" ? t("you") : t("agent")}>
             {m.error ? <span className="text-danger">{t(replyErrorKey(m.error))}</span> : m.content}
             {m.sources && m.sources.length > 0 ? <Sources sources={m.sources} /> : null}
+            <ToolsUsed tools={m.tools_used} />
           </Bubble>
         ))}
         {writing !== null ? (

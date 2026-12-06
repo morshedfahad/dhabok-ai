@@ -162,6 +162,8 @@ pub struct RunStepView {
     /// Knowledge passages the step was given.
     #[schema(value_type = Option<Vec<Object>>)]
     pub sources: Option<serde_json::Value>,
+    /// Tools the step used.
+    pub tools_used: Vec<crate::tool_use::ToolUsed>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -822,7 +824,7 @@ pub async fn run(
     let started_by: Option<Uuid> = row.try_get("started_by")?;
     let steps = sqlx::query(
         "SELECT position, agent_name, input, output, status, error_code, input_tokens,
-                output_tokens, latency_ms, sources, created_at
+                output_tokens, latency_ms, sources, tools_used, created_at
            FROM workflow_run_steps WHERE tenant_id = $1 AND run_id = $2 ORDER BY position",
     )
     .bind(tenant_id)
@@ -842,6 +844,7 @@ pub async fn run(
             output_tokens: r.try_get("output_tokens")?,
             latency_ms: r.try_get("latency_ms")?,
             sources: r.try_get("sources")?,
+            tools_used: crate::tool_use::read(r.try_get("tools_used")?),
             created_at: r.try_get("created_at")?,
         })
     })
@@ -998,6 +1001,8 @@ pub struct StepJob {
     pub message: String,
     /// The agent uses knowledge: passages matching the message's words.
     pub passages: Option<Vec<Passage>>,
+    /// Tools the agent may call (empty without the tools module).
+    pub tool_ids: Vec<Uuid>,
 }
 
 async fn fail_run(
@@ -1028,6 +1033,9 @@ type RunState = (
     String,
     Option<Uuid>,
 );
+
+/// A step's agent: name, version, instructions, model, knowledge, tools.
+type AgentSetup = (String, i32, String, Option<Uuid>, bool, Vec<Uuid>);
 
 /// Loads the next step of a claimed run. `None` when there is nothing to
 /// call: the run was cancelled or finished meanwhile, or it can't go on (its
@@ -1065,8 +1073,8 @@ pub async fn load_step(pool: &PgPool, claim: &Claim) -> Result<Option<StepJob>, 
         }
         other => other?,
     }
-    let agent: Option<(String, i32, String, Option<Uuid>, bool)> = sqlx::query_as(
-        "SELECT a.name, a.current_version, v.instructions, v.model_id, v.use_knowledge
+    let agent: Option<AgentSetup> = sqlx::query_as(
+        "SELECT a.name, a.current_version, v.instructions, v.model_id, v.use_knowledge, v.tool_ids
            FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
           WHERE a.tenant_id = $1 AND a.workspace_id = $2 AND a.id = $3",
     )
@@ -1075,7 +1083,8 @@ pub async fn load_step(pool: &PgPool, claim: &Claim) -> Result<Option<StepJob>, 
     .bind(step.agent_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((agent_name, agent_version, instructions, model_id, use_knowledge)) = agent else {
+    let Some((agent_name, agent_version, instructions, model_id, use_knowledge, tool_ids)) = agent
+    else {
         fail_run(&mut tx, claim, "agent_missing").await?;
         tx.commit().await?;
         return Ok(None);
@@ -1094,12 +1103,13 @@ pub async fn load_step(pool: &PgPool, claim: &Claim) -> Result<Option<StepJob>, 
         .await?
     };
     let message = render(&step.instruction, &input, previous.as_deref());
-    let passages = if use_knowledge
-        && crate::modules::enabled(&mut tx, claim.tenant_id)
-            .await?
-            .iter()
-            .any(|k| k == keys::KNOWLEDGE)
-    {
+    let enabled = crate::modules::enabled(&mut tx, claim.tenant_id).await?;
+    let tool_ids = if enabled.iter().any(|k| k == keys::TOOLS) {
+        tool_ids
+    } else {
+        Vec::new()
+    };
+    let passages = if use_knowledge && enabled.iter().any(|k| k == keys::KNOWLEDGE) {
         Some(
             knowledge::search(
                 &mut tx,
@@ -1124,6 +1134,7 @@ pub async fn load_step(pool: &PgPool, claim: &Claim) -> Result<Option<StepJob>, 
         model_id,
         message,
         passages,
+        tool_ids,
     }))
 }
 
@@ -1141,6 +1152,8 @@ pub struct StepOutcome<'a> {
     /// The error may pass (provider busy or down): try again later.
     pub retryable: bool,
     pub sources: &'a [crate::chat::SourceView],
+    pub tools_used: &'a [crate::tool_use::ToolUsed],
+    pub tool_calls: &'a [crate::tool_use::ToolCallRecord],
 }
 
 /// What happened to the run after a step.
@@ -1199,6 +1212,20 @@ pub async fn finish_step(
         )
         .await?;
     }
+    // Calls happened whatever becomes of the run: keep them.
+    crate::tool_use::record(
+        &mut tx,
+        &crate::tool_use::CallSource {
+            tenant_id: claim.tenant_id,
+            workspace_id: job.workspace_id,
+            agent_id: Some(job.agent_id),
+            source: "workflow",
+            source_id: Some(claim.run_id),
+            user_id: claim.started_by,
+        },
+        outcome.tool_calls,
+    )
+    .await?;
     let state: Option<(String, Option<Uuid>, i32, i32, i32)> = sqlx::query_as(
         "SELECT status, lease_token, steps_done, step_count, attempts FROM workflow_runs
           WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
@@ -1233,8 +1260,8 @@ pub async fn finish_step(
     sqlx::query(
         "INSERT INTO workflow_run_steps (id, tenant_id, run_id, position, agent_id, agent_name,
                                          agent_version, input, output, status, error_code, model_id,
-                                         input_tokens, output_tokens, latency_ms, sources)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+                                         input_tokens, output_tokens, latency_ms, sources, tools_used)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
     )
     .bind(Uuid::now_v7())
     .bind(claim.tenant_id)
@@ -1256,6 +1283,7 @@ pub async fn finish_step(
     .bind(i32::try_from(outcome.output_tokens).unwrap_or(i32::MAX))
     .bind(i32::try_from(outcome.latency_ms).unwrap_or(i32::MAX))
     .bind((!outcome.sources.is_empty()).then_some(sqlx::types::Json(outcome.sources)))
+    .bind(crate::tool_use::stored(outcome.tools_used))
     .execute(&mut *tx)
     .await?;
     let result = if let Some(code) = outcome.error {

@@ -21,6 +21,22 @@ export interface TemplateOption {
   model_id?: string | null;
 }
 
+/** A tool, with its name and summary already in the visitor's language. */
+export interface ToolOption {
+  id: string;
+  name: string;
+  summary: string;
+}
+
+/** Most tools on one agent (as the server allows). */
+export const MAX_TOOLS = 10;
+
+/** Ticks or unticks a tool, keeping the order the tools were chosen in. */
+export function toggleTool(ids: string[], id: string, on: boolean): string[] {
+  if (on) return ids.includes(id) ? ids : [...ids, id];
+  return ids.filter((x) => x !== id);
+}
+
 const CONFLICTS = ["agent_exists", "version_changed", "model_unavailable"] as const;
 type Conflict = (typeof CONFLICTS)[number];
 
@@ -42,6 +58,7 @@ export function AgentForm({
   models,
   templates = [],
   knowledge = false,
+  tools = [],
   agent,
 }: {
   tenantId: string;
@@ -50,6 +67,8 @@ export function AgentForm({
   templates?: TemplateOption[];
   /** The organization has the knowledge module. */
   knowledge?: boolean;
+  /** Switched-on tools the agent may use. */
+  tools?: ToolOption[];
   agent?: AgentView;
 }) {
   const t = useTranslations("agents");
@@ -61,6 +80,9 @@ export function AgentForm({
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
   const [modelId, setModelId] = useState(agent?.model_id ?? "");
   const [useKnowledge, setUseKnowledge] = useState(agent?.use_knowledge ?? false);
+  const [toolIds, setToolIds] = useState<string[]>(agent?.tool_ids ?? []);
+  // Tools the agent has that are no longer offered (switched off).
+  const offTools = toolIds.filter((id) => !tools.some((x) => x.id === id));
   const [saved, setSaved] = useState(false);
 
   const fallback = models.find((m) => m.is_default);
@@ -89,6 +111,7 @@ export function AgentForm({
       instructions,
       model_id: modelId || null,
       use_knowledge: useKnowledge,
+      tool_ids: toolIds,
     };
     const base = `/tenants/${tenantId}/workspaces/${workspaceId}/agents`;
     if (agent) {
@@ -197,6 +220,45 @@ export function AgentForm({
             <span className="text-text-muted text-sm">{t("useKnowledgeHint")}</span>
           </span>
         </label>
+      ) : null}
+      {tools.length > 0 || offTools.length > 0 ? (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="font-medium">{t("tools")}</legend>
+          <p className="text-text-muted text-sm">{t("toolsHint", { max: MAX_TOOLS })}</p>
+          {form.fieldError("tool_ids") ? (
+            <p role="alert" className="text-danger text-sm">
+              {form.fieldError("tool_ids")}
+            </p>
+          ) : null}
+          {tools.map((tool) => (
+            <label key={tool.id} className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                checked={toolIds.includes(tool.id)}
+                disabled={!toolIds.includes(tool.id) && toolIds.length >= MAX_TOOLS}
+                onChange={(e) => setToolIds((ids) => toggleTool(ids, tool.id, e.target.checked))}
+                className="mt-1 size-4 accent-[var(--color-primary)]"
+              />
+              <span className="flex flex-col">
+                <span className="font-medium">{tool.name}</span>
+                {tool.summary ? (
+                  <span className="text-text-muted text-sm">{tool.summary}</span>
+                ) : null}
+              </span>
+            </label>
+          ))}
+          {offTools.map((id) => (
+            <label key={id} className="flex items-start gap-3">
+              <input
+                type="checkbox"
+                checked
+                onChange={() => setToolIds((ids) => toggleTool(ids, id, false))}
+                className="mt-1 size-4 accent-[var(--color-primary)]"
+              />
+              <span className="text-text-muted">{t("toolOff")}</span>
+            </label>
+          ))}
+        </fieldset>
       ) : null}
       <div>
         <Button type="submit" disabled={form.pending}>

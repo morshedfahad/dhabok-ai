@@ -4,6 +4,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
+import { ToolsUsed } from "@/components/tools/tools-used";
 import { CancelRun, RefreshWhileActive } from "@/components/workflows/run-actions";
 import { loadForPage } from "@/lib/server-api";
 import type { RunDetail } from "@/lib/types";
@@ -126,6 +127,7 @@ export default async function RunPage({ params }: { params: Params }) {
                     <p className="break-words whitespace-pre-wrap">{s.output}</p>
                   </div>
                 )}
+                <ToolsUsed tools={s.tools_used} />
               </Card>
             </li>
           ))}

@@ -509,6 +509,7 @@ test("staff set up two-step verification, then manage accounts, organizations an
           "/bundles/new",
           "/ai",
           "/agent-templates",
+          "/tools",
           "/knowledge",
           "/credits",
           "/settings",
