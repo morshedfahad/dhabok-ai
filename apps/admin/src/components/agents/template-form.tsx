@@ -29,7 +29,7 @@ export function TemplateForm({
   const form = useApiForm({ fieldCodes: adminFieldCodes });
   const [saved, setSaved] = useState(false);
   const p = template ? `tpl-${template.id}` : "tpl-new";
-  const usable = models.filter((m) => m.enabled);
+  const usable = models.filter((m) => m.enabled && m.kind !== "embedding");
   const fallback = usable.find((m) => m.is_default && m.provider_enabled);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {

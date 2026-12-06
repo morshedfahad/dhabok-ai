@@ -183,7 +183,7 @@ async fn check_model(conn: &mut PgConnection, model_id: Option<Uuid>) -> Result<
     let Some(id) = model_id else { return Ok(()) };
     let ok: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
-                         WHERE m.id = $1 AND m.enabled AND p.enabled)",
+                         WHERE m.id = $1 AND m.enabled AND p.enabled AND m.kind = 'chat')",
     )
     .bind(id)
     .fetch_one(conn)
@@ -227,7 +227,7 @@ macro_rules! model_joins {
         " LEFT JOIN ai_models m ON m.id = v.model_id
           LEFT JOIN ai_providers mp ON mp.id = m.provider_id
           LEFT JOIN LATERAL (SELECT dm.name FROM ai_models dm JOIN ai_providers dp ON dp.id = dm.provider_id
-                              WHERE v.model_id IS NULL AND dm.is_default AND dm.enabled AND dp.enabled) d ON true "
+                              WHERE v.model_id IS NULL AND dm.kind = 'chat' AND dm.is_default AND dm.enabled AND dp.enabled) d ON true "
     };
 }
 
@@ -297,7 +297,8 @@ pub async fn options(
     require_module(&mut tx, tenant_id, keys::AGENTS).await?;
     let models = sqlx::query(
         "SELECT m.id, m.name, m.is_default FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
-          WHERE m.enabled AND p.enabled ORDER BY m.is_default DESC, m.sort_order, m.name",
+          WHERE m.enabled AND p.enabled AND m.kind = 'chat'
+          ORDER BY m.is_default DESC, m.sort_order, m.name",
     )
     .fetch_all(&mut *tx)
     .await?

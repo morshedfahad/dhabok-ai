@@ -313,7 +313,16 @@
       "unavailable": "Azure can't be reached. Check the endpoint, and try again.",
       "bad_response": "Azure answered in an unexpected way."
     },
-    "note": "Agents and chat come next. Customer credits come with billing."
+    "note": "Agents and chat come next. Customer credits come with billing.",
+    "kind": "Kind",
+    "kindHint": "Chat models write agents' replies. Embedding models let knowledge be found by meaning.",
+    "kindChat": "Chat (agent replies)",
+    "kindEmbedding": "Embedding (knowledge search)",
+    "deploymentHintEmbedding": "The embedding deployment's name in Azure, e.g. text-embedding-3-small.",
+    "isDefaultHintEmbedding": "Used to find knowledge by meaning. Changing it makes every document's search data again.",
+    "embeddingBadge": "Embedding",
+    "priceLineEmbedding": "${input} per million tokens",
+    "noEmbedding": "No embedding model yet: knowledge is found by matching words only."
   },
   "agentTemplates": {
     "title": "Agent templates",
@@ -708,6 +717,9 @@
     },
     "currency": {
       "invalid": "Choose BDT or USD."
+    },
+    "kind": {
+      "invalid": "Choose chat or embedding."
     }
   },
   "credits": {

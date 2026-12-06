@@ -307,6 +307,145 @@ impl AzureOpenAi {
     }
 }
 
+/// How many numbers each embedding has. Fixed, so every vector fits the
+/// same database column; models that make longer ones are asked to shorten
+/// them (`dimensions`).
+pub const EMBEDDING_DIMENSIONS: usize = 1536;
+
+/// Most texts sent in one embeddings request.
+pub const EMBEDDING_BATCH: usize = 32;
+
+/// Vectors for some texts, in the same order, and the tokens they took.
+#[derive(Clone, Debug)]
+pub struct Embeddings {
+    pub vectors: Vec<Vec<f32>>,
+    pub input_tokens: u32,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingItem {
+    embedding: Vec<f32>,
+    #[serde(default)]
+    index: usize,
+}
+
+#[derive(Deserialize)]
+struct EmbeddingResponse {
+    data: Vec<EmbeddingItem>,
+    #[serde(default)]
+    usage: Option<ApiUsage>,
+}
+
+impl AzureOpenAi {
+    /// The embeddings address for a deployment.
+    #[must_use]
+    pub fn embeddings_url(&self, deployment: &str) -> String {
+        match &self.api_version {
+            None => format!("{}/openai/v1/embeddings", self.endpoint),
+            Some(v) => format!(
+                "{}/openai/deployments/{deployment}/embeddings?api-version={v}",
+                self.endpoint
+            ),
+        }
+    }
+
+    async fn embed_once(
+        &self,
+        http: &reqwest::Client,
+        deployment: &str,
+        texts: &[String],
+        ask_dimensions: bool,
+    ) -> Result<Embeddings, AiError> {
+        let mut body = json!({ "input": texts });
+        if ask_dimensions {
+            body["dimensions"] = json!(EMBEDDING_DIMENSIONS);
+        }
+        if self.api_version.is_none() {
+            body["model"] = json!(deployment);
+        }
+        let res = http
+            .post(self.embeddings_url(deployment))
+            .header("api-key", &self.api_key)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e, "AI provider request failed");
+                AiError::Unavailable
+            })?;
+        let status = res.status();
+        if !status.is_success() {
+            let code = res
+                .json::<ApiErrorBody>()
+                .await
+                .ok()
+                .and_then(|b| b.error)
+                .and_then(|e| e.code);
+            return Err(error_for(status.as_u16(), code));
+        }
+        let mut body: EmbeddingResponse = res.json().await.map_err(|_| AiError::BadResponse)?;
+        body.data.sort_by_key(|d| d.index);
+        if body.data.len() != texts.len() {
+            return Err(AiError::BadResponse);
+        }
+        let vectors: Vec<Vec<f32>> = body.data.into_iter().map(|d| d.embedding).collect();
+        if vectors
+            .iter()
+            .any(|v| v.len() != EMBEDDING_DIMENSIONS || v.iter().any(|x| !x.is_finite()))
+        {
+            return Err(AiError::Rejected {
+                code: "wrong_dimensions".to_owned(),
+            });
+        }
+        Ok(Embeddings {
+            vectors,
+            input_tokens: body.usage.map_or(0, |u| u.prompt_tokens),
+        })
+    }
+
+    /// Turns texts (at most [`EMBEDDING_BATCH`]) into vectors of
+    /// [`EMBEDDING_DIMENSIONS`] numbers. Newer models are asked for that
+    /// size; older ones that refuse the request (but make that size anyway,
+    /// like `text-embedding-ada-002`) are asked again without it.
+    ///
+    /// # Errors
+    /// See [`AiError`]; `Rejected { code: "wrong_dimensions" }` when the
+    /// model makes vectors of another size.
+    pub async fn embed(
+        &self,
+        http: &reqwest::Client,
+        deployment: &str,
+        texts: &[String],
+    ) -> Result<Embeddings, AiError> {
+        if texts.is_empty() || texts.len() > EMBEDDING_BATCH {
+            return Err(AiError::Rejected {
+                code: "bad_batch".to_owned(),
+            });
+        }
+        match self.embed_once(http, deployment, texts, true).await {
+            Err(AiError::Rejected { code }) if code != "wrong_dimensions" => {
+                self.embed_once(http, deployment, texts, false).await
+            }
+            other => other,
+        }
+    }
+}
+
+/// A vector as pgvector reads it: `[0.1,0.2,…]`.
+#[must_use]
+pub fn vector_text(v: &[f32]) -> String {
+    let mut out = String::with_capacity(v.len() * 10 + 2);
+    out.push('[');
+    for (i, x) in v.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&x.to_string());
+    }
+    out.push(']');
+    out
+}
+
 /// Maps a provider status (and its error code) to an [`AiError`].
 #[must_use]
 pub fn error_for(status: u16, code: Option<String>) -> AiError {
@@ -426,6 +565,19 @@ mod tests {
         let mut reader = StreamReader::default();
         let long = vec![b'a'; StreamReader::MAX_LINE + 1];
         assert!(reader.feed(&long, &mut |_| {}).is_err());
+    }
+
+    #[test]
+    fn embeddings_addresses_and_vector_text() {
+        assert_eq!(
+            client(None).embeddings_url("emb"),
+            "https://acme.openai.azure.com/openai/v1/embeddings"
+        );
+        assert_eq!(
+            client(Some("2024-10-21")).embeddings_url("emb"),
+            "https://acme.openai.azure.com/openai/deployments/emb/embeddings?api-version=2024-10-21"
+        );
+        assert_eq!(vector_text(&[0.5, -1.0, 0.25]), "[0.5,-1,0.25]");
     }
 
     #[test]

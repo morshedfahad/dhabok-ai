@@ -167,11 +167,28 @@ async fn answer(
     actor: Uuid,
     tenant_id: Uuid,
     workspace_id: Uuid,
-    prepared: Prepared,
+    mut prepared: Prepared,
     tx: mpsc::UnboundedSender<Bytes>,
 ) {
     let Ok(auth) = auth_state(&state) else { return };
     let started = Instant::now();
+    // Knowledge: join the word matches with the passages closest in meaning.
+    if let Some(words) = prepared.passages.take() {
+        prepared.passages = Some(
+            crate::knowledge_vectors::refine(
+                &auth.pool,
+                &auth.admin_pool,
+                &auth.secrets,
+                &auth.ai_http,
+                actor,
+                tenant_id,
+                workspace_id,
+                &prepared.question,
+                words,
+            )
+            .await,
+        );
+    }
     let target = match auth.admin_pool.acquire().await {
         Ok(mut conn) => admin::ai::runtime_target(&mut conn, &auth.secrets, prepared.model_id)
             .await

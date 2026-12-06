@@ -2136,7 +2136,44 @@ async fn fake_azure() -> String {
         }))
         .into_response()
     }
-    let app = axum::Router::new().route("/openai/v1/chat/completions", axum_post(chat));
+    /// Vectors that stand for meaning: refunds and money back point one way,
+    /// opening hours another, so a question can match without sharing words.
+    async fn embeddings(
+        headers: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse as _;
+        if headers.get("api-key").and_then(|v| v.to_str().ok()) != Some(FAKE_AZURE_KEY) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        assert_eq!(body["dimensions"], 1536);
+        assert_eq!(body["model"], "text-embedding-3-small");
+        let inputs = body["input"].as_array().cloned().unwrap_or_default();
+        let data: Vec<Value> = inputs
+            .iter()
+            .enumerate()
+            .map(|(index, text)| {
+                let t = text.as_str().unwrap_or_default().to_lowercase();
+                let mut v = vec![0.0_f32; 1536];
+                if ["refund", "money back", "ফেরত"]
+                    .iter()
+                    .any(|w| t.contains(w))
+                {
+                    v[0] = 1.0;
+                }
+                if ["open", "hours"].iter().any(|w| t.contains(w)) {
+                    v[1] = 1.0;
+                }
+                v[2] = 0.1;
+                json!({ "index": index, "embedding": v })
+            })
+            .collect();
+        axum::Json(json!({ "data": data, "usage": { "prompt_tokens": 10 * inputs.len() } }))
+            .into_response()
+    }
+    let app = axum::Router::new()
+        .route("/openai/v1/chat/completions", axum_post(chat))
+        .route("/openai/v1/embeddings", axum_post(embeddings));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -3956,4 +3993,179 @@ async fn balance(h: &Harness, tenant: &str, session: &str) -> String {
         .send(get(&format!("/api/v1/tenants/{tenant}/credits"), session))
         .await;
     c["balance"].as_str().unwrap_or_default().to_owned()
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn knowledge_is_found_by_meaning() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+
+    // A chat model and an embedding model, each the default of its kind.
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    let model = |deployment: &str, name: &str, kind: &str| {
+        admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(json!({
+                "provider_id": id(&provider), "deployment": deployment, "name": name, "kind": kind,
+                "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+                "max_output_tokens": 4000,
+            })),
+        )
+    };
+    let (s, _, b) = h.send(model("gpt-5-mini", "GPT-5 mini", "chat")).await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let (s, _, emb) = h
+        .send(model("text-embedding-3-small", "Embeddings", "embedding"))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{emb}");
+    let (_, _, models) = h.send(get("/api/v1/admin/ai/models", &staff)).await;
+    let defaults = models
+        .as_array()
+        .map_or(0, |m| m.iter().filter(|m| m["is_default"] == true).count());
+    assert_eq!(defaults, 2, "{models}");
+    // The test call makes vectors instead of a reply.
+    let (s, _, test) = h
+        .send(admin(
+            "POST",
+            &format!("/api/v1/admin/ai/models/{}/test", id(&emb)),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{test}");
+    assert_eq!(test["ok"], true, "{test}");
+    assert_eq!(test["reply"], "2 vectors of 1536 numbers");
+
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    for module in ["agents", "knowledge"] {
+        h.send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+            None,
+        ))
+        .await;
+    }
+    // Agents only offer chat models.
+    let (_, _, options) = h
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/agent-options"),
+            &alice,
+        ))
+        .await;
+    assert_eq!(
+        options["models"].as_array().map_or(0, Vec::len),
+        1,
+        "{options}"
+    );
+
+    let docs = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/knowledge");
+    for (name, text) in [
+        (
+            "Policy.md",
+            "# Refund policy\n\nRefunds are possible within 30 days of purchase.",
+        ),
+        ("Hours.md", "We are open from nine to five on weekdays."),
+    ] {
+        let (s, _, b) = h
+            .send(upload_file(
+                &format!("{docs}?name={name}"),
+                text.as_bytes(),
+                &alice,
+                &alice_csrf,
+            ))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{b}");
+        assert_eq!(b["meaning_ready"], false);
+    }
+    let (_, _, list) = h.send(get(&docs, &alice)).await;
+    assert_eq!(list["meaning_search"], true);
+    assert_eq!(list["documents"][0]["meaning_ready"], false);
+
+    // The worker gives the passages vectors, charged to the organization.
+    let start = balance(&h, &tenant, &alice).await;
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
+    let done =
+        dhabok_api::knowledge_vectors::index_pass(&h.pool, &h.admin_pool, &secrets, &http, 10)
+            .await;
+    assert_eq!(done, Ok(2));
+    let again =
+        dhabok_api::knowledge_vectors::index_pass(&h.pool, &h.admin_pool, &secrets, &http, 10)
+            .await;
+    assert_eq!(again, Ok(0));
+    let (_, _, list) = h.send(get(&docs, &alice)).await;
+    assert_eq!(list["documents"][0]["meaning_ready"], true, "{list}");
+    assert_eq!(list["documents"][1]["meaning_ready"], true, "{list}");
+    assert_ne!(balance(&h, &tenant, &alice).await, start);
+
+    // A question with none of the document's words still finds it.
+    let (_, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents"),
+            Some(json!({ "name": "Helper", "instructions": "Be brief.", "use_knowledge": true })),
+        ))
+        .await;
+    let (s, _, text) = h
+        .send_text(as_alice(
+            "POST",
+            &format!(
+                "/api/v1/tenants/{tenant}/workspaces/{ws}/agents/{}/chat",
+                id(&agent)
+            ),
+            Some(json!({ "message": "Can I get my money back?" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    let done = text
+        .split("event: done\ndata: ")
+        .nth(1)
+        .and_then(|d| d.lines().next())
+        .and_then(|d| serde_json::from_str::<Value>(d).ok())
+        .unwrap_or_default();
+    assert_eq!(
+        done["message"]["sources"][0]["document_name"], "Policy.md",
+        "{text}"
+    );
+    let knowledge_calls: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ai_usage WHERE purpose = 'knowledge' AND tenant_id = $1::uuid",
+    )
+    .bind(&tenant)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or(0);
+    assert_eq!(knowledge_calls, 3, "one per document, one for the question");
+    h.drop().await;
 }

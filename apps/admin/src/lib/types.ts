@@ -212,6 +212,8 @@ export interface ModelView {
   output_price: string;
   max_output_tokens: number;
   sort_order: number;
+  /** `chat` (agents' replies) or `embedding` (knowledge search). */
+  kind: string;
   usage: {
     calls: number;
     errors: number;

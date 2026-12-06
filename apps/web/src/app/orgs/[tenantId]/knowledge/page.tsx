@@ -115,6 +115,9 @@ export default async function KnowledgePage({ params }: { params: Promise<{ tena
                             {size(d.size_bytes)}
                             {" · "}
                             {t("passages", { count: d.passage_count })}
+                            {res.data.meaning_search
+                              ? ` · ${d.meaning_ready ? t("meaningReady") : t("meaningPreparing")}`
+                              : ""}
                           </p>
                           <p className="text-text-muted text-sm">
                             {t("addedBy", {

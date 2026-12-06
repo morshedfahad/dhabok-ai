@@ -237,10 +237,34 @@ pub async fn test_model(
         max_output_tokens: 1024,
     };
     let started = Instant::now();
-    let outcome = target
-        .client
-        .complete(&auth.ai_http, &target.deployment, &request)
-        .await;
+    let outcome = if target.kind == "embedding" {
+        // An embedding model makes vectors, not replies.
+        target
+            .client
+            .embed(
+                &auth.ai_http,
+                &target.deployment,
+                &["Hello".to_owned(), "হ্যালো".to_owned()],
+            )
+            .await
+            .map(|e| ai::Completion {
+                text: format!(
+                    "{} vectors of {} numbers",
+                    e.vectors.len(),
+                    ai::azure::EMBEDDING_DIMENSIONS
+                ),
+                usage: ai::TokenUsage {
+                    input_tokens: e.input_tokens,
+                    output_tokens: 0,
+                },
+                finish_reason: None,
+            })
+    } else {
+        target
+            .client
+            .complete(&auth.ai_http, &target.deployment, &request)
+            .await
+    };
     let latency = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
     let mut tx = admin_tx(&state).await?;
     let result = admin::ai::record_test(

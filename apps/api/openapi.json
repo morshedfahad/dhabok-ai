@@ -7168,7 +7168,8 @@
           "documents",
           "can_manage",
           "used_bytes",
-          "rules"
+          "rules",
+          "meaning_search"
         ],
         "properties": {
           "can_manage": {
@@ -7180,6 +7181,10 @@
             "items": {
               "$ref": "#/components/schemas/DocumentView"
             }
+          },
+          "meaning_search": {
+            "type": "boolean",
+            "description": "An embedding model is set up, so documents are also found by meaning."
           },
           "rules": {
             "$ref": "#/components/schemas/KnowledgeRules"
@@ -7200,7 +7205,8 @@
           "file_type",
           "size_bytes",
           "passage_count",
-          "created_at"
+          "created_at",
+          "meaning_ready"
         ],
         "properties": {
           "created_at": {
@@ -7213,6 +7219,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "meaning_ready": {
+            "type": "boolean",
+            "description": "Every passage can be found by meaning (has a vector from the current\nembedding model). Always false while meaning search is off."
           },
           "name": {
             "type": "string"
@@ -7793,6 +7803,10 @@
           "is_default": {
             "type": "boolean"
           },
+          "kind": {
+            "type": "string",
+            "description": "`chat` or `embedding`. Set on create; ignored on update."
+          },
           "max_output_tokens": {
             "type": "integer",
             "format": "int32"
@@ -7887,7 +7901,8 @@
           "output_price",
           "max_output_tokens",
           "sort_order",
-          "usage"
+          "usage",
+          "kind"
         ],
         "properties": {
           "deployment": {
@@ -7906,6 +7921,10 @@
           },
           "is_default": {
             "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`chat` (agents' replies) or `embedding` (knowledge search)."
           },
           "max_output_tokens": {
             "type": "integer",

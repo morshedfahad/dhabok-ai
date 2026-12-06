@@ -19,6 +19,8 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
   const router = useRouter();
   const form = useApiForm({ fieldCodes: adminFieldCodes });
   const [saved, setSaved] = useState(false);
+  const [kind, setKind] = useState(model?.kind ?? "chat");
+  const embedding = kind === "embedding";
   const p = model ? `model-${model.id}` : "model-new";
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -31,8 +33,11 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
       enabled: data.get(`${p}-enabled`) === "on",
       is_default: data.get(`${p}-default`) === "on",
       input_price: formString(data, `${p}-input`),
-      output_price: formString(data, `${p}-output`),
-      max_output_tokens: Number(formString(data, `${p}-max`)) || 0,
+      // Embedding models only read text.
+      output_price: embedding ? "0" : formString(data, `${p}-output`),
+      max_output_tokens: embedding
+        ? (model?.max_output_tokens ?? 4000)
+        : Number(formString(data, `${p}-max`)) || 0,
       sort_order: Number(formString(data, `${p}-sort`)) || 0,
     };
     const ok = await form.submit(() =>
@@ -42,6 +47,7 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
             ...body,
             provider_id: formString(data, `${p}-provider`),
             deployment: formString(data, `${p}-deployment`),
+            kind,
           }),
     );
     if (ok) {
@@ -58,6 +64,17 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
       {model ? null : (
         <>
           <SelectField
+            id={`${p}-kind`}
+            label={t("kind")}
+            hint={t("kindHint")}
+            value={kind}
+            onChange={(e) => setKind(e.target.value)}
+            error={form.fieldError("kind")}
+          >
+            <option value="chat">{t("kindChat")}</option>
+            <option value="embedding">{t("kindEmbedding")}</option>
+          </SelectField>
+          <SelectField
             id={`${p}-provider`}
             label={t("provider")}
             error={form.fieldError("provider_id")}
@@ -69,10 +86,11 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
             ))}
           </SelectField>
           <TextField
+            key={`deployment-${kind}`}
             id={`${p}-deployment`}
             label={t("deployment")}
-            hint={t("deploymentHint")}
-            defaultValue="gpt-5-mini"
+            hint={embedding ? t("deploymentHintEmbedding") : t("deploymentHint")}
+            defaultValue={embedding ? "text-embedding-3-small" : "gpt-5-mini"}
             autoComplete="off"
             spellCheck={false}
             maxLength={64}
@@ -82,45 +100,51 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
         </>
       )}
       <TextField
+        key={`name-${kind}`}
         id={`${p}-name`}
         label={t("modelName")}
         hint={t("modelNameHint")}
-        defaultValue={model?.name ?? "GPT-5 mini"}
+        defaultValue={model?.name ?? (embedding ? "Text embedding 3 small" : "GPT-5 mini")}
         maxLength={80}
         required
         error={form.fieldError("name")}
       />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
+          key={`input-${kind}`}
           id={`${p}-input`}
           inputMode="decimal"
           label={t("inputPrice")}
           hint={t("priceHint")}
-          defaultValue={model?.input_price ?? "0.25"}
+          defaultValue={model?.input_price ?? (embedding ? "0.02" : "0.25")}
           required
           error={form.fieldError("input_price")}
         />
-        <TextField
-          id={`${p}-output`}
-          inputMode="decimal"
-          label={t("outputPrice")}
-          hint={t("priceHint")}
-          defaultValue={model?.output_price ?? "2"}
-          required
-          error={form.fieldError("output_price")}
-        />
+        {embedding ? null : (
+          <TextField
+            id={`${p}-output`}
+            inputMode="decimal"
+            label={t("outputPrice")}
+            hint={t("priceHint")}
+            defaultValue={model?.output_price ?? "2"}
+            required
+            error={form.fieldError("output_price")}
+          />
+        )}
       </div>
       <p className="text-text-muted text-sm">{t("priceNote")}</p>
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          id={`${p}-max`}
-          type="number"
-          inputMode="numeric"
-          label={t("maxOutput")}
-          hint={t("maxOutputHint")}
-          defaultValue={model?.max_output_tokens ?? 4000}
-          error={form.fieldError("max_output_tokens")}
-        />
+        {embedding ? null : (
+          <TextField
+            id={`${p}-max`}
+            type="number"
+            inputMode="numeric"
+            label={t("maxOutput")}
+            hint={t("maxOutputHint")}
+            defaultValue={model?.max_output_tokens ?? 4000}
+            error={form.fieldError("max_output_tokens")}
+          />
+        )}
         <TextField
           id={`${p}-sort`}
           type="number"
@@ -151,7 +175,9 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
         />
         <span className="flex flex-col">
           <span className="font-medium">{t("isDefault")}</span>
-          <span className="text-text-muted text-sm">{t("isDefaultHint")}</span>
+          <span className="text-text-muted text-sm">
+            {embedding ? t("isDefaultHintEmbedding") : t("isDefaultHint")}
+          </span>
         </span>
       </label>
       {form.fieldError("is_default") ? (

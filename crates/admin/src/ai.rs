@@ -327,6 +327,8 @@ pub struct ModelView {
     pub max_output_tokens: i32,
     pub sort_order: i32,
     pub usage: UsageSummary,
+    /// `chat` (agents' replies) or `embedding` (knowledge search).
+    pub kind: String,
 }
 
 /// Totals for the last 30 days.
@@ -357,6 +359,13 @@ pub struct ModelInput {
     pub max_output_tokens: i32,
     #[serde(default)]
     pub sort_order: i32,
+    /// `chat` or `embedding`. Set on create; ignored on update.
+    #[serde(default = "chat_kind")]
+    pub kind: String,
+}
+
+fn chat_kind() -> String {
+    "chat".to_owned()
 }
 
 fn check_price(field: &'static str, v: &str) -> Result<String, AdminError> {
@@ -433,6 +442,7 @@ fn model_view(r: &sqlx::postgres::PgRow) -> Result<ModelView, sqlx::Error> {
             output_tokens: r.try_get(15)?,
             cost_usd: r.try_get(16)?,
         },
+        kind: r.try_get(17)?,
     })
 }
 
@@ -444,7 +454,7 @@ macro_rules! model_select {
                     m.max_output_tokens, m.sort_order,
                     count(u.id), count(u.id) FILTER (WHERE u.status = 'error'),
                     coalesce(sum(u.input_tokens), 0)::bigint, coalesce(sum(u.output_tokens), 0)::bigint,
-                    trim_scale(coalesce(sum(u.cost_usd), 0))::text
+                    trim_scale(coalesce(sum(u.cost_usd), 0))::text, m.kind
                FROM ai_models m
                JOIN ai_providers p ON p.id = m.provider_id
                LEFT JOIN ai_usage u ON u.model_id = m.id AND u.created_at > now() - interval '30 days' ",
@@ -463,7 +473,7 @@ pub async fn list_models(
 ) -> Result<Vec<ModelView>, AdminError> {
     access.require(AdminPermission::AiRead)?;
     let rows = sqlx::query(model_select!(
-        "GROUP BY m.id, p.id ORDER BY m.is_default DESC, m.sort_order, m.name"
+        "GROUP BY m.id, p.id ORDER BY m.kind, m.is_default DESC, m.sort_order, m.name"
     ))
     .fetch_all(conn)
     .await?;
@@ -487,15 +497,20 @@ pub async fn get_model(
     Ok(model_view(&row.ok_or(AdminError::NotFound)?)?)
 }
 
+/// Each kind of model has its own default.
 async fn clear_default(
     tx: &mut Transaction<'_, Postgres>,
     except: Uuid,
+    kind: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE ai_models SET is_default = false WHERE is_default AND id <> $1")
-        .bind(except)
-        .execute(&mut **tx)
-        .await
-        .map(|_| ())
+    sqlx::query(
+        "UPDATE ai_models SET is_default = false WHERE is_default AND id <> $1 AND kind = $2",
+    )
+    .bind(except)
+    .bind(kind)
+    .execute(&mut **tx)
+    .await
+    .map(|_| ())
 }
 
 /// Adds a deployment as a model. Making it the default moves the default.
@@ -512,6 +527,9 @@ pub async fn create_model(
     access.require(AdminPermission::AiManage)?;
     let checked = check_model(input)?;
     let provider_id = input.provider_id.ok_or_else(|| invalid("provider_id"))?;
+    if !matches!(input.kind.as_str(), "chat" | "embedding") {
+        return Err(invalid("kind"));
+    }
     let deployment = check_deployment(input.deployment.as_deref().unwrap_or_default())?;
     let exists: Option<bool> = sqlx::query_scalar("SELECT true FROM ai_providers WHERE id = $1")
         .bind(provider_id)
@@ -531,12 +549,13 @@ pub async fn create_model(
     }
     let id = Uuid::now_v7();
     if input.is_default {
-        clear_default(tx, id).await?;
+        clear_default(tx, id, &input.kind).await?;
     }
     sqlx::query(
         "INSERT INTO ai_models (id, provider_id, deployment, name, enabled, is_default,
-                                input_price, output_price, max_output_tokens, sort_order, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9, $10, $11)",
+                                input_price, output_price, max_output_tokens, sort_order, updated_by,
+                                kind)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(provider_id)
@@ -549,6 +568,7 @@ pub async fn create_model(
     .bind(input.max_output_tokens)
     .bind(input.sort_order)
     .bind(access.user_id)
+    .bind(&input.kind)
     .execute(&mut **tx)
     .await?;
     audit::record(
@@ -558,6 +578,7 @@ pub async fn create_model(
         ("ai_model", &id.to_string()),
         json!({
             "provider_id": provider_id, "deployment": deployment, "name": checked.name,
+            "kind": input.kind,
             "enabled": input.enabled, "is_default": input.is_default,
             "input_price": checked.input_price, "output_price": checked.output_price,
             "max_output_tokens": input.max_output_tokens,
@@ -581,8 +602,9 @@ pub async fn update_model(
 ) -> Result<(), AdminError> {
     access.require(AdminPermission::AiManage)?;
     let checked = check_model(input)?;
-    let before: Option<(bool, bool, String, String)> = sqlx::query_as(
-        "SELECT enabled, is_default, trim_scale(input_price)::text, trim_scale(output_price)::text
+    let before: Option<(bool, bool, String, String, String)> = sqlx::query_as(
+        "SELECT enabled, is_default, trim_scale(input_price)::text, trim_scale(output_price)::text,
+                kind
            FROM ai_models WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
@@ -590,7 +612,7 @@ pub async fn update_model(
     .await?;
     let before = before.ok_or(AdminError::NotFound)?;
     if input.is_default {
-        clear_default(tx, id).await?;
+        clear_default(tx, id, &before.4).await?;
     }
     sqlx::query(
         "UPDATE ai_models SET name = $2, enabled = $3, is_default = $4, input_price = $5::numeric,
@@ -636,9 +658,11 @@ pub struct ModelTarget {
     pub model_id: Uuid,
     pub deployment: String,
     pub client: ai::azure::AzureOpenAi,
+    /// `chat` or `embedding`.
+    pub kind: String,
 }
 
-type TargetRow = (Uuid, String, String, Option<String>, Vec<u8>);
+type TargetRow = (Uuid, String, String, Option<String>, Vec<u8>, String);
 
 type RuntimeRow = (
     Uuid,
@@ -676,7 +700,7 @@ pub async fn runtime_target(
         "SELECT m.id, p.id, m.deployment, m.name, m.max_output_tokens,
                     p.endpoint, p.api_version, p.key_sealed
                FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
-              WHERE m.enabled AND p.enabled
+              WHERE m.enabled AND p.enabled AND m.kind = 'chat'
                 AND (m.id = $1 OR ($1 IS NULL AND m.is_default))",
     )
     .bind(model_id)
@@ -700,6 +724,7 @@ pub async fn runtime_target(
                 api_key: key,
                 api_version,
             },
+            kind: "chat".to_owned(),
         },
         name,
         max_output_tokens: u32::try_from(max).unwrap_or(4000),
@@ -720,14 +745,14 @@ pub async fn target_for_test(
 ) -> Result<ModelTarget, AdminError> {
     access.require(AdminPermission::AiManage)?;
     let row: Option<TargetRow> = sqlx::query_as(
-        "SELECT p.id, m.deployment, p.endpoint, p.api_version, p.key_sealed
+        "SELECT p.id, m.deployment, p.endpoint, p.api_version, p.key_sealed, m.kind
            FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
           WHERE m.id = $1",
     )
     .bind(model_id)
     .fetch_optional(conn)
     .await?;
-    let (provider_id, deployment, endpoint, api_version, sealed) =
+    let (provider_id, deployment, endpoint, api_version, sealed, kind) =
         row.ok_or(AdminError::NotFound)?;
     let key = secrets
         .open(&sealed, &key_context(provider_id))
@@ -742,7 +767,46 @@ pub async fn target_for_test(
             api_key: key,
             api_version,
         },
+        kind,
     })
+}
+
+/// The switched-on default embedding model, with its provider's key opened,
+/// for knowledge search. `None` when there is none (search then uses words
+/// alone). No staff check: the key never leaves the server.
+///
+/// # Errors
+/// `Conflict` (`key_unreadable`); database errors.
+pub async fn embedding_target(
+    conn: &mut PgConnection,
+    secrets: &SecretBox,
+) -> Result<Option<ModelTarget>, AdminError> {
+    let row: Option<TargetRow> = sqlx::query_as(
+        "SELECT p.id, m.deployment, p.endpoint, p.api_version, p.key_sealed, m.id::text
+           FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+          WHERE m.kind = 'embedding' AND m.is_default AND m.enabled AND p.enabled",
+    )
+    .fetch_optional(conn)
+    .await?;
+    let Some((provider_id, deployment, endpoint, api_version, sealed, model_id)) = row else {
+        return Ok(None);
+    };
+    let model_id = Uuid::parse_str(&model_id).map_err(|_| AdminError::NotFound)?;
+    let key = secrets
+        .open(&sealed, &key_context(provider_id))
+        .ok()
+        .and_then(|k| String::from_utf8(k).ok())
+        .ok_or(AdminError::Conflict("key_unreadable"))?;
+    Ok(Some(ModelTarget {
+        model_id,
+        deployment,
+        client: ai::azure::AzureOpenAi {
+            endpoint,
+            api_key: key,
+            api_version,
+        },
+        kind: "embedding".to_owned(),
+    }))
 }
 
 /// The outcome of a test call.
