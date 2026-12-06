@@ -5,8 +5,8 @@ use platform_core::{ErrorBody, ErrorCode, ErrorEnvelope};
 use utoipa::OpenApi;
 
 use crate::routes::{
-    admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, health, mfa, site,
-    tenancy,
+    admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, credits, health, mfa,
+    site, tenancy,
 };
 
 #[derive(OpenApi)]
@@ -60,6 +60,11 @@ use crate::routes::{
         agent_chat::list_conversations,
         agent_chat::get_conversation,
         agent_chat::send_message,
+        credits::tenant_credits,
+        credits::get_settings,
+        credits::update_settings,
+        credits::admin_tenant_credits,
+        credits::adjust,
         admin::me,
         admin::list_users,
         admin::get_user,
@@ -114,6 +119,7 @@ use crate::routes::{
         (name = "system", description = "Health and readiness"),
         (name = "tenancy", description = "Tenants, workspaces, members, invitations, teams and the audit log. Resources outside the caller's reach answer 404."),
         (name = "agents", description = "Agents in a workspace, with versioned setups. Needs the organization's agents module."),
+        (name = "credits", description = "Credits pay for AI use: the organization's balance and history, and (staff) the price and adjustments."),
         (name = "admin", description = "Platform administration (the admin module). Platform staff only, and the session must have passed two-step verification. Each operation also needs its own `admin.*` permission."),
         (name = "auth", description = "Accounts and sessions. State-changing requests need an allowed Origin; authenticated ones also need the X-CSRF-Token header.")
     )

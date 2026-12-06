@@ -47,6 +47,7 @@ export default async function OrganizationsPage({
   }
   const manage = can(staff, P.tenantsManage);
   const modules = can(staff, P.modulesRead);
+  const credits = can(staff, P.billingRead);
 
   const query = new URLSearchParams({
     limit: String(PAGE_SIZE),
@@ -109,6 +110,15 @@ export default async function OrganizationsPage({
                           className="text-primary text-sm underline-offset-4 hover:underline"
                         >
                           {t("orgs.modules")}
+                        </Link>
+                      ) : null}
+                      {credits ? (
+                        <Link
+                          href={`/organizations/${o.id}/credits`}
+                          aria-label={t("orgs.creditsLabel", { name: o.name })}
+                          className="text-primary ms-3 text-sm underline-offset-4 hover:underline"
+                        >
+                          {t("orgs.credits")}
                         </Link>
                       ) : null}
                     </td>

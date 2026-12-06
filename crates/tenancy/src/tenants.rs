@@ -126,6 +126,7 @@ pub async fn create(
     .bind(actor)
     .fetch_all(&mut *tx)
     .await?;
+    crate::credits::grant_starting(&mut tx, tenant_id).await?;
     audit::record(
         &mut tx,
         Event {

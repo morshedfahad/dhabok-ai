@@ -15,6 +15,7 @@ pub mod audit;
 pub mod catalog;
 pub mod chat;
 pub mod context;
+pub mod credits;
 pub mod error;
 pub mod invitations;
 pub mod members;

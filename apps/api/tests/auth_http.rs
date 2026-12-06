@@ -977,7 +977,7 @@ async fn admin_needs_a_staff_role_and_two_step_verification() {
     assert!(
         me["permissions"]
             .as_array()
-            .is_some_and(|p| p.len() == 14 && p.contains(&json!("admin.ai.manage")))
+            .is_some_and(|p| p.len() == 16 && p.contains(&json!("admin.billing.manage")))
     );
 
     // Users: search, details.
@@ -1835,7 +1835,7 @@ async fn modules_bundles_and_entitlements() {
         .await;
     assert_eq!(
         nav,
-        json!([{ "key": "workspaces" }, { "key": "members" }, { "key": "modules" }, { "key": "audit" }])
+        json!([{ "key": "workspaces" }, { "key": "members" }, { "key": "modules" }, { "key": "credits" }, { "key": "audit" }])
     );
 
     // Bundles are checked.
@@ -2945,5 +2945,232 @@ async fn chatting_with_an_agent_streams_and_stays_private() {
         .send(chat(&dave, &dave_csrf, json!({ "message": "Hi" })))
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn credits_pay_for_agent_replies() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+
+    // A new organization starts with the default 100 credits.
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let credits_path = format!("/api/v1/tenants/{tenant}/credits");
+    let (s, _, c) = h.send(get(&credits_path, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["balance"], "100.0000");
+    assert_eq!(c["entries"][0]["kind"], "starting");
+    let (_, _, nav) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/navigation"), &alice))
+        .await;
+    assert!(nav.to_string().contains("\"credits\""), "{nav}");
+
+    // Staff set the price: 2000 credits per dollar, 50 to start.
+    let (_, _, settings) = h
+        .send(admin("GET", "/api/v1/admin/billing/credits", None))
+        .await;
+    assert_eq!(
+        settings,
+        json!({ "credits_per_usd": "1000", "starting_credits": "100" })
+    );
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/billing/credits",
+            Some(json!({ "credits_per_usd": "-1", "starting_credits": "50" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["error"]["details"]["fields"][0]["field"],
+        "credits_per_usd"
+    );
+    let (s, _, saved) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/billing/credits",
+            Some(json!({ "credits_per_usd": "2000.00", "starting_credits": "50" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(
+        saved,
+        json!({ "credits_per_usd": "2000", "starting_credits": "50" })
+    );
+
+    // An agent and a model; a reply costs 100 × 0.25 + 20 × 2 = $0.000065,
+    // which is 0.13 credits at 2000 per dollar.
+    h.send(admin(
+        "PUT",
+        &format!("/api/v1/admin/tenants/{tenant}/modules/agents"),
+        None,
+    ))
+    .await;
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+    let (_, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents"),
+            Some(json!({ "name": "Helper", "instructions": "Be brief." })),
+        ))
+        .await;
+    let chat_path = format!(
+        "/api/v1/tenants/{tenant}/workspaces/{ws}/agents/{}/chat",
+        id(&agent)
+    );
+    let (s, _, text) = h
+        .send_text(as_alice(
+            "POST",
+            &chat_path,
+            Some(json!({ "message": "Hi" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert!(text.contains("event: done"), "{text}");
+    let (_, _, c) = h.send(get(&credits_path, &alice)).await;
+    assert_eq!(c["balance"], "99.8700", "{c}");
+    assert_eq!(c["used_last_30_days"], "0.1300");
+    assert_eq!(c["entries"][0]["kind"], "usage");
+    assert_eq!(c["entries"][0]["amount"], "-0.1300");
+    assert_eq!(c["entries"][0]["user_name"], "Rahim Uddin");
+
+    // Staff adjustments need a valid amount and a reason.
+    let adjust_path = format!("/api/v1/admin/tenants/{tenant}/credits");
+    for (body, field) in [
+        (json!({ "amount": "1e3", "reason": "x" }), "amount"),
+        (json!({ "amount": "0", "reason": "x" }), "amount"),
+        (json!({ "amount": "5", "reason": "  " }), "reason"),
+    ] {
+        let (s, _, b) = h.send(admin("POST", &adjust_path, Some(body))).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+        assert_eq!(b["error"]["details"]["fields"][0]["field"], field);
+    }
+    let (s, _, after) = h
+        .send(admin(
+            "POST",
+            &adjust_path,
+            Some(json!({ "amount": "-99.87", "reason": "Test: use them up" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{after}");
+    assert_eq!(after["balance"], "0.0000");
+    assert_eq!(after["entries"][0]["kind"], "adjustment");
+    assert_eq!(after["entries"][0]["by_email"], "owner@example.com");
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM platform_audit_events WHERE action = 'tenant.credits.adjusted'",
+    )
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(logged, 1);
+
+    // No credits, no chat; credits again, chat again.
+    let (s, _, body) = h
+        .send(as_alice(
+            "POST",
+            &chat_path,
+            Some(json!({ "message": "Hi" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::PAYMENT_REQUIRED);
+    assert_eq!(body["error"]["code"], "insufficient_credits");
+    h.send(admin(
+        "POST",
+        &adjust_path,
+        Some(json!({ "amount": "10", "reason": "Top-up" })),
+    ))
+    .await;
+    let (s, _, _) = h
+        .send_text(as_alice(
+            "POST",
+            &chat_path,
+            Some(json!({ "message": "Hi" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // Entries can't be changed; organizations created now start with 50.
+    assert!(
+        sqlx::query("UPDATE credit_entries SET amount = 1")
+            .execute(&h.owner)
+            .await
+            .is_err()
+    );
+    let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
+    let (_, _, org2) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Shop" })),
+            &bob,
+            Some(&bob_csrf),
+        ))
+        .await;
+    let (_, _, c) = h
+        .send(get(&format!("/api/v1/tenants/{}/credits", id(&org2)), &bob))
+        .await;
+    assert_eq!(c["balance"], "50.0000", "{c}");
+
+    // Only billing readers see credits; outsiders see nothing.
+    assert_eq!(
+        h.send(get(&credits_path, &bob)).await.0,
+        StatusCode::NOT_FOUND
+    );
+    sqlx::query(
+        "WITH m AS (INSERT INTO memberships (id, tenant_id, user_id)
+                    SELECT gen_random_uuid(), $1::uuid, id FROM users WHERE email = 'bob@example.com'
+                    RETURNING id, tenant_id)
+         INSERT INTO role_bindings (id, tenant_id, membership_id, role_key)
+         SELECT gen_random_uuid(), tenant_id, id, 'member' FROM m",
+    )
+    .bind(&tenant)
+    .execute(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        h.send(get(&credits_path, &bob)).await.0,
+        StatusCode::FORBIDDEN
+    );
     h.drop().await;
 }

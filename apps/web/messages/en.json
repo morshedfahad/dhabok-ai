@@ -195,7 +195,8 @@
       "notIncluded": "Not included"
     },
     "viaBundle": "Included in {names}",
-    "viaDirect": "Added for your organization"
+    "viaDirect": "Added for your organization",
+    "tabCredits": "Credits"
   },
   "agents": {
     "title": "Agents",
@@ -283,7 +284,8 @@
     "invalid_mfa_code": "That code is wrong or has expired. Try the newest code from your app.",
     "reference": "Reference ID: {id}",
     "sign_up_closed": "New accounts can only be created from an invitation. Open the invitation link you were sent.",
-    "module_not_enabled": "Your organization doesn't have this module."
+    "module_not_enabled": "Your organization doesn't have this module.",
+    "insufficient_credits": "Your organization has no credits left. Ask the platform team to add more."
   },
   "fieldErrors": {
     "invalid": "This value isn't valid.",
@@ -363,6 +365,31 @@
       "bad_response": "The AI service sent an answer that couldn't be read. Try again.",
       "empty_reply": "The agent gave an empty answer. Try asking differently.",
       "other": "The agent couldn't answer. Try again."
+    }
+  },
+  "credits": {
+    "title": "Credits",
+    "intro": "Agents' answers use credits. Each reply uses credits for the AI work it took; here is your balance and every change to it.",
+    "forbidden": "Only organization owners, workspace admins and auditors can see credits.",
+    "unavailable": "Credits can't be shown right now. Try again later.",
+    "balance": "Balance",
+    "used30": "Used in the last 30 days",
+    "empty": "No credits left: agents can't answer until more are added. Ask the platform team.",
+    "history": "History",
+    "noEntries": "No changes yet.",
+    "when": "When",
+    "what": "What",
+    "amount": "Credits",
+    "after": "Balance after",
+    "pages": "Pages",
+    "newer": "Newer",
+    "older": "Older",
+    "kind": {
+      "starting": "Starting credits",
+      "grant": "Added by the platform team",
+      "adjustment": "Removed by the platform team",
+      "usage": "Agent reply",
+      "other": "Change"
     }
   }
 }

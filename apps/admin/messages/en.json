@@ -19,7 +19,8 @@
     "languages": "Languages",
     "branding": "Branding",
     "emails": "Emails",
-    "audit": "Audit log"
+    "audit": "Audit log",
+    "credits": "Credits"
   },
   "preferences": {
     "title": "Display",
@@ -135,7 +136,9 @@
     "suspendConfirm": "While {name} is suspended, its members can't use it.",
     "reactivateConfirm": "Members of {name} will be able to use it again.",
     "modules": "Modules",
-    "modulesLabel": "Modules of {name}"
+    "modulesLabel": "Modules of {name}",
+    "credits": "Credits",
+    "creditsLabel": "Credits of {name}"
   },
   "roles": {
     "title": "Roles",
@@ -509,7 +512,9 @@
       "ai_model_updated": "Changed an AI model",
       "ai_model_tested": "Tested an AI model",
       "agent_template_created": "Added an agent template",
-      "agent_template_updated": "Changed an agent template"
+      "agent_template_updated": "Changed an agent template",
+      "tenant_credits_adjusted": "Added or removed an organization's credits",
+      "settings_credits_updated": "Changed the credit settings"
     }
   },
   "notFound": {
@@ -534,7 +539,8 @@
     "invalid_mfa_code": "That code is wrong or has expired. Try the newest code from your app.",
     "reference": "Reference ID: {id}",
     "sign_up_closed": "New accounts can only be created from an invitation. Open the invitation link you were sent.",
-    "module_not_enabled": "Your organization doesn't have this module."
+    "module_not_enabled": "Your organization doesn't have this module.",
+    "insufficient_credits": "Your organization has no credits left. Ask the platform team to add more."
   },
   "fieldErrors": {
     "invalid": "This value isn't valid.",
@@ -657,6 +663,59 @@
     },
     "model_id": {
       "invalid": "Choose a model that is switched on."
+    },
+    "credits_per_usd": {
+      "invalid": "Enter a number of 0 or more, with up to 4 decimals."
+    },
+    "starting_credits": {
+      "invalid": "Enter a number of 0 or more, with up to 4 decimals."
+    },
+    "amount": {
+      "invalid": "Enter a number other than 0, with up to 4 decimals (for example 500 or -20.5)."
+    },
+    "reason": {
+      "required": "Enter a reason.",
+      "invalid": "Keep the reason under 200 characters, on one line."
+    }
+  },
+  "credits": {
+    "title": "Credits",
+    "intro": "Organizations pay for AI use with credits. Set what AI use costs in credits and what new organizations start with. Each organization's balance is under Organizations → Credits.",
+    "settings": "Credit settings",
+    "rate": "Credits per US dollar of AI cost",
+    "rateHint": "What the AI provider charges, times this, is what a reply uses. Example: 1000 means a reply costing $0.002 uses 2 credits. 0 makes AI use free.",
+    "starting": "Starting credits",
+    "startingHint": "Credits every new organization gets when it is created.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved.",
+    "orgTitle": "Organization credits",
+    "orgHeading": "Credits: {name}",
+    "orgIntro": "The balance, every change to it, and adding or removing credits. Every change is recorded in the audit log.",
+    "back": "Back to organizations",
+    "balance": "Balance",
+    "used30": "Used in the last 30 days",
+    "adjust": "Add or remove credits",
+    "amount": "Credits",
+    "amountHint": "A positive number adds credits; a negative one (for example -50) removes them. Up to 4 decimals.",
+    "reason": "Reason",
+    "reasonHint": "The organization sees this in its credit history.",
+    "apply": "Apply",
+    "adjusted": "Done. The balance is updated.",
+    "history": "History",
+    "noEntries": "No changes yet.",
+    "when": "When",
+    "what": "What",
+    "by": "By",
+    "amountColumn": "Credits",
+    "after": "Balance after",
+    "showingNewest": "Showing the newest {shown} of {total}.",
+    "kind": {
+      "starting": "Starting credits",
+      "grant": "Added by staff",
+      "adjustment": "Removed by staff",
+      "usage": "Agent reply",
+      "other": "Change"
     }
   }
 }

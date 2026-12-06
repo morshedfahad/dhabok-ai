@@ -246,3 +246,27 @@ export interface AgentTemplateView {
   agent_count: number;
   updated_at: string;
 }
+
+export interface CreditSettings {
+  credits_per_usd: string;
+  starting_credits: string;
+}
+
+export interface AdminCreditEntry {
+  id: string;
+  kind: string;
+  amount: string;
+  balance_after: string;
+  reason?: string | null;
+  by_email?: string | null;
+  created_at: string;
+}
+
+export interface TenantCredits {
+  tenant_id: string;
+  tenant_name: string;
+  balance: string;
+  used_last_30_days: string;
+  entries: AdminCreditEntry[];
+  total: number;
+}
