@@ -136,6 +136,7 @@
     "tabAgents": "Agents",
     "tabKnowledge": "Knowledge",
     "tabWorkflows": "Workflows",
+    "tabConnections": "Connections",
     "tabMembers": "Members",
     "tabModules": "Modules",
     "tabAudit": "Audit log",
@@ -640,5 +641,30 @@
   "tools": {
     "used": "Used:",
     "failed": "failed"
+  },
+  "connections": {
+    "title": "Connections",
+    "intro": "Accounts your organization connects so its agents can use them through tools. Agents only read; they never change anything in a connected account.",
+    "google": "Google",
+    "googleIntro": "Lets agents with the Google tools read upcoming Calendar events and search and read files in Drive.",
+    "connectedAs": "Connected as {email} since {date}.",
+    "connectedBy": "Connected by {name}.",
+    "notConnected": "Not connected.",
+    "needsReconnect": "Google has stopped accepting this connection (it may have been removed in the Google account). Connect again to keep using the Google tools.",
+    "notAvailable": "Google isn't available yet. Ask the platform team to set it up.",
+    "ownersOnly": "Only the organization's owners can connect or disconnect accounts.",
+    "connect": "Connect Google",
+    "reconnect": "Connect again",
+    "disconnect": "Disconnect",
+    "disconnectConfirm": "Disconnect this Google account? Agents will stop using it.",
+    "leaving": "Opening Google…",
+    "failed": "Connecting failed. Please try again.",
+    "moduleOff": "Your organization doesn't have the Tools module.",
+    "unavailable": "Connections can't be loaded right now. Please try again.",
+    "outcome": {
+      "connected": "Your Google account is connected.",
+      "denied": "Google access was not allowed, so nothing was connected.",
+      "failed": "Connecting the Google account failed. Please try again."
+    }
   }
 }

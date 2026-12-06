@@ -4,11 +4,12 @@ import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { LoadFailed, NoPermission } from "@/components/list-tools";
+import { GoogleClientForm } from "@/components/tools/google-client-form";
 import { ToolForm } from "@/components/tools/tool-form";
 import { ToolSettingsForm } from "@/components/tools/tool-settings-form";
 import { can, P } from "@/lib/permissions";
 import { apiGet, requireStaff } from "@/lib/server-api";
-import type { LanguageView, ToolSettings, ToolView } from "@/lib/types";
+import type { GoogleClientPage, LanguageView, ToolSettings, ToolView } from "@/lib/types";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("tools");
@@ -28,14 +29,15 @@ export default async function ToolsPage() {
     );
   }
   const canManage = can(staff, P.aiManage);
-  const [tools, settings, langs] = await Promise.all([
+  const [tools, settings, google, langs] = await Promise.all([
     apiGet<ToolView[]>("/admin/tools"),
     apiGet<ToolSettings>("/admin/tools/settings"),
+    apiGet<GoogleClientPage>("/admin/connectors/google"),
     canManage && can(staff, P.settingsRead)
       ? apiGet<LanguageView[]>("/admin/languages")
       : Promise.resolve(null),
   ]);
-  if (!tools.ok || !settings.ok) return <LoadFailed />;
+  if (!tools.ok || !settings.ok || !google.ok) return <LoadFailed />;
   const locale = await getLocale();
   const languages = langs?.ok ? langs.data : [];
   const editable = canManage && languages.length > 0;
@@ -49,6 +51,11 @@ export default async function ToolsPage() {
           <p className="text-text-muted text-sm">{t("noDomains")}</p>
         ) : null}
         <ToolSettingsForm settings={settings.data} canManage={canManage} />
+      </Card>
+      <Card className="flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">{t("googleTitle")}</h2>
+        <p className="text-text-muted text-sm">{t("googleIntro")}</p>
+        <GoogleClientForm client={google.data} canManage={canManage} />
       </Card>
       <h2 className="text-lg font-semibold">{t("listTitle")}</h2>
       {tools.data.length === 0 ? (
@@ -71,8 +78,11 @@ export default async function ToolsPage() {
                     </span>
                   </div>
                   <p className="font-mono text-sm break-all" dir="ltr">
-                    {tool.key} · {tool.method} {tool.url_template}
+                    {tool.kind === "http"
+                      ? `${tool.key} · ${tool.method} ${tool.url_template}`
+                      : tool.key}
                   </p>
+                  {tool.kind !== "http" ? <p className="text-sm">{t("builtinBadge")}</p> : null}
                   {pickText(tool.summary, locale) ? (
                     <p className="text-text-muted text-sm">{pickText(tool.summary, locale)}</p>
                   ) : null}

@@ -196,6 +196,7 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         ai_http: ai::azure::http_client(Duration::from_secs(120))
             .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?,
         ai_endpoints: ai::endpoint::EndpointPolicy::Strict,
+        google: ai::google::Endpoints::google(),
         limiter: Arc::new(limiter),
         storage: Arc::new(storage),
         pay_http: payments::http_client()
@@ -246,6 +247,10 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?;
     let mut next_vectors = tokio::time::Instant::now();
     let mut next_workflows = tokio::time::Instant::now();
+    let tool_env = dhabok_api::workflow_runner::ToolEnv {
+        policy: ai::endpoint::EndpointPolicy::Strict,
+        google: ai::google::Endpoints::google(),
+    };
     tracing::info!("email worker started");
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
@@ -291,7 +296,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
                 &admin_pool,
                 &secrets,
                 &ai_http,
-                ai::endpoint::EndpointPolicy::Strict,
+                &tool_env,
                 10,
             )
             .await;

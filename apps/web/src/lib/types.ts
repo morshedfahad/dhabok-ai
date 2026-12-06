@@ -399,3 +399,17 @@ export interface WorkflowTemplateChoice {
     suggested_agent_id?: string | null;
   }[];
 }
+
+export interface GoogleConnection {
+  google_email: string;
+  status: "ok" | "needs_reconnect";
+  connected_by_name?: string | null;
+  created_at: string;
+}
+
+export interface ConnectionsPage {
+  can_manage: boolean;
+  google?: GoogleConnection | null;
+  /** The platform has Google set up. */
+  google_available: boolean;
+}

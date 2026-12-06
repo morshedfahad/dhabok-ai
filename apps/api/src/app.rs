@@ -17,8 +17,8 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
-    auth as auth_routes, credits, health, knowledge, mfa, payments, site, tenancy, tools,
-    workflows,
+    auth as auth_routes, connections, credits, health, knowledge, mfa, payments, site, tenancy,
+    tools, workflows,
 };
 use crate::state::AppState;
 
@@ -101,6 +101,10 @@ fn admin_router() -> Router<AppState> {
             get(tools::get_settings).put(tools::update_settings),
         )
         .route("/tools/{tool_id}", put(tools::update))
+        .route(
+            "/connectors/google",
+            get(connections::admin_get).put(connections::admin_update),
+        )
         .route("/billing/payment-providers", get(payments::admin_providers))
         .route(
             "/billing/payment-providers/{kind}",
@@ -234,6 +238,11 @@ fn tenancy_router() -> Router<AppState> {
             post(tenancy::add_team_member),
         )
         .route(&format!("{T}/agent-options"), get(agents::agent_options))
+        .route(&format!("{T}/connections"), get(connections::list))
+        .route(
+            &format!("{T}/connections/google"),
+            post(connections::start).delete(connections::disconnect),
+        )
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/agents"),
             get(agents::list_agents).post(agents::create_agent),
@@ -284,6 +293,10 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             "/api/v1/payments/callbacks/sslcommerz/{order_id}/{outcome}",
             post(payments::sslcommerz_return),
+        )
+        .route(
+            "/api/v1/connections/google/callback",
+            get(connections::callback),
         )
         .route(
             "/api/v1/payments/callbacks/stripe",

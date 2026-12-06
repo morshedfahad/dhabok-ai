@@ -769,6 +769,13 @@
     },
     "max_response_kb": {
       "invalid": "Enter a whole number from 1 to 1,024."
+    },
+    "client_id": {
+      "invalid": "Enter the client ID from Google Cloud Console."
+    },
+    "client_secret": {
+      "invalid": "Enter the client secret from Google Cloud Console.",
+      "required": "Enter the client secret the first time."
     }
   },
   "credits": {
@@ -997,6 +1004,16 @@
     "add": "Add tool",
     "save": "Save",
     "saving": "Saving…",
-    "saved": "Saved."
+    "saved": "Saved.",
+    "googleTitle": "Google connection",
+    "googleIntro": "Organizations can connect a Google account so their agents can read its Calendar and Drive (read-only). Create an OAuth client (type: Web application) in Google Cloud Console, add the redirect address below to it, then enter its ID and secret here.",
+    "googleRedirect": "Redirect address",
+    "googleRedirectHint": "Add this exactly to the OAuth client's \"Authorized redirect URIs\".",
+    "googleClientId": "Client ID",
+    "googleSecret": "Client secret",
+    "googleEnabled": "Organizations may connect",
+    "googleEnabledHint": "Turning this off stops new connections and Google tool calls; saved connections stay.",
+    "builtinBadge": "Built-in Google tool: uses the organization's connected Google account.",
+    "builtinNote": "This is a built-in Google tool. Its key, address and parameters are fixed; you can change its names, description, order and whether it is switched on."
   }
 }

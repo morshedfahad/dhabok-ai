@@ -1514,6 +1514,83 @@
         }
       }
     },
+    "/api/v1/admin/connectors/google": {
+      "get": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "The Google client and the redirect URI to register. Needs `admin.ai.read`.",
+        "operationId": "admin_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleClientPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Save the Google client (the secret is needed the first time). Needs\n`admin.ai.manage`.",
+        "operationId": "admin_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleClientInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoogleClientPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/email-templates": {
       "get": {
         "tags": [
@@ -4081,6 +4158,46 @@
         }
       }
     },
+    "/api/v1/connections/google/callback": {
+      "get": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Google sends the browser back here after consent. Stores the connection\nand goes on to the site's Connections page with `?google=connected`,\n`denied` or `failed`.",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "On to the Connections page"
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -4614,6 +4731,163 @@
                 }
               }
             }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/connections": {
+      "get": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "The organization's connected accounts. Any member; needs the tools module.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionsPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/connections/google": {
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Start connecting a Google account: returns Google's consent address.\nNeeds `connection.manage`; `409 google_not_configured` until staff set\nGoogle up.",
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectStart"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Disconnect the Google account (and ask Google to forget the token).\nNeeds `connection.manage`.",
+        "operationId": "disconnect",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Disconnected"
           },
           "403": {
             "content": {
@@ -8453,6 +8727,46 @@
           }
         }
       },
+      "ConnectStart": {
+        "type": "object",
+        "description": "Where to send the person to connect.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "ConnectionsPage": {
+        "type": "object",
+        "description": "An organization's connections.",
+        "required": [
+          "can_manage",
+          "google_available"
+        ],
+        "properties": {
+          "can_manage": {
+            "type": "boolean",
+            "description": "The caller may connect and disconnect."
+          },
+          "google": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GoogleConnectionView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "google_available": {
+            "type": "boolean",
+            "description": "The platform has Google set up, so connecting is possible."
+          }
+        }
+      },
       "ConversationDetail": {
         "type": "object",
         "description": "A conversation with its messages, oldest first.",
@@ -8986,6 +9300,98 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "GoogleClientInput": {
+        "type": "object",
+        "description": "Changes to the Google client.",
+        "required": [
+          "client_id"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave empty to keep the saved one."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GoogleClientPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/GoogleClientView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "redirect_uri"
+            ],
+            "properties": {
+              "redirect_uri": {
+                "type": "string",
+                "description": "The redirect URI to add to the OAuth client at Google."
+              }
+            }
+          }
+        ],
+        "description": "The Google client, with the address to register at Google."
+      },
+      "GoogleClientView": {
+        "type": "object",
+        "description": "The Google client, as staff see it.",
+        "required": [
+          "client_id",
+          "has_secret",
+          "enabled"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string",
+            "description": "Empty when none is saved."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Organizations may connect."
+          },
+          "has_secret": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GoogleConnectionView": {
+        "type": "object",
+        "description": "The connected Google account.",
+        "required": [
+          "google_email",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "connected_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "google_email": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`ok`, or `needs_reconnect` when Google stopped accepting it."
           }
         }
       },
@@ -11471,6 +11877,7 @@
         "required": [
           "id",
           "key",
+          "kind",
           "name",
           "summary",
           "description",
@@ -11499,6 +11906,10 @@
           },
           "key": {
             "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`http`, or a built-in Google tool (`google_calendar_events`, …) whose\nkey, address and parameters are fixed."
           },
           "method": {
             "type": "string",

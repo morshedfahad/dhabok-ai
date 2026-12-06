@@ -18,13 +18,19 @@ use tenancy::workflows::{self, Claim, StepJob, StepOutcome, StepResult};
 /// call can take.
 const LEASE_SECONDS: i32 = 300;
 
+/// Where tools may go: the endpoint policy and Google's addresses.
+pub struct ToolEnv {
+    pub policy: ai::endpoint::EndpointPolicy,
+    pub google: ai::google::Endpoints,
+}
+
 /// Runs up to `max` steps. Returns how many were run.
 pub async fn run_pass(
     pool: &PgPool,
     admin_pool: &PgPool,
     secrets: &SecretBox,
     http: &ai::HttpClient,
-    policy: ai::endpoint::EndpointPolicy,
+    env: &ToolEnv,
     max: usize,
 ) -> usize {
     let mut done = 0;
@@ -39,7 +45,7 @@ pub async fn run_pass(
         };
         match workflows::load_step(pool, &claim).await {
             Ok(Some(job)) => {
-                let result = run_step(pool, admin_pool, secrets, http, policy, &claim, job).await;
+                let result = run_step(pool, admin_pool, secrets, http, env, &claim, job).await;
                 tracing::info!(run = %claim.run_id, ?result, "workflow step");
             }
             Ok(None) => {}
@@ -85,7 +91,7 @@ async fn run_step(
     admin_pool: &PgPool,
     secrets: &SecretBox,
     http: &ai::HttpClient,
-    policy: ai::endpoint::EndpointPolicy,
+    env: &ToolEnv,
     claim: &Claim,
     mut job: StepJob,
 ) -> Option<StepResult> {
@@ -145,9 +151,19 @@ async fn run_step(
                 max_output_tokens: t.max_output_tokens,
                 tools: Vec::new(),
             };
-            let tools = crate::tool_loop::load(admin_pool, secrets, policy, &job.tool_ids).await;
+            let tools =
+                crate::tool_loop::load(admin_pool, secrets, env.policy, &job.tool_ids).await;
+            let ctx = crate::tool_loop::Context {
+                pool,
+                admin_pool,
+                secrets,
+                http,
+                google: &env.google,
+                actor,
+                tenant_id: claim.tenant_id,
+            };
             let answer =
-                crate::tool_loop::answer(http, &t.target, request, tools.as_ref(), false, |_| {})
+                crate::tool_loop::answer(&ctx, &t.target, request, tools.as_ref(), false, |_| {})
                     .await;
             (answer, Some(t.target.model_id))
         }
