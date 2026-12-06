@@ -31,6 +31,9 @@ pub enum Permission {
     BillingManage,
     KnowledgeRead,
     KnowledgeManage,
+    WorkflowRead,
+    WorkflowManage,
+    WorkflowRun,
 }
 
 impl Permission {
@@ -56,6 +59,9 @@ impl Permission {
             Self::BillingManage => "billing.manage",
             Self::KnowledgeRead => "knowledge.read",
             Self::KnowledgeManage => "knowledge.manage",
+            Self::WorkflowRead => "workflow.read",
+            Self::WorkflowManage => "workflow.manage",
+            Self::WorkflowRun => "workflow.run",
         }
     }
 }

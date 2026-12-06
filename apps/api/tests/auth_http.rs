@@ -1835,7 +1835,7 @@ async fn modules_bundles_and_entitlements() {
         .as_array()
         .map(|a| a.iter().filter_map(|m| m["key"].as_str()).collect())
         .unwrap_or_default();
-    assert_eq!(keys, ["agents", "knowledge"]);
+    assert_eq!(keys, ["agents", "knowledge", "workflows"]);
     assert_eq!(body["modules"][0]["enabled"], false);
     assert_eq!(body["modules"][0]["name"]["bn-BD"], "এজেন্ট");
     let (_, _, nav) = h
@@ -2006,7 +2006,8 @@ async fn modules_bundles_and_entitlements() {
     let (_, _, modules) = h.send(get("/api/v1/admin/modules", &staff)).await;
     assert_eq!(modules[0]["available"], false);
     assert_eq!(modules[0]["tenant_count"], 2);
-    assert_eq!(modules[2]["shipped"], false);
+    assert_eq!(modules[2]["shipped"], true);
+    assert_eq!(modules[3]["shipped"], false);
     assert_eq!(h.send(switch(true)).await.0, StatusCode::NO_CONTENT);
     assert!(check(tenancy::modules::keys::AGENTS).await);
 
@@ -2129,7 +2130,28 @@ async fn fake_azure() -> String {
             .concat();
             return ([("content-type", "text/event-stream")], sse).into_response();
         }
-        assert_eq!(body["max_completion_tokens"], 1024);
+        if body["max_completion_tokens"] != 1024 {
+            // Workflow steps: the last message decides. "BUSY" makes the
+            // provider busy; otherwise the reply echoes it, upper-cased.
+            let messages = body["messages"].as_array().cloned().unwrap_or_default();
+            let last = messages
+                .last()
+                .and_then(|m| m["content"].as_str())
+                .unwrap_or_default()
+                .to_owned();
+            if last.contains("BUSY") {
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    axum::Json(json!({ "error": { "code": "429" } })),
+                )
+                    .into_response();
+            }
+            return axum::Json(json!({
+                "choices": [{ "message": { "role": "assistant", "content": format!("<{}>", last.to_uppercase()) }, "finish_reason": "stop" }],
+                "usage": { "prompt_tokens": 100, "completion_tokens": 20 }
+            }))
+            .into_response();
+        }
         axum::Json(json!({
             "choices": [{ "message": { "role": "assistant", "content": "Hello! হ্যালো!" }, "finish_reason": "stop" }],
             "usage": { "prompt_tokens": 1000, "completion_tokens": 2000, "total_tokens": 3000 }
@@ -4168,4 +4190,253 @@ async fn knowledge_is_found_by_meaning() {
     .unwrap_or(0);
     assert_eq!(knowledge_calls, 3, "one per document, one for the question");
     h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn workflows_chain_agents_step_by_step() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let base = format!("/api/v1/tenants/{tenant}/workspaces/{ws}");
+
+    // Without the module, workflows aren't there.
+    let (s, _, _) = h.send(get(&format!("{base}/workflows"), &alice)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    for module in ["agents", "workflows"] {
+        let (s, _, b) = h
+            .send(admin(
+                "PUT",
+                &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+                None,
+            ))
+            .await;
+        assert!(s.is_success(), "{b}");
+    }
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+    let mut agents = Vec::new();
+    for name in ["Writer", "Editor"] {
+        let (_, _, a) = h
+            .send(as_alice(
+                "POST",
+                &format!("{base}/agents"),
+                Some(json!({ "name": name, "instructions": "Be brief." })),
+            ))
+            .await;
+        agents.push(id(&a));
+    }
+
+    // Steps are checked.
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/workflows"),
+            Some(json!({ "name": "Flow", "steps": [] })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/workflows"),
+            Some(json!({ "name": "Flow", "steps": [{ "agent_id": tenant, "instruction": "x" }] })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(b["error"]["details"]["fields"][0]["code"], "agent_missing");
+
+    // Two steps: a draft from the input, then an edit of the draft.
+    let (s, _, flow) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/workflows"),
+            Some(
+                json!({ "name": "Flow", "description": "Draft then edit", "steps": [
+                { "agent_id": agents[0], "instruction": "Draft about {{input}}" },
+                { "agent_id": agents[1], "instruction": "Edit:" },
+            ] }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{flow}");
+    assert_eq!(flow["version"], 1);
+    assert_eq!(flow["steps"][1]["agent_name"], "Editor");
+    let flow_id = id(&flow);
+
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
+    let pass =
+        || dhabok_api::workflow_runner::run_pass(&h.pool, &h.admin_pool, &secrets, &http, 10);
+
+    let (s, _, run) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/workflows/{flow_id}/runs"),
+            Some(json!({ "input": "tea" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{run}");
+    assert_eq!(run["status"], "queued");
+    assert_eq!(run["step_count"], 2);
+    let run_id = id(&run);
+    // One step per claim: the first pass runs both, one after the other.
+    assert_eq!(pass().await, 2);
+    let (_, _, detail) = h
+        .send(get(&format!("{base}/workflow-runs/{run_id}"), &alice))
+        .await;
+    assert_eq!(detail["run"]["status"], "succeeded", "{detail}");
+    assert_eq!(detail["steps"][0]["input"], "Draft about tea");
+    assert_eq!(detail["steps"][0]["output"], "<DRAFT ABOUT TEA>");
+    assert_eq!(detail["steps"][1]["input"], "Edit:\n\n<DRAFT ABOUT TEA>");
+    assert_eq!(detail["run"]["output"], "<EDIT:\n\n<DRAFT ABOUT TEA>>");
+    assert_eq!(detail["can_cancel"], false);
+    let usage: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ai_usage WHERE purpose = 'workflow' AND tenant_id = $1::uuid",
+    )
+    .bind(&tenant)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(usage, 2);
+    let charged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM credit_entries WHERE tenant_id = $1::uuid AND kind = 'usage'",
+    )
+    .bind(&tenant)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(charged, 2);
+
+    // A busy provider: the step waits and is tried again, three times in all.
+    let (_, _, busy) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/workflows/{flow_id}/runs"),
+            Some(json!({ "input": "BUSY" })),
+        ))
+        .await;
+    let busy_id = id(&busy);
+    for _ in 0..3 {
+        assert_eq!(pass().await, 1);
+        sqlx::query("UPDATE workflow_runs SET next_attempt_at = now() WHERE id = $1::uuid")
+            .bind(&busy_id)
+            .execute(&h.owner)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+    }
+    let (_, _, detail) = h
+        .send(get(&format!("{base}/workflow-runs/{busy_id}"), &alice))
+        .await;
+    assert_eq!(detail["run"]["status"], "failed", "{detail}");
+    assert_eq!(detail["run"]["error_code"], "rate_limited");
+    assert_eq!(detail["steps"][0]["status"], "failed");
+
+    // Changing the steps adds a version; a stale base version is refused.
+    let update = |base_version: i64| {
+        json!({ "name": "Flow", "base_version": base_version, "steps": [
+            { "agent_id": agents[1], "instruction": "Only edit {{previous}}" },
+        ] })
+    };
+    let (s, _, saved) = h
+        .send(as_alice(
+            "PUT",
+            &format!("{base}/workflows/{flow_id}"),
+            Some(update(1)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(saved["version"], 2);
+    let (s, _, _) = h
+        .send(as_alice(
+            "PUT",
+            &format!("{base}/workflows/{flow_id}"),
+            Some(update(1)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // Limits: at most one active run here; a queued run can be cancelled.
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/workflows/settings",
+            Some(json!({ "max_steps": 10, "max_active_runs_per_org": 1, "max_runs_per_day_per_org": 100 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let start = || {
+        as_alice(
+            "POST",
+            &format!("{base}/workflows/{flow_id}/runs"),
+            Some(json!({ "input": "x" })),
+        )
+    };
+    let (s, _, queued) = h.send(start()).await;
+    assert_eq!(s, StatusCode::CREATED);
+    let (s, _, b) = h.send(start()).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(
+        b["error"]["details"]["reason"], "too_many_active_runs",
+        "{b}"
+    );
+    let cancel = format!("{base}/workflow-runs/{}/cancel", id(&queued));
+    let (s, _, _) = h.send(as_alice("POST", &cancel, None)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _, _) = h.send(as_alice("POST", &cancel, None)).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert_eq!(pass().await, 0);
+
+    // Another organization's member sees nothing.
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    let (s, _, _) = h
+        .send(get(&format!("{base}/workflow-runs/{run_id}"), &bob))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let (_, _, runs) = h
+        .send(get(&format!("{base}/workflows/{flow_id}/runs"), &alice))
+        .await;
+    assert_eq!(runs.as_array().map_or(0, Vec::len), 3);
+    assert_eq!(runs[0]["status"], "cancelled");
 }

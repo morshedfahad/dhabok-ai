@@ -30,6 +30,7 @@ pub mod settings;
 pub mod templates;
 pub mod tenants;
 pub mod users;
+pub mod workflows;
 
 pub use access::{AdminPermission, PlatformAccess};
 pub use error::AdminError;

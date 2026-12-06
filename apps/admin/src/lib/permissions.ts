@@ -36,6 +36,7 @@ export type NavIconName =
   | "ai"
   | "agentTemplates"
   | "knowledge"
+  | "workflows"
   | "credits"
   | "payments"
   | "settings"
@@ -61,6 +62,7 @@ export const adminNav: readonly NavItem[] = [
   { id: "ai", href: "/ai", permission: P.aiRead },
   { id: "agentTemplates", href: "/agent-templates", permission: P.aiRead },
   { id: "knowledge", href: "/knowledge", permission: P.settingsRead },
+  { id: "workflows", href: "/workflows", permission: P.settingsRead },
   { id: "credits", href: "/credits", permission: P.billingRead },
   { id: "payments", href: "/payments", permission: P.billingRead },
   { id: "settings", href: "/settings", permission: P.settingsRead },

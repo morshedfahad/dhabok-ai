@@ -16,6 +16,7 @@
     "ai": "AI models",
     "agentTemplates": "Agent templates",
     "knowledge": "Knowledge",
+    "workflows": "Workflows",
     "settings": "Settings",
     "languages": "Languages",
     "branding": "Branding",
@@ -720,6 +721,15 @@
     },
     "kind": {
       "invalid": "Choose chat or embedding."
+    },
+    "max_steps": {
+      "invalid": "Enter a whole number from 1 to 50."
+    },
+    "max_active_runs_per_org": {
+      "invalid": "Enter a whole number from 1 to 100."
+    },
+    "max_runs_per_day_per_org": {
+      "invalid": "Enter a whole number from 1 to 100,000."
     }
   },
   "credits": {
@@ -779,6 +789,20 @@
     "maxFileHint": "1 to 50.",
     "storage": "Storage per organization (MB)",
     "storageHint": "All documents of one organization together. Documents already stored stay when you lower it; new uploads are refused until there is room.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved."
+  },
+  "workflows": {
+    "title": "Workflows",
+    "intro": "Organizations chain their agents into multi-step workflows that run in the background. Set how big a workflow may be and how much each organization may run.",
+    "settings": "Limits",
+    "maxSteps": "Most steps in a workflow",
+    "maxStepsHint": "1 to 50. Workflows that already have more keep running; saving them needs fewer steps.",
+    "maxActive": "Runs going at once, per organization",
+    "maxActiveHint": "1 to 100. Waiting and running runs both count.",
+    "maxDaily": "Runs started per day, per organization",
+    "maxDailyHint": "1 to 100,000, counted over the last 24 hours.",
     "save": "Save",
     "saving": "Saving…",
     "saved": "Saved."
