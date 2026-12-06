@@ -18,6 +18,8 @@ export const P = {
   aiManage: "admin.ai.manage",
   billingRead: "admin.billing.read",
   billingManage: "admin.billing.manage",
+  monitoringRead: "admin.monitoring.read",
+  monitoringManage: "admin.monitoring.manage",
 } as const;
 
 export type Permission = (typeof P)[keyof typeof P];
@@ -41,6 +43,7 @@ export type NavIconName =
   | "tools"
   | "credits"
   | "payments"
+  | "monitoring"
   | "settings"
   | "languages"
   | "branding"
@@ -69,6 +72,7 @@ export const adminNav: readonly NavItem[] = [
   { id: "workflows", href: "/workflows", permission: P.settingsRead },
   { id: "credits", href: "/credits", permission: P.billingRead },
   { id: "payments", href: "/payments", permission: P.billingRead },
+  { id: "monitoring", href: "/monitoring", permission: P.monitoringRead },
   { id: "settings", href: "/settings", permission: P.settingsRead },
   { id: "languages", href: "/languages", permission: P.settingsRead },
   { id: "branding", href: "/branding", permission: P.settingsRead },

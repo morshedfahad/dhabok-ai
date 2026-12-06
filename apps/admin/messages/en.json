@@ -25,7 +25,8 @@
     "emails": "Emails",
     "audit": "Audit log",
     "credits": "Credits",
-    "payments": "Payments"
+    "payments": "Payments",
+    "monitoring": "Monitoring"
   },
   "preferences": {
     "title": "Display",
@@ -462,7 +463,8 @@
       "account_exists": "Account already exists",
       "password_changed": "Password changed",
       "invitation": "Invitation to an organization",
-      "alert": "Monitoring alert"
+      "alert": "Monitoring alert",
+      "platform_alert": "Platform alert (staff)"
     },
     "editTitle": "Edit (starting from version {version})",
     "viewTitle": "Current text",
@@ -1017,5 +1019,75 @@
     "browserBadge": "Built-in browser tool: opens pages in the isolated browser. Only the allowed domains below can be opened.",
     "builtinBadge": "Built-in Google tool: uses the organization's connected Google account.",
     "builtinNote": "This is a built-in tool. Its key, address and parameters are fixed; you can change its names, description, order and whether it is switched on."
+  },
+  "monitoring": {
+    "title": "Monitoring",
+    "intro": "Usage across all organizations: what AI calls cost, credits used and sold, revenue, and where errors happen. Message text is never shown.",
+    "period": "Period",
+    "lastDays": "Last {days} days",
+    "totals": "Totals",
+    "runs": "Runs",
+    "failed": "Failed",
+    "failedOf": "{failed} failed",
+    "organizationsActive": "{count, plural, one {# organization} other {# organizations}} active",
+    "modelErrors": "Model error rate",
+    "errorsOfCalls": "{errors} of {calls} model calls failed",
+    "toolErrors": "{errors} of {calls} tool calls failed",
+    "cost": "AI cost",
+    "tokens": "{count, plural, one {# token} other {# tokens}}",
+    "credits": "Credits used",
+    "creditsSold": "{credits} credits sold",
+    "revenue": "Revenue (paid orders)",
+    "noRevenue": "No paid orders in this period.",
+    "orders": "{count, plural, one {# order} other {# orders}}",
+    "revenueNote": "AI cost is what the providers charge, in US dollars. Compare it with the revenue and the credits sold to see the margin.",
+    "daily": "Runs per day",
+    "day": "Day",
+    "chartTip": "{runs} runs, {failed} failed, {cost}",
+    "models": "Models",
+    "model": "Model",
+    "calls": "Calls",
+    "errorRate": "Errors",
+    "avgTime": "Average time",
+    "ms": "{ms} ms",
+    "noCalls": "No model calls in this period.",
+    "tools": "Tools",
+    "tool": "Tool",
+    "topError": "Most common error",
+    "noToolCalls": "No tool calls in this period.",
+    "organizations": "Organizations with the highest AI cost",
+    "organization": "Organization",
+    "alerts": {
+      "title": "Platform alerts",
+      "intro": "When an alert is on, staff who can see monitoring get an email when it happens: at most once an hour for errors, once a day for cost.",
+      "readOnly": "Platform owners and admins choose the alerts. You can see them here.",
+      "history": "Recent alerts",
+      "none": "No platform alert has been sent yet.",
+      "kind": {
+        "model_errors_per_hour": "Failed model calls",
+        "tool_errors_per_hour": "Tool errors",
+        "cost_per_day": "AI cost in a day"
+      },
+      "hint": {
+        "model_errors_per_hour": "When this many model calls fail within an hour, across all organizations.",
+        "tool_errors_per_hour": "When this many tool calls fail within an hour.",
+        "cost_per_day": "When AI providers charge this much (USD) within 24 hours."
+      },
+      "threshold": {
+        "model_errors_per_hour": "Failed calls in an hour",
+        "tool_errors_per_hour": "Tool errors in an hour",
+        "cost_per_day": "USD in 24 hours"
+      },
+      "fired": {
+        "model_errors_per_hour": "{value} failed model calls in an hour (limit {threshold})",
+        "tool_errors_per_hour": "{value} tool errors in an hour (limit {threshold})",
+        "cost_per_day": "{value} USD in 24 hours (limit {threshold})"
+      },
+      "emailed": "{count, plural, =0 {no one emailed} one {# person emailed} other {# people emailed}}",
+      "save": "Save",
+      "saved": "Saved.",
+      "wholeNumber": "Enter a whole number above 0.",
+      "positiveNumber": "Enter a number above 0, with up to 4 decimals."
+    }
   }
 }

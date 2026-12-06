@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::auth::{ClientMeta, RequireSession, auth_state};
 use crate::error::ApiError;
+use crate::routes::admin::{DENIED, Staff, db_error, request_meta};
 use crate::state::AppState;
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -146,4 +147,79 @@ pub async fn update_alert(
         )
         .await?,
     ))
+}
+
+// ---------- platform (Admin Portal) ----------
+
+/// The platform overview: usage, cost, credits and revenue, by model, tool
+/// and organization. Needs `admin.monitoring.read`.
+#[utoipa::path(get, path = "/api/v1/admin/monitoring/summary", tag = "monitoring",
+    params(PeriodQuery),
+    responses((status = 200, body = admin::monitoring::PlatformSummary),
+              (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn admin_summary(
+    State(state): State<AppState>,
+    staff: Staff,
+    Query(q): Query<PeriodQuery>,
+) -> Result<Json<admin::monitoring::PlatformSummary>, ApiError> {
+    let mut conn = auth_state(&state)?
+        .admin_pool
+        .acquire()
+        .await
+        .map_err(db_error)?;
+    Ok(Json(
+        admin::monitoring::summary(
+            &mut conn,
+            &staff.access,
+            admin::monitoring::clamp_days(q.days),
+        )
+        .await?,
+    ))
+}
+
+/// The platform alert rules and the latest alerts. Needs
+/// `admin.monitoring.read`.
+#[utoipa::path(get, path = "/api/v1/admin/monitoring/alerts", tag = "monitoring",
+    responses((status = 200, body = admin::monitoring::PlatformAlerts),
+              (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn admin_alerts(
+    State(state): State<AppState>,
+    staff: Staff,
+) -> Result<Json<admin::monitoring::PlatformAlerts>, ApiError> {
+    let mut conn = auth_state(&state)?
+        .admin_pool
+        .acquire()
+        .await
+        .map_err(db_error)?;
+    Ok(Json(
+        admin::monitoring::alerts(&mut conn, &staff.access).await?,
+    ))
+}
+
+/// Change one platform alert rule (`model_errors_per_hour`,
+/// `tool_errors_per_hour` or `cost_per_day`). Needs
+/// `admin.monitoring.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/monitoring/alerts/{kind}", tag = "monitoring",
+    params(("kind" = String, Path)),
+    request_body = admin::monitoring::PlatformAlertInput,
+    responses((status = 200, body = admin::monitoring::PlatformAlertRule),
+              (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope), (status = 422, body = platform_core::ErrorEnvelope)))]
+pub async fn admin_update_alert(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Path(kind): Path<String>,
+    Json(input): Json<admin::monitoring::PlatformAlertInput>,
+) -> Result<Json<admin::monitoring::PlatformAlertRule>, ApiError> {
+    let mut tx = auth_state(&state)?
+        .admin_pool
+        .begin()
+        .await
+        .map_err(db_error)?;
+    let saved =
+        admin::monitoring::update_rule(&mut tx, &staff.access, &kind, &input, &request_meta(&meta))
+            .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(saved))
 }

@@ -995,7 +995,7 @@ async fn admin_needs_a_staff_role_and_two_step_verification() {
     assert!(
         me["permissions"]
             .as_array()
-            .is_some_and(|p| p.len() == 16 && p.contains(&json!("admin.billing.manage")))
+            .is_some_and(|p| p.len() == 18 && p.contains(&json!("admin.monitoring.manage")))
     );
 
     // Users: search, details.
@@ -1351,7 +1351,7 @@ async fn admin_settings_and_email_templates() {
     // Templates: newest versions use {{site_name}} (migration 008).
     let (s, _, list) = h.send(get("/api/v1/admin/email-templates", &owner)).await;
     assert_eq!(s, StatusCode::OK, "{list}");
-    assert_eq!(list.as_array().map(Vec::len), Some(12));
+    assert_eq!(list.as_array().map(Vec::len), Some(14));
     let path = "/api/v1/admin/email-templates/verify_email/en";
     let (_, _, detail) = h.send(get(path, &owner)).await;
     let latest = detail["versions"][0]["version"]
@@ -5819,6 +5819,213 @@ async fn organizations_monitor_runs_and_alerts() {
         "SELECT count(*) FROM audit_events WHERE tenant_id = $1::uuid AND action = 'alert.rule.updated'",
     )
     .bind(&tenant)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(audits, 1);
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn staff_monitor_the_platform() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    for module in ["agents", "tools"] {
+        h.send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+            None,
+        ))
+        .await;
+    }
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+
+    // The browser tool ships switched off; staff switch it on.
+    let (_, _, tools) = h.send(get("/api/v1/admin/tools", &staff)).await;
+    let tool = tools
+        .as_array()
+        .and_then(|a| a.iter().find(|t| t["kind"] == "browser_read").cloned())
+        .unwrap_or_default();
+    assert_eq!(tool["enabled"], false, "{tools}");
+    let mut on = tool.clone();
+    on["enabled"] = json!(true);
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tools/{}", id(&tool)),
+            Some(on),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let settings = |domains: Value| {
+        admin(
+            "PUT",
+            "/api/v1/admin/tools/settings",
+            Some(
+                json!({ "allowed_domains": domains, "max_calls_per_answer": 5, "timeout_seconds": 10, "max_response_kb": 64 }),
+            ),
+        )
+    };
+    h.send(settings(json!(["example.com"]))).await;
+
+    let agents = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents");
+    let (_, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &agents,
+            Some(json!({ "name": "Reader", "instructions": "Be brief.", "tool_ids": [id(&tool)] })),
+        ))
+        .await;
+    let chat = || {
+        as_alice(
+            "POST",
+            &format!("{agents}/{}/chat", id(&agent)),
+            Some(json!({ "message": "WEATHER docs?" })),
+        )
+    };
+    h.send_text(chat()).await;
+    // A site that isn't allowed: the tool call fails.
+    h.send(settings(json!(["other.org"]))).await;
+    h.send_text(chat()).await;
+
+    // Staff only.
+    let (s, _, _) = h
+        .send(get("/api/v1/admin/monitoring/summary", &alice))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _, sum) = h
+        .send(get("/api/v1/admin/monitoring/summary?days=30", &staff))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{sum}");
+    assert_eq!(sum["days"], 30);
+    assert_eq!(sum["totals"]["runs"], 2, "{sum}");
+    assert_eq!(sum["totals"]["model_calls"], 2);
+    assert_eq!(sum["totals"]["tool_calls"], 2);
+    assert_eq!(sum["totals"]["tool_errors"], 1);
+    assert_eq!(sum["totals"]["active_organizations"], 1);
+    assert_eq!(sum["revenue"], json!([]));
+    assert_eq!(sum["daily"].as_array().map(Vec::len), Some(30));
+    assert_eq!(sum["daily"][29]["runs"], 2);
+    assert_eq!(sum["models"][0]["model_name"], "GPT-5 mini");
+    assert_eq!(sum["models"][0]["provider_name"], "Azure");
+    assert_eq!(sum["models"][0]["calls"], 2);
+    assert_eq!(sum["tools"][0]["tool_key"], "browser_read");
+    assert_eq!(sum["tools"][0]["errors"], 1);
+    assert_eq!(sum["tools"][0]["top_error"], "domain_not_allowed");
+    assert_eq!(sum["organizations"][0]["name"], "School");
+    assert!(!sum.to_string().contains("WEATHER"), "{sum}");
+
+    // Platform alerts.
+    let (_, _, alerts) = h.send(get("/api/v1/admin/monitoring/alerts", &staff)).await;
+    assert_eq!(alerts["can_manage"], true);
+    assert_eq!(
+        alerts["rules"].as_array().map(Vec::len),
+        Some(3),
+        "{alerts}"
+    );
+    let rule = |kind: &str, body: Value| {
+        admin(
+            "PUT",
+            &format!("/api/v1/admin/monitoring/alerts/{kind}"),
+            Some(body),
+        )
+    };
+    let (s, _, _) = h
+        .send(rule(
+            "tool_errors_per_hour",
+            json!({ "enabled": true, "threshold": "1.5" }),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _, _) = h
+        .send(rule("nope", json!({ "enabled": true, "threshold": "1" })))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = h
+        .send(authed(
+            "PUT",
+            "/api/v1/admin/monitoring/alerts/cost_per_day",
+            Some(json!({ "enabled": true, "threshold": "1" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _, saved) = h
+        .send(rule(
+            "tool_errors_per_hour",
+            json!({ "enabled": true, "threshold": "1" }),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+
+    let fired = admin::monitoring::fire_alerts(&h.pool, "https://admin.example")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(fired, 1);
+    let again = admin::monitoring::fire_alerts(&h.pool, "https://admin.example")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(again, 0);
+    let (_, _, alerts) = h.send(get("/api/v1/admin/monitoring/alerts", &staff)).await;
+    assert_eq!(
+        alerts["events"][0]["kind"], "tool_errors_per_hour",
+        "{alerts}"
+    );
+    assert_eq!(alerts["events"][0]["value"], "1");
+    assert_eq!(alerts["events"][0]["recipients"], 1);
+    let mail: (String, Value) = sqlx::query_as(
+        "SELECT to_email::text, payload FROM system_email_outbox WHERE template_key = 'platform_alert'",
+    )
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(mail.0, "owner@example.com");
+    assert_eq!(mail.1["link"], "https://admin.example/monitoring");
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM platform_audit_events WHERE action = 'monitoring.alert.updated'",
+    )
     .fetch_one(&h.owner)
     .await
     .unwrap_or_else(|e| panic!("{e}"));

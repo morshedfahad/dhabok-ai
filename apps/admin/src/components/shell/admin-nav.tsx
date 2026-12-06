@@ -2,6 +2,7 @@
 
 import { cn } from "@dhabok/ui/cn";
 import {
+  Activity,
   BookOpen,
   Layers,
   Wrench,
@@ -42,6 +43,7 @@ const icons = {
   tools: Wrench,
   credits: Coins,
   payments: CreditCard,
+  monitoring: Activity,
   settings: Settings,
   languages: Languages,
   branding: Palette,

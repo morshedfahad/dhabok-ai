@@ -16,6 +16,9 @@ describe("admin menu", () => {
       "audit",
     ]);
     expect(visibleNav({ permissions: [] })).toEqual([]);
+    expect(visibleNav({ permissions: [P.monitoringRead] }).map((i) => i.id)).toEqual([
+      "monitoring",
+    ]);
     const security = { permissions: [P.access, P.settingsRead, P.aiRead, P.auditRead] };
     expect(visibleNav(security).map((i) => i.id)).toEqual([
       "overview",

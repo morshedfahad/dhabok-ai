@@ -2164,6 +2164,146 @@
         }
       }
     },
+    "/api/v1/admin/monitoring/alerts": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "The platform alert rules and the latest alerts. Needs\n`admin.monitoring.read`.",
+        "operationId": "admin_alerts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAlerts"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/monitoring/alerts/{kind}": {
+      "put": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "Change one platform alert rule (`model_errors_per_hour`,\n`tool_errors_per_hour` or `cost_per_day`). Needs\n`admin.monitoring.manage`.",
+        "operationId": "admin_update_alert",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformAlertInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAlertRule"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/monitoring/summary": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "The platform overview: usage, cost, credits and revenue, by model, tool\nand organization. Needs `admin.monitoring.read`.",
+        "operationId": "admin_summary",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "1 to 90 (default 7).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSummary"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/roles": {
       "get": {
         "tags": [
@@ -10229,6 +10369,57 @@
           }
         }
       },
+      "ModelHealth": {
+        "type": "object",
+        "description": "Calls to one model.",
+        "required": [
+          "model_id",
+          "model_name",
+          "provider_name",
+          "calls",
+          "errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "avg_latency_ms"
+        ],
+        "properties": {
+          "avg_latency_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "cost_usd": {
+            "type": "string",
+            "description": "Decimal string, USD."
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "model_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "model_name": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "provider_name": {
+            "type": "string"
+          }
+        }
+      },
       "ModelInput": {
         "type": "object",
         "description": "A model's settings, for create and update.",
@@ -10666,6 +10857,42 @@
           }
         }
       },
+      "OrganizationUsage": {
+        "type": "object",
+        "description": "One organization's use.",
+        "required": [
+          "tenant_id",
+          "name",
+          "model_calls",
+          "model_errors",
+          "credits_used",
+          "cost_usd"
+        ],
+        "properties": {
+          "cost_usd": {
+            "type": "string"
+          },
+          "credits_used": {
+            "type": "string",
+            "description": "Decimal strings."
+          },
+          "model_calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "model_errors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "PackChoice": {
         "type": "object",
         "description": "A pack that can be bought.",
@@ -10755,6 +10982,272 @@
           "sort_order": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "PlatformAlertEvent": {
+        "type": "object",
+        "description": "A platform alert that fired.",
+        "required": [
+          "id",
+          "kind",
+          "value",
+          "threshold",
+          "recipients",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "recipients": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many staff were emailed."
+          },
+          "threshold": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string",
+            "description": "Decimal strings."
+          }
+        }
+      },
+      "PlatformAlertInput": {
+        "type": "object",
+        "description": "A rule change.",
+        "required": [
+          "enabled",
+          "threshold"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "threshold": {
+            "type": "string",
+            "description": "Decimal string above zero, up to 4 decimals; whole numbers for the\nper-hour kinds."
+          }
+        }
+      },
+      "PlatformAlertRule": {
+        "type": "object",
+        "description": "One platform alert rule.",
+        "required": [
+          "kind",
+          "enabled",
+          "threshold"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`model_errors_per_hour`, `tool_errors_per_hour` or `cost_per_day`."
+          },
+          "last_fired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "threshold": {
+            "type": "string",
+            "description": "Decimal string."
+          }
+        }
+      },
+      "PlatformAlerts": {
+        "type": "object",
+        "description": "The platform alerts.",
+        "required": [
+          "can_manage",
+          "rules",
+          "events"
+        ],
+        "properties": {
+          "can_manage": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformAlertEvent"
+            },
+            "description": "The latest 50, newest first."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformAlertRule"
+            }
+          }
+        }
+      },
+      "PlatformDay": {
+        "type": "object",
+        "description": "One day (UTC).",
+        "required": [
+          "day",
+          "runs",
+          "failed_runs",
+          "cost_usd",
+          "credits_used"
+        ],
+        "properties": {
+          "cost_usd": {
+            "type": "string",
+            "description": "Decimal strings."
+          },
+          "credits_used": {
+            "type": "string"
+          },
+          "day": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`."
+          },
+          "failed_runs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "runs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PlatformSummary": {
+        "type": "object",
+        "description": "The platform overview.",
+        "required": [
+          "days",
+          "totals",
+          "revenue",
+          "daily",
+          "models",
+          "tools",
+          "organizations"
+        ],
+        "properties": {
+          "daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformDay"
+            }
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModelHealth"
+            }
+          },
+          "organizations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationUsage"
+            },
+            "description": "The 20 organizations with the highest AI cost."
+          },
+          "revenue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Revenue"
+            }
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolHealth"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PlatformTotals"
+          }
+        }
+      },
+      "PlatformTotals": {
+        "type": "object",
+        "description": "Totals for the period. Decimal amounts are strings.",
+        "required": [
+          "runs",
+          "failed_runs",
+          "model_calls",
+          "model_errors",
+          "input_tokens",
+          "output_tokens",
+          "cost_usd",
+          "credits_used",
+          "credits_sold",
+          "active_organizations",
+          "tool_calls",
+          "tool_errors"
+        ],
+        "properties": {
+          "active_organizations": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Organizations with any model call."
+          },
+          "cost_usd": {
+            "type": "string",
+            "description": "What the AI providers charge, in USD."
+          },
+          "credits_sold": {
+            "type": "string",
+            "description": "Credits bought through paid orders."
+          },
+          "credits_used": {
+            "type": "string",
+            "description": "Credits organizations used."
+          },
+          "failed_runs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "model_calls": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Model calls by organizations (tests by staff not counted)."
+          },
+          "model_errors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "runs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Chat replies and workflow runs."
+          },
+          "tool_calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tool_errors": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -11009,6 +11502,28 @@
           },
           "token": {
             "type": "string"
+          }
+        }
+      },
+      "Revenue": {
+        "type": "object",
+        "description": "Paid orders in one currency.",
+        "required": [
+          "currency",
+          "amount",
+          "orders"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Decimal string."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "orders": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -12505,6 +13020,40 @@
           },
           "summary": {
             "type": "object"
+          }
+        }
+      },
+      "ToolHealth": {
+        "type": "object",
+        "description": "Calls to one tool.",
+        "required": [
+          "tool_key",
+          "calls",
+          "errors",
+          "avg_latency_ms"
+        ],
+        "properties": {
+          "avg_latency_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tool_key": {
+            "type": "string"
+          },
+          "top_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The most frequent error code, if any."
           }
         }
       },
