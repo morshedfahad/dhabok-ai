@@ -17,8 +17,8 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
-    auth as auth_routes, connections, credits, health, knowledge, mfa, payments, site, tenancy,
-    tools, workflows,
+    auth as auth_routes, connections, credits, health, knowledge, mfa, monitoring, payments, site,
+    tenancy, tools, workflows,
 };
 use crate::state::AppState;
 
@@ -239,6 +239,11 @@ fn tenancy_router() -> Router<AppState> {
         )
         .route(&format!("{T}/agent-options"), get(agents::agent_options))
         .route(&format!("{T}/connections"), get(connections::list))
+        .route(&format!("{T}/monitoring/summary"), get(monitoring::summary))
+        .route(&format!("{T}/monitoring/runs"), get(monitoring::runs))
+        .route(&format!("{T}/monitoring/runs/{{kind}}/{{run_id}}"), get(monitoring::trace))
+        .route(&format!("{T}/monitoring/alerts"), get(monitoring::alerts))
+        .route(&format!("{T}/monitoring/alerts/{{kind}}"), put(monitoring::update_alert))
         .route(
             &format!("{T}/connections/google"),
             post(connections::start).delete(connections::disconnect),

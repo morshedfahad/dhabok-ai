@@ -211,6 +211,7 @@ fn sample_values(site_name: &str) -> HashMap<String, String> {
         ("expires_days", "7"),
         ("inviter_name", "Rahima Akter"),
         ("tenant_name", "Example Ltd"),
+        ("alert_text", "5 runs failed in the last hour (limit 3)."),
         (SITE_NAME_PLACEHOLDER, site_name),
     ]
     .into_iter()

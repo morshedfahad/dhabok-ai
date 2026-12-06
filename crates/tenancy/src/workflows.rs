@@ -1186,10 +1186,11 @@ pub async fn finish_step(
         let usage_id = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO ai_usage (id, model_id, tenant_id, workspace_id, user_id, purpose,
-                                   input_tokens, output_tokens, cost_usd, latency_ms, status, error_code)
+                                   input_tokens, output_tokens, cost_usd, latency_ms, status, error_code,
+                                   agent_id, source_id)
              SELECT $1, m.id, $3, $4, $5, 'workflow', $6, $7,
                     round(($6::numeric * m.input_price + $7::numeric * m.output_price) / 1000000, 8),
-                    $8, CASE WHEN $9::text IS NULL THEN 'ok' ELSE 'error' END, $9
+                    $8, CASE WHEN $9::text IS NULL THEN 'ok' ELSE 'error' END, $9, $10, $11
                FROM ai_models m WHERE m.id = $2",
         )
         .bind(usage_id)
@@ -1201,6 +1202,8 @@ pub async fn finish_step(
         .bind(i32::try_from(outcome.output_tokens).unwrap_or(i32::MAX))
         .bind(i32::try_from(outcome.latency_ms).unwrap_or(i32::MAX))
         .bind(outcome.error)
+        .bind(job.agent_id)
+        .bind(claim.run_id)
         .execute(&mut *tx)
         .await?;
         crate::credits::charge_usage(

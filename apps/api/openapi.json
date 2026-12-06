@@ -5260,6 +5260,352 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/monitoring/alerts": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "The alert rules and the latest alerts.",
+        "operationId": "alerts",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertsView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/monitoring/alerts/{kind}": {
+      "put": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "Change one alert rule (`failures_per_hour`, `credits_per_day` or\n`low_balance`). Needs `alert.manage`.",
+        "operationId": "update_alert",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertRuleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRuleView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/monitoring/runs": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "Chat replies and workflow runs, newest first.",
+        "operationId": "runs",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "1 to 90 (default 7).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "`chat` or `workflow`; both when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "failed",
+            "in": "query",
+            "description": "Only failed runs.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 100 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/monitoring/runs/{kind}/{run_id}": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "One run with its model calls and tool calls. `kind` is `chat` or\n`workflow`.",
+        "operationId": "trace",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunTrace"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/monitoring/summary": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "Totals, a daily series and usage by agent.",
+        "operationId": "summary",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "1 to 90 (default 7).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitoringSummary"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/navigation": {
       "get": {
         "tags": [
@@ -8257,6 +8603,53 @@
           }
         }
       },
+      "AgentUsage": {
+        "type": "object",
+        "description": "Model calls by one agent (in chat and in workflows).",
+        "required": [
+          "calls",
+          "failed_calls",
+          "input_tokens",
+          "output_tokens",
+          "credits_used"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credits_used": {
+            "type": "string",
+            "description": "Decimal string."
+          },
+          "failed_calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty when the agent was deleted."
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "AgentVersionView": {
         "type": "object",
         "description": "One saved setup.",
@@ -8400,6 +8793,117 @@
           "workspace_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "AlertEventView": {
+        "type": "object",
+        "description": "An alert that fired.",
+        "required": [
+          "id",
+          "kind",
+          "value",
+          "threshold",
+          "recipients",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "recipients": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many owners were emailed."
+          },
+          "threshold": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string",
+            "description": "Decimal strings."
+          }
+        }
+      },
+      "AlertRuleInput": {
+        "type": "object",
+        "description": "A rule change.",
+        "required": [
+          "enabled",
+          "threshold"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "threshold": {
+            "type": "string",
+            "description": "Decimal string above zero, up to 4 decimals."
+          }
+        }
+      },
+      "AlertRuleView": {
+        "type": "object",
+        "description": "One alert rule.",
+        "required": [
+          "kind",
+          "enabled",
+          "threshold"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`failures_per_hour`, `credits_per_day` or `low_balance`."
+          },
+          "last_fired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "threshold": {
+            "type": "string",
+            "description": "Decimal string."
+          }
+        }
+      },
+      "AlertsView": {
+        "type": "object",
+        "description": "The organization's alerts.",
+        "required": [
+          "can_manage",
+          "rules",
+          "events"
+        ],
+        "properties": {
+          "can_manage": {
+            "type": "boolean",
+            "description": "The caller may change the rules."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertEventView"
+            },
+            "description": "The latest 50, newest first."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlertRuleView"
+            }
           }
         }
       },
@@ -8964,6 +9468,34 @@
           "used_last_30_days": {
             "type": "string",
             "description": "Credits used in the last 30 days (a positive decimal string)."
+          }
+        }
+      },
+      "DayUsage": {
+        "type": "object",
+        "description": "One day (UTC).",
+        "required": [
+          "day",
+          "runs",
+          "failed_runs",
+          "credits_used"
+        ],
+        "properties": {
+          "credits_used": {
+            "type": "string",
+            "description": "Decimal string."
+          },
+          "day": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`."
+          },
+          "failed_runs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "runs": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -9940,6 +10472,96 @@
           }
         }
       },
+      "MonitoringSummary": {
+        "type": "object",
+        "description": "The organization's monitoring overview.",
+        "required": [
+          "days",
+          "totals",
+          "daily",
+          "agents",
+          "balance"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentUsage"
+            }
+          },
+          "balance": {
+            "type": "string",
+            "description": "Decimal string."
+          },
+          "daily": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayUsage"
+            }
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/MonitoringTotals"
+          }
+        }
+      },
+      "MonitoringTotals": {
+        "type": "object",
+        "description": "Totals for the period.",
+        "required": [
+          "runs",
+          "failed_runs",
+          "chat_replies",
+          "workflow_runs",
+          "input_tokens",
+          "output_tokens",
+          "credits_used",
+          "tool_calls",
+          "tool_errors"
+        ],
+        "properties": {
+          "chat_replies": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credits_used": {
+            "type": "string",
+            "description": "Decimal string."
+          },
+          "failed_runs": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "runs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Chat replies and workflow runs."
+          },
+          "tool_calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tool_errors": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workflow_runs": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "NavEntry": {
         "type": "object",
         "description": "One entry of an organization's menu.",
@@ -10443,6 +11065,25 @@
           }
         }
       },
+      "RunList": {
+        "type": "object",
+        "description": "A page of runs, newest first.",
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "properties": {
+          "has_more": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunSummary"
+            }
+          }
+        }
+      },
       "RunStepView": {
         "type": "object",
         "description": "A finished step of a run.",
@@ -10514,6 +11155,116 @@
               "$ref": "#/components/schemas/ToolUsed"
             },
             "description": "Tools the step used."
+          }
+        }
+      },
+      "RunSummary": {
+        "type": "object",
+        "description": "One run: a chat reply or a workflow run.",
+        "required": [
+          "kind",
+          "id",
+          "status",
+          "input_tokens",
+          "output_tokens",
+          "credits_used",
+          "tool_calls",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credits_used": {
+            "type": "string",
+            "description": "Decimal string."
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How long it took, when finished."
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`chat` or `workflow`."
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string",
+            "description": "`succeeded`, `failed`, or for workflows also `queued`, `running`,\n`cancelled`."
+          },
+          "subject_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agent (chat) or workflow."
+          },
+          "subject_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty when it was deleted."
+          },
+          "tool_calls": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "workspace_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "RunTrace": {
+        "type": "object",
+        "description": "A run with its steps and tool calls.",
+        "required": [
+          "run",
+          "steps",
+          "tool_calls"
+        ],
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/RunSummary"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceStep"
+            }
+          },
+          "tool_calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TraceToolCall"
+            }
           }
         }
       },
@@ -11947,6 +12698,104 @@
           }
         }
       },
+      "TraceStep": {
+        "type": "object",
+        "description": "One model call in a run.",
+        "required": [
+          "position",
+          "label",
+          "status",
+          "input_tokens",
+          "output_tokens",
+          "latency_ms",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "input_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "label": {
+            "type": "string",
+            "description": "The agent's name."
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "model_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output_tokens": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "TraceToolCall": {
+        "type": "object",
+        "description": "One tool call in a run.",
+        "required": [
+          "tool_key",
+          "status",
+          "latency_ms",
+          "response_bytes",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "http_status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "response_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tool_key": {
+            "type": "string"
+          }
+        }
+      },
       "UsageSummary": {
         "type": "object",
         "description": "Totals for the last 30 days.",
@@ -12395,6 +13244,10 @@
     {
       "name": "tools",
       "description": "Web tools agents may call, set up by staff: approved domains only, every call recorded."
+    },
+    {
+      "name": "monitoring",
+      "description": "An organization's runs, their cost and traces, and alerts (never message text)."
     },
     {
       "name": "credits",
