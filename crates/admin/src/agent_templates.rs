@@ -96,7 +96,7 @@ async fn check(conn: &mut PgConnection, input: &TemplateInput) -> Result<Checked
     .await?;
     if let Some(model) = input.model_id {
         let enabled: Option<bool> =
-            sqlx::query_scalar("SELECT enabled FROM ai_models WHERE id = $1")
+            sqlx::query_scalar("SELECT enabled FROM ai_models WHERE id = $1 AND kind = 'chat'")
                 .bind(model)
                 .fetch_optional(&mut *conn)
                 .await?;

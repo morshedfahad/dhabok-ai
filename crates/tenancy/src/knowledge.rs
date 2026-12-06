@@ -53,6 +53,9 @@ pub struct DocumentView {
     pub uploaded_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Every passage can be found by meaning (has a vector from the current
+    /// embedding model). Always false while meaning search is off.
+    pub meaning_ready: bool,
 }
 
 /// A workspace's documents and the upload rules.
@@ -64,6 +67,8 @@ pub struct DocumentList {
     /// What the whole organization stores now (bytes).
     pub used_bytes: i64,
     pub rules: KnowledgeRules,
+    /// An embedding model is set up, so documents are also found by meaning.
+    pub meaning_search: bool,
 }
 
 /// An accepted upload, to read and then [`store`].
@@ -86,6 +91,7 @@ pub struct ReadDocument<'a> {
 /// A passage that matched a question.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Passage {
+    pub id: Uuid,
     pub document_id: Uuid,
     pub document_name: String,
     pub content: String,
@@ -163,15 +169,21 @@ pub async fn list(
 ) -> Result<DocumentList, TenancyError> {
     let mut tx = context::scoped(pool, actor, Some(tenant_id)).await?;
     let access = check_access(&mut tx, actor, tenant_id, workspace_id).await?;
+    let model = embedding_model(&mut tx).await?;
     let rows = sqlx::query(
         "SELECT d.id, d.name, d.file_type, d.size_bytes, d.passage_count,
-                u.display_name AS uploaded_by_name, d.created_at
+                u.display_name AS uploaded_by_name, d.created_at,
+                $3::uuid IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM knowledge_passages p
+                     WHERE p.tenant_id = d.tenant_id AND p.document_id = d.id
+                       AND p.embedding_model_id IS DISTINCT FROM $3) AS meaning_ready
            FROM knowledge_documents d LEFT JOIN users u ON u.id = d.uploaded_by
           WHERE d.tenant_id = $1 AND d.workspace_id = $2
           ORDER BY d.created_at DESC, d.id DESC LIMIT 500",
     )
     .bind(tenant_id)
     .bind(workspace_id)
+    .bind(model)
     .fetch_all(&mut *tx)
     .await?;
     let used = used_bytes(&mut tx, tenant_id).await?;
@@ -188,6 +200,7 @@ pub async fn list(
                 passage_count: r.try_get("passage_count")?,
                 uploaded_by_name: r.try_get("uploaded_by_name")?,
                 created_at: r.try_get("created_at")?,
+                meaning_ready: r.try_get("meaning_ready")?,
             })
         })
         .collect::<Result<_, sqlx::Error>>()?;
@@ -196,6 +209,7 @@ pub async fn list(
         can_manage: access.can_in(Permission::KnowledgeManage, workspace_id),
         used_bytes: used,
         rules,
+        meaning_search: model.is_some(),
     })
 }
 
@@ -359,6 +373,7 @@ pub async fn store(
         passage_count,
         uploaded_by_name: name,
         created_at: row.try_get("created_at")?,
+        meaning_ready: false,
     })
 }
 
@@ -464,7 +479,7 @@ pub async fn search(
                           quote_literal(lexeme)
                           || CASE WHEN char_length(lexeme) >= 3 THEN ':*' ELSE '' END, ' | ')) AS q
                  FROM words)
-         SELECT p.document_id, d.name AS document_name, p.content
+         SELECT p.id, p.document_id, d.name AS document_name, p.content
            FROM knowledge_passages p
            JOIN knowledge_documents d ON d.tenant_id = p.tenant_id AND d.id = p.document_id,
                 q
@@ -481,6 +496,7 @@ pub async fn search(
     rows.iter()
         .map(|r| {
             Ok(Passage {
+                id: r.try_get("id")?,
                 document_id: r.try_get("document_id")?,
                 document_name: r.try_get("document_name")?,
                 content: r.try_get("content")?,
@@ -490,9 +506,265 @@ pub async fn search(
         .map_err(TenancyError::from)
 }
 
+/// The switched-on default embedding model, if any.
+///
+/// # Errors
+/// Database errors.
+pub async fn embedding_model(conn: &mut PgConnection) -> Result<Option<Uuid>, TenancyError> {
+    Ok(sqlx::query_scalar(
+        "SELECT m.id FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+          WHERE m.kind = 'embedding' AND m.is_default AND m.enabled AND p.enabled",
+    )
+    .fetch_optional(conn)
+    .await?)
+}
+
+/// The passages closest in meaning to a question's vector (from
+/// `model_id`), most similar first. Passages without a vector from that
+/// model are not considered. Runs in the caller's tenant-scoped transaction.
+///
+/// # Errors
+/// Database errors.
+pub async fn search_by_meaning(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+    model_id: Uuid,
+    vector: &[f32],
+    limit: i64,
+) -> Result<Vec<Passage>, TenancyError> {
+    // Keep scanning the index until enough passages of this workspace are found.
+    sqlx::query("SELECT set_config('hnsw.iterative_scan', 'strict_order', true)")
+        .execute(&mut *conn)
+        .await?;
+    let rows = sqlx::query(
+        "SELECT p.id, p.document_id, d.name AS document_name, p.content
+           FROM knowledge_passages p
+           JOIN knowledge_documents d ON d.tenant_id = p.tenant_id AND d.id = p.document_id
+          WHERE p.tenant_id = $1 AND p.workspace_id = $2 AND p.embedding_model_id = $3
+          ORDER BY p.embedding <=> $4::vector
+          LIMIT $5",
+    )
+    .bind(tenant_id)
+    .bind(workspace_id)
+    .bind(model_id)
+    .bind(ai_vector_text(vector))
+    .bind(limit.clamp(1, 20))
+    .fetch_all(conn)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(Passage {
+                id: r.try_get("id")?,
+                document_id: r.try_get("document_id")?,
+                document_name: r.try_get("document_name")?,
+                content: r.try_get("content")?,
+            })
+        })
+        .collect::<Result<_, sqlx::Error>>()
+        .map_err(TenancyError::from)
+}
+
+/// `[0.1,0.2,…]`, as pgvector reads it.
+fn ai_vector_text(v: &[f32]) -> String {
+    let parts: Vec<String> = v.iter().map(ToString::to_string).collect();
+    format!("[{}]", parts.join(","))
+}
+
+/// Joins word matches and meaning matches into one list (reciprocal rank
+/// fusion): a passage near the top of either list, or found by both, comes
+/// first. Ties keep word matches first.
+#[must_use]
+pub fn combine(words: Vec<Passage>, meaning: Vec<Passage>, limit: usize) -> Vec<Passage> {
+    const K: f64 = 60.0;
+    let mut scored: Vec<(f64, usize, Passage)> = Vec::new();
+    for (list, offset) in [(words, 0usize), (meaning, 1usize)] {
+        for (rank, p) in list.into_iter().enumerate() {
+            let score = 1.0 / (K + f64::from(u32::try_from(rank).unwrap_or(u32::MAX)) + 1.0);
+            if let Some(found) = scored.iter_mut().find(|(_, _, q)| q.id == p.id) {
+                found.0 += score;
+            } else {
+                scored.push((score, offset, p));
+            }
+        }
+    }
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    scored.into_iter().take(limit).map(|(_, _, p)| p).collect()
+}
+
+/// A document that still needs vectors, from the worker's to-do list.
+#[derive(Clone, Debug)]
+pub struct PendingDocument {
+    pub tenant_id: Uuid,
+    pub workspace_id: Uuid,
+    pub document_id: Uuid,
+    pub uploaded_by: Option<Uuid>,
+}
+
+/// Documents (across organizations) with passages that have no vector from
+/// `model_id`, oldest first.
+///
+/// # Errors
+/// Database errors.
+pub async fn pending_documents(
+    pool: &PgPool,
+    model_id: Uuid,
+    limit: i32,
+) -> Result<Vec<PendingDocument>, TenancyError> {
+    let rows: Vec<(Uuid, Uuid, Uuid, Option<Uuid>)> =
+        sqlx::query_as("SELECT * FROM knowledge_embedding_work($1, $2)")
+            .bind(model_id)
+            .bind(limit)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(tenant_id, workspace_id, document_id, uploaded_by)| PendingDocument {
+                tenant_id,
+                workspace_id,
+                document_id,
+                uploaded_by,
+            },
+        )
+        .collect())
+}
+
+fn worker_actor(doc: &PendingDocument) -> Uuid {
+    doc.uploaded_by.unwrap_or_else(Uuid::nil)
+}
+
+/// The next passages of a document that need a vector from `model_id`, in
+/// order: `None` when the organization has no credits left (they wait).
+///
+/// # Errors
+/// Database errors.
+pub async fn next_unembedded(
+    pool: &PgPool,
+    doc: &PendingDocument,
+    model_id: Uuid,
+    limit: i64,
+) -> Result<Option<Vec<(Uuid, String)>>, TenancyError> {
+    let mut tx = context::scoped(pool, worker_actor(doc), Some(doc.tenant_id)).await?;
+    match crate::credits::require_credits(&mut tx, doc.tenant_id).await {
+        Err(TenancyError::InsufficientCredits) => return Ok(None),
+        other => other?,
+    }
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, content FROM knowledge_passages
+          WHERE tenant_id = $1 AND document_id = $2 AND embedding_model_id IS DISTINCT FROM $3
+          ORDER BY position LIMIT $4",
+    )
+    .bind(doc.tenant_id)
+    .bind(doc.document_id)
+    .bind(model_id)
+    .bind(limit)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Some(rows))
+}
+
+/// One embeddings call for knowledge, to record and charge.
+#[derive(Clone, Debug)]
+pub struct EmbeddingCall<'a> {
+    pub model_id: Uuid,
+    pub tenant_id: Uuid,
+    pub workspace_id: Uuid,
+    pub user_id: Option<Uuid>,
+    pub input_tokens: u32,
+    pub latency_ms: u32,
+    pub error: Option<&'a str>,
+}
+
+/// Records an embeddings call (purpose `knowledge`) and charges its cost to
+/// the organization's credits.
+///
+/// # Errors
+/// Database errors.
+pub async fn record_embedding_usage(
+    conn: &mut PgConnection,
+    call: &EmbeddingCall<'_>,
+) -> Result<(), TenancyError> {
+    let usage_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO ai_usage (id, model_id, tenant_id, workspace_id, user_id, purpose,
+                               input_tokens, output_tokens, cost_usd, latency_ms, status, error_code)
+         SELECT $1, m.id, $3, $4, $5, 'knowledge', $6, 0,
+                round($6::numeric * m.input_price / 1000000, 8),
+                $7, CASE WHEN $8::text IS NULL THEN 'ok' ELSE 'error' END, $8
+           FROM ai_models m WHERE m.id = $2",
+    )
+    .bind(usage_id)
+    .bind(call.model_id)
+    .bind(call.tenant_id)
+    .bind(call.workspace_id)
+    .bind(call.user_id)
+    .bind(i32::try_from(call.input_tokens).unwrap_or(i32::MAX))
+    .bind(i32::try_from(call.latency_ms).unwrap_or(i32::MAX))
+    .bind(call.error)
+    .execute(&mut *conn)
+    .await?;
+    crate::credits::charge_usage(
+        conn,
+        call.tenant_id,
+        call.workspace_id,
+        call.user_id,
+        usage_id,
+    )
+    .await
+}
+
+/// Saves vectors for passages (from `model_id`) and charges the call.
+/// Passages removed meanwhile are skipped.
+///
+/// # Errors
+/// Database errors.
+pub async fn save_vectors(
+    pool: &PgPool,
+    doc: &PendingDocument,
+    vectors: &[(Uuid, Vec<f32>)],
+    call: &EmbeddingCall<'_>,
+) -> Result<(), TenancyError> {
+    let mut tx = context::scoped(pool, worker_actor(doc), Some(doc.tenant_id)).await?;
+    let ids: Vec<Uuid> = vectors.iter().map(|(id, _)| *id).collect();
+    let texts: Vec<String> = vectors.iter().map(|(_, v)| ai_vector_text(v)).collect();
+    sqlx::query(
+        "UPDATE knowledge_passages p
+            SET embedding = v.vec::vector, embedding_model_id = $2
+           FROM unnest($3::uuid[], $4::text[]) AS v (id, vec)
+          WHERE p.tenant_id = $1 AND p.id = v.id",
+    )
+    .bind(doc.tenant_id)
+    .bind(call.model_id)
+    .bind(&ids)
+    .bind(&texts)
+    .execute(&mut *tx)
+    .await?;
+    record_embedding_usage(&mut tx, call).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_and_meaning_matches_are_combined() {
+        let p = |n: u128| Passage {
+            id: Uuid::from_u128(n),
+            document_id: Uuid::nil(),
+            document_name: String::new(),
+            content: n.to_string(),
+        };
+        // 3 is found both ways, so it comes first; then the two tops.
+        let out = combine(vec![p(1), p(3)], vec![p(2), p(3)], 3);
+        let ids: Vec<String> = out.into_iter().map(|p| p.content).collect();
+        assert_eq!(ids, ["3", "1", "2"]);
+        assert_eq!(combine(vec![p(1), p(2)], vec![], 1).len(), 1);
+        assert_eq!(ai_vector_text(&[1.0, -0.5]), "[1,-0.5]");
+    }
 
     #[test]
     fn names_are_cleaned() {

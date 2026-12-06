@@ -470,6 +470,8 @@
     "formerMember": "a former member",
     "remove": "Remove",
     "removeLabel": "Remove {name}",
-    "removeConfirm": "Remove {name}? Agents will no longer answer from it."
+    "removeConfirm": "Remove {name}? Agents will no longer answer from it.",
+    "meaningReady": "Found by meaning",
+    "meaningPreparing": "Preparing search by meaning…"
   }
 }

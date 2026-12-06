@@ -132,9 +132,12 @@ pub struct Prepared {
     pub model_id: Option<Uuid>,
     /// Earlier messages and the new one, oldest first: (`user`|`assistant`, text).
     pub history: Vec<(String, String)>,
-    /// The agent answers from knowledge: the passages that match the
-    /// message, best first (may be empty).
+    /// The agent answers from knowledge: the passages whose words match the
+    /// message, best first (may be empty; up to twice
+    /// [`knowledge::SEARCH_LIMIT`], to join with matches by meaning).
     pub passages: Option<Vec<Passage>>,
+    /// The person's new message.
+    pub question: String,
 }
 
 /// The outcome of a reply, to store.
@@ -409,7 +412,7 @@ pub async fn prepare(
                 tenant_id,
                 workspace_id,
                 &text,
-                knowledge::SEARCH_LIMIT,
+                knowledge::SEARCH_LIMIT * 2,
             )
             .await?,
         )
@@ -420,6 +423,7 @@ pub async fn prepare(
     Ok(Prepared {
         conversation_id,
         passages,
+        question: text.clone(),
         history: history(earlier, text),
         user_message,
         agent_version,
@@ -509,7 +513,7 @@ pub async fn finish(
         .bind(reply.error)
         .execute(&mut *tx)
         .await?;
-        credits::charge_usage(&mut tx, tenant_id, workspace_id, actor, usage_id).await?;
+        credits::charge_usage(&mut tx, tenant_id, workspace_id, Some(actor), usage_id).await?;
     }
     tx.commit().await?;
     Ok(message_view(&row)?)
@@ -522,6 +526,7 @@ mod tests {
     #[test]
     fn knowledge_is_numbered_reference_material() {
         let p = |name: &str, content: &str| Passage {
+            id: Uuid::nil(),
             document_id: Uuid::nil(),
             document_name: name.to_owned(),
             content: content.to_owned(),

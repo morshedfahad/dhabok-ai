@@ -470,6 +470,8 @@
     "formerMember": "একজন সাবেক সদস্য",
     "remove": "সরান",
     "removeLabel": "{name} সরান",
-    "removeConfirm": "{name} সরাবেন? এজেন্টরা আর এটি থেকে উত্তর দেবে না।"
+    "removeConfirm": "{name} সরাবেন? এজেন্টরা আর এটি থেকে উত্তর দেবে না।",
+    "meaningReady": "অর্থ দিয়ে খোঁজা যায়",
+    "meaningPreparing": "অর্থ দিয়ে খোঁজার জন্য তৈরি হচ্ছে…"
   }
 }

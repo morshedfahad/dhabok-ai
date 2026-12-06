@@ -46,4 +46,5 @@ export const adminFieldCodes: FieldCodes = {
   credits: ["invalid"],
   price: ["invalid"],
   currency: ["invalid"],
+  kind: ["invalid"],
 };

@@ -188,6 +188,8 @@ export interface KnowledgeDocument {
   passage_count: number;
   uploaded_by_name?: string | null;
   created_at: string;
+  /** Can be found by meaning (only while meaning search is on). */
+  meaning_ready: boolean;
 }
 
 export interface KnowledgeList {
@@ -196,6 +198,8 @@ export interface KnowledgeList {
   /** What the whole organization stores now. */
   used_bytes: number;
   rules: KnowledgeRules;
+  /** Documents are also found by meaning, not only by their words. */
+  meaning_search: boolean;
 }
 
 export interface ConversationDetail {

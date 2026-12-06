@@ -14,6 +14,8 @@ pub enum Purpose {
     Test,
     /// A reply from an agent (step 4C).
     Agent,
+    /// Vectors for an organization's documents or questions (step 6B).
+    Knowledge,
 }
 
 impl Purpose {
@@ -22,6 +24,7 @@ impl Purpose {
         match self {
             Self::Test => "test",
             Self::Agent => "agent",
+            Self::Knowledge => "knowledge",
         }
     }
 }

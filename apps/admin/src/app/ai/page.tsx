@@ -43,7 +43,11 @@ export default async function AiPage() {
     apiGet<ModelView[]>("/admin/ai/models"),
   ]);
   if (!providers.ok || !models.ok) return <LoadFailed />;
-  const hasDefault = models.data.some((m) => m.is_default && m.enabled && m.provider_enabled);
+  const chat = models.data.filter((m) => m.kind !== "embedding");
+  const hasDefault = chat.some((m) => m.is_default && m.enabled && m.provider_enabled);
+  const hasEmbedding = models.data.some(
+    (m) => m.kind === "embedding" && m.is_default && m.enabled && m.provider_enabled,
+  );
 
   return (
     <div className="flex flex-col gap-8">
@@ -116,8 +120,11 @@ export default async function AiPage() {
           {t("models")}
         </h2>
         <p className="text-text-muted max-w-prose">{t("modelsIntro")}</p>
-        {models.data.length > 0 && !hasDefault ? (
+        {chat.length > 0 && !hasDefault ? (
           <p className="text-danger text-sm">{t("noDefault")}</p>
+        ) : null}
+        {models.data.length > 0 && !hasEmbedding ? (
+          <p className="text-text-muted text-sm">{t("noEmbedding")}</p>
         ) : null}
         {models.data.length === 0 ? (
           <p className="text-text-muted">{t("noModels")}</p>
@@ -129,6 +136,9 @@ export default async function AiPage() {
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="font-semibold">{m.name}</h3>
                     <span className="flex flex-wrap gap-2">
+                      {m.kind === "embedding" ? (
+                        <Badge tone="plain">{t("embeddingBadge")}</Badge>
+                      ) : null}
                       {m.is_default ? <Badge tone="plain">{t("defaultBadge")}</Badge> : null}
                       <Badge tone={m.enabled && m.provider_enabled ? "ok" : "off"}>
                         {!m.provider_enabled ? t("providerOff") : m.enabled ? t("on") : t("off")}
@@ -141,9 +151,17 @@ export default async function AiPage() {
                       {m.deployment} · {m.provider_name}
                     </dd>
                     <dt className="text-text-muted">{t("prices")}</dt>
-                    <dd>{t("priceLine", { input: m.input_price, output: m.output_price })}</dd>
-                    <dt className="text-text-muted">{t("maxOutput")}</dt>
-                    <dd>{m.max_output_tokens}</dd>
+                    <dd>
+                      {m.kind === "embedding"
+                        ? t("priceLineEmbedding", { input: m.input_price })
+                        : t("priceLine", { input: m.input_price, output: m.output_price })}
+                    </dd>
+                    {m.kind === "embedding" ? null : (
+                      <>
+                        <dt className="text-text-muted">{t("maxOutput")}</dt>
+                        <dd>{m.max_output_tokens}</dd>
+                      </>
+                    )}
                     <dt className="text-text-muted">{t("usage30")}</dt>
                     <dd>
                       {t("usageLine", {

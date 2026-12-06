@@ -238,7 +238,13 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         .map_err(|_| "DHABOK_MASTER_KEY is invalid".to_owned())?;
     SmtpMailSender::new(&config.smtp).map_err(|_| "SMTP configuration is invalid".to_owned())?;
     // Follows the email settings saved in the Admin Portal, else the environment.
-    let mailer = settings::DynamicMailer::new(pool.clone(), secrets, config.smtp.clone());
+    let mailer = settings::DynamicMailer::new(pool.clone(), secrets.clone(), config.smtp.clone());
+    // Knowledge vectors (step 6B) read the embedding model with the admin role.
+    let admin_pool = db::connect_admin_lazy(config.database_url.expose(), 2)
+        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
+    let ai_http = ai::azure::http_client(Duration::from_secs(60))
+        .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?;
+    let mut next_vectors = tokio::time::Instant::now();
     tracing::info!("email worker started");
     let shutdown = shutdown_signal();
     tokio::pin!(shutdown);
@@ -256,6 +262,26 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
                 Err(err) => tracing::warn!(error = %err, "retention pass failed"),
             }
             next_retention = tokio::time::Instant::now() + Duration::from_secs(3600);
+        }
+        if tokio::time::Instant::now() >= next_vectors {
+            let outcome = dhabok_api::knowledge_vectors::index_pass(
+                &pool,
+                &admin_pool,
+                &secrets,
+                &ai_http,
+                10,
+            )
+            .await;
+            let (done, wait) = match outcome {
+                Ok(0) => (0, 15),
+                Ok(n) => (n, 2),
+                // The provider failed: try again in a few minutes.
+                Err(n) => (n, 300),
+            };
+            if done > 0 {
+                tracing::info!(passages = done, "knowledge vectors pass");
+            }
+            next_vectors = tokio::time::Instant::now() + Duration::from_secs(wait);
         }
         match identity::email::process_due(&pool, &mailer, 20).await {
             Ok(report) if report.sent + report.retried + report.failed > 0 => {

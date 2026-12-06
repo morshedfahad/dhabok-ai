@@ -97,7 +97,7 @@ pub async fn charge_usage(
     conn: &mut PgConnection,
     tenant_id: Uuid,
     workspace_id: Uuid,
-    user_id: Uuid,
+    user_id: Option<Uuid>,
     usage_id: Uuid,
 ) -> Result<(), TenancyError> {
     sqlx::query(
