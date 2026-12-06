@@ -7,6 +7,7 @@ pub mod admin_settings;
 pub mod agent_chat;
 pub mod agents;
 pub mod auth;
+pub mod connections;
 pub mod credits;
 pub mod health;
 pub mod knowledge;

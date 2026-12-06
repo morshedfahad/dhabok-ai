@@ -357,6 +357,8 @@ export interface ToolParam {
 export interface ToolView {
   id: string;
   key: string;
+  /** `http`, or a built-in Google tool with a fixed address. */
+  kind: string;
   name: Record<string, string>;
   summary: Record<string, string>;
   description: string;
@@ -375,4 +377,11 @@ export interface ToolSettings {
   max_calls_per_answer: number;
   timeout_seconds: number;
   max_response_kb: number;
+}
+
+export interface GoogleClientPage {
+  client_id: string;
+  has_secret: boolean;
+  enabled: boolean;
+  redirect_uri: string;
 }

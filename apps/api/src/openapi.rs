@@ -5,8 +5,8 @@ use platform_core::{ErrorBody, ErrorCode, ErrorEnvelope};
 use utoipa::OpenApi;
 
 use crate::routes::{
-    admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, credits, health,
-    knowledge, mfa, payments, site, tenancy, tools, workflows,
+    admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, connections, credits,
+    health, knowledge, mfa, payments, site, tenancy, tools, workflows,
 };
 
 #[derive(OpenApi)]
@@ -107,6 +107,12 @@ use crate::routes::{
         tools::update,
         tools::get_settings,
         tools::update_settings,
+        connections::list,
+        connections::start,
+        connections::callback,
+        connections::disconnect,
+        connections::admin_get,
+        connections::admin_update,
         admin::me,
         admin::list_users,
         admin::get_user,

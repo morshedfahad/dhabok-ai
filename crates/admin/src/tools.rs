@@ -44,6 +44,9 @@ fn invalid(field: &'static str) -> AdminError {
 pub struct ToolView {
     pub id: Uuid,
     pub key: String,
+    /// `http`, or a built-in Google tool (`google_calendar_events`, …) whose
+    /// key, address and parameters are fixed.
+    pub kind: String,
     #[schema(value_type = Object)]
     pub name: Localized,
     /// Shown to customers.
@@ -194,7 +197,8 @@ async fn check(
     })
 }
 
-const SELECT: &str = "SELECT id, key, name, summary, description, method, url_template, parameters,
+const SELECT: &str =
+    "SELECT id, key, kind, name, summary, description, method, url_template, parameters,
         secret_header, secret_sealed IS NOT NULL AS has_secret, enabled, sort_order, updated_at
    FROM tools ";
 
@@ -203,6 +207,7 @@ fn view(r: &PgRow) -> Result<ToolView, sqlx::Error> {
     Ok(ToolView {
         id: r.try_get("id")?,
         key: r.try_get("key")?,
+        kind: r.try_get("kind")?,
         name: localized(r.try_get("name")?),
         summary: localized(r.try_get("summary")?),
         description: r.try_get("description")?,
@@ -343,12 +348,16 @@ pub async fn update(
     meta: &RequestMeta,
 ) -> Result<(), AdminError> {
     access.require(AdminPermission::AiManage)?;
-    let before: Option<(String, bool, Option<String>)> =
-        sqlx::query_as("SELECT key, enabled, secret_header FROM tools WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await?;
-    let (old_key, was_enabled, had_header) = before.ok_or(AdminError::NotFound)?;
+    let before: Option<(String, bool, Option<String>, String)> = sqlx::query_as(
+        "SELECT key, enabled, secret_header, kind FROM tools WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let (old_key, was_enabled, had_header, kind) = before.ok_or(AdminError::NotFound)?;
+    if kind != "http" {
+        return update_builtin(tx, access, id, &old_key, was_enabled, input, meta).await;
+    }
     let c = check(tx, input, policy).await?;
     let sealed = seal_secret(secrets, id, input.secret_value.as_deref())?;
     // A new header needs its secret; dropping the header drops the secret.
@@ -396,6 +405,48 @@ pub async fn update(
             "secret_changed": sealed.is_some(), "secret": c.secret_header.is_some(),
             "enabled": { "from": was_enabled, "to": input.enabled },
         }),
+        meta,
+    )
+    .await?;
+    Ok(())
+}
+
+/// A built-in tool: only its names, description, order and switch change.
+async fn update_builtin(
+    tx: &mut Transaction<'_, Postgres>,
+    access: &PlatformAccess,
+    id: Uuid,
+    key: &str,
+    was_enabled: bool,
+    input: &ToolInput,
+    meta: &RequestMeta,
+) -> Result<(), AdminError> {
+    let name = check_localized(tx, "name", &input.name, 80, true).await?;
+    let summary = check_localized(tx, "summary", &input.summary, 400, false).await?;
+    let description = input.description.trim();
+    if description.is_empty() || description.chars().count() > 1000 {
+        return Err(invalid("description"));
+    }
+    sqlx::query(
+        "UPDATE tools SET name = $2, summary = $3, description = $4, enabled = $5, sort_order = $6,
+                updated_at = now(), updated_by = $7
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(json!(name))
+    .bind(json!(summary))
+    .bind(description)
+    .bind(input.enabled)
+    .bind(input.sort_order)
+    .bind(access.user_id)
+    .execute(&mut **tx)
+    .await?;
+    audit::record(
+        tx,
+        Actor::Staff(access.user_id),
+        "tool.updated",
+        ("tool", &id.to_string()),
+        json!({ "key": key, "enabled": { "from": was_enabled, "to": input.enabled } }),
         meta,
     )
     .await?;
@@ -498,6 +549,8 @@ pub async fn update_settings(
 #[derive(Clone, Debug)]
 pub struct RuntimeTool {
     pub id: Uuid,
+    /// `http` or a Google kind.
+    pub kind: String,
     pub name: Localized,
     pub description: String,
     pub def: ToolDef,
@@ -526,6 +579,7 @@ pub async fn runtime(
     type Row = (
         Uuid,
         String,
+        String,
         sqlx::types::Json<Localized>,
         String,
         String,
@@ -538,7 +592,7 @@ pub async fn runtime(
         Vec::new()
     } else {
         sqlx::query_as(
-            "SELECT id, key, name, description, method, url_template, parameters, secret_header,
+            "SELECT id, key, kind, name, description, method, url_template, parameters, secret_header,
                     secret_sealed
                FROM tools WHERE enabled AND id = ANY($1) ORDER BY sort_order, key",
         )
@@ -549,7 +603,7 @@ pub async fn runtime(
     let tools = rows
         .into_iter()
         .filter_map(
-            |(id, key, name, description, method, url_template, params, header, sealed)| {
+            |(id, key, kind, name, description, method, url_template, params, header, sealed)| {
                 let secret = match (header, sealed) {
                     (Some(h), Some(s)) => {
                         let opened = secrets.open(&s, &secret_context(id)).ok()?;
@@ -559,6 +613,7 @@ pub async fn runtime(
                 };
                 Some(RuntimeTool {
                     id,
+                    kind,
                     name: name.0,
                     description,
                     def: ToolDef {

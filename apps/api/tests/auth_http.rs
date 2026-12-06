@@ -62,6 +62,8 @@ struct Harness {
     mail: Capture,
     /// The fake Stripe and SSLCommerz.
     pay_base: String,
+    /// The fake Google.
+    google_base: String,
 }
 
 #[derive(Default, Clone)]
@@ -102,6 +104,7 @@ impl Harness {
             .unwrap_or_else(|e| panic!("{e}"));
 
         let pay_base = fake_payments().await;
+        let google_base = fake_google().await;
         let auth = AuthState {
             accounts: Accounts::new(
                 pool.clone(),
@@ -127,6 +130,7 @@ impl Harness {
             ai_http: ai::azure::http_client(Duration::from_secs(10))
                 .unwrap_or_else(|e| panic!("{e}")),
             ai_endpoints: ai::endpoint::EndpointPolicy::AllowLocalForTests,
+            google: google_endpoints(&google_base),
             limiter: Arc::new(MemoryRateLimiter::default()),
             storage: Arc::new(infrastructure::storage::MemoryObjectStore::default()),
             pay_http: payments::http_client().unwrap_or_else(|e| panic!("{e}")),
@@ -153,6 +157,7 @@ impl Harness {
             app: app::build(state, &http),
             mail: Capture::default(),
             pay_base,
+            google_base,
         }
     }
 
@@ -4332,16 +4337,12 @@ async fn workflows_chain_agents_step_by_step() {
     let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
         .unwrap_or_else(|e| panic!("{e}"));
     let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
-    let pass = || {
-        dhabok_api::workflow_runner::run_pass(
-            &h.pool,
-            &h.admin_pool,
-            &secrets,
-            &http,
-            ai::endpoint::EndpointPolicy::AllowLocalForTests,
-            10,
-        )
+    let env = dhabok_api::workflow_runner::ToolEnv {
+        policy: ai::endpoint::EndpointPolicy::AllowLocalForTests,
+        google: ai::google::Endpoints::google(),
     };
+    let pass =
+        || dhabok_api::workflow_runner::run_pass(&h.pool, &h.admin_pool, &secrets, &http, &env, 10);
 
     let (s, _, run) = h
         .send(as_alice(
@@ -5030,4 +5031,385 @@ async fn agents_call_web_tools() {
     .await
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(audited, 3);
+}
+
+fn google_endpoints(base: &str) -> ai::google::Endpoints {
+    ai::google::Endpoints {
+        auth: format!("{base}/auth"),
+        token: format!("{base}/token"),
+        revoke: format!("{base}/revoke"),
+        api: base.to_owned(),
+    }
+}
+
+/// A stand-in for Google: the token endpoint (client `cid.apps` /
+/// `gsecret`; code `good-code`; refresh token `ref-1`, anything else is
+/// refused), Calendar events and Drive files, for access tokens `acc-*`.
+async fn fake_google() -> String {
+    use axum::response::IntoResponse as _;
+    use axum::routing::{get as axum_get, post as axum_post};
+    use base64::Engine as _;
+    async fn token(
+        axum::extract::Form(form): axum::extract::Form<HashMap<String, String>>,
+    ) -> axum::response::Response {
+        if form.get("client_id").map(String::as_str) != Some("cid.apps")
+            || form.get("client_secret").map(String::as_str) != Some("gsecret")
+        {
+            return (
+                StatusCode::UNAUTHORIZED,
+                axum::Json(json!({ "error": "invalid_client" })),
+            )
+                .into_response();
+        }
+        let grant = form.get("grant_type").map(String::as_str);
+        if grant == Some("authorization_code")
+            && form.get("code").map(String::as_str) == Some("good-code")
+            && form.get("code_verifier").is_some_and(|v| v.len() == 43)
+            && form
+                .get("redirect_uri")
+                .is_some_and(|r| r.ends_with("/api/v1/connections/google/callback"))
+        {
+            let claims = json!({ "email": "alice.g@example.com", "email_verified": true });
+            let id_token = format!(
+                "h.{}.s",
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string())
+            );
+            return axum::Json(json!({
+                "access_token": "acc-1", "expires_in": 3600, "refresh_token": "ref-1",
+                "id_token": id_token, "scope": "openid email calendar.readonly drive.readonly",
+            }))
+            .into_response();
+        }
+        if grant == Some("refresh_token")
+            && form.get("refresh_token").map(String::as_str) == Some("ref-1")
+        {
+            return axum::Json(json!({ "access_token": "acc-2", "expires_in": 3600 }))
+                .into_response();
+        }
+        (
+            StatusCode::BAD_REQUEST,
+            axum::Json(json!({ "error": "invalid_grant" })),
+        )
+            .into_response()
+    }
+    fn authorized(headers: &HeaderMap) -> bool {
+        headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("Bearer acc-"))
+    }
+    async fn events(headers: HeaderMap) -> axum::response::Response {
+        if !authorized(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        axum::Json(json!({ "items": [{ "summary": "Board meeting", "start": { "dateTime": "2027-01-15T10:00:00Z" } }] }))
+            .into_response()
+    }
+    async fn files(headers: HeaderMap) -> axum::response::Response {
+        if !authorized(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        axum::Json(json!({ "files": [{ "id": "doc1", "name": "Plan", "mimeType": "application/vnd.google-apps.document" }] }))
+            .into_response()
+    }
+    let app = axum::Router::new()
+        .route("/token", axum_post(token))
+        .route("/revoke", axum_post(|| async { StatusCode::OK }))
+        .route("/calendar/v3/calendars/primary/events", axum_get(events))
+        .route("/drive/v3/files", axum_get(files));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn organizations_connect_google_for_their_agents() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let connections = format!("/api/v1/tenants/{tenant}/connections");
+
+    // Without the tools module there are no connections.
+    let (s, _, _) = h.send(get(&connections, &alice)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    for module in ["agents", "tools"] {
+        h.send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+            None,
+        ))
+        .await;
+    }
+    let (s, _, page) = h.send(get(&connections, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{page}");
+    assert_eq!(page["can_manage"], true);
+    assert_eq!(page["google_available"], false);
+    assert_eq!(page["google"], Value::Null);
+    let start = || as_alice("POST", &format!("{connections}/google"), None);
+    let (s, _, b) = h.send(start()).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+
+    // Staff set Google up: the secret is needed first, and never shown.
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/connectors/google",
+            Some(json!({ "client_id": "cid.apps", "enabled": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/connectors/google",
+            Some(json!({ "client_id": "cid.apps", "client_secret": "gsecret", "enabled": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["has_secret"], true);
+    assert!(
+        b["redirect_uri"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with("/api/v1/connections/google/callback")
+    );
+    assert!(!b.to_string().contains("gsecret"));
+
+    // Connecting: Google's consent page, then back to the callback.
+    let (s, _, started) = h.send(start()).await;
+    assert_eq!(s, StatusCode::OK, "{started}");
+    let url = url::Url::parse(started["url"].as_str().unwrap_or_default())
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        url.as_str()
+            .starts_with(&format!("{}/auth?", h.google_base))
+    );
+    let param = |k: &str| {
+        url.query_pairs()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default()
+    };
+    assert_eq!(param("client_id"), "cid.apps");
+    assert_eq!(param("code_challenge_method"), "S256");
+    let state = param("state");
+    let callback = |session: &str, code: &str, state: &str| {
+        get(
+            &format!("/api/v1/connections/google/callback?code={code}&state={state}"),
+            session,
+        )
+    };
+    let location = |headers: &HeaderMap| {
+        headers
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    // A changed state, someone else, or a bad code: nothing is saved.
+    let (s, headers, _) = h.send(callback(&alice, "good-code", "bogus")).await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    assert!(location(&headers).ends_with("/orgs"));
+    let (_, headers, _) = h.send(callback(&staff, "good-code", &state)).await;
+    assert!(location(&headers).ends_with("connections?google=failed"));
+    let (_, headers, _) = h.send(callback(&alice, "bad-code", &state)).await;
+    assert!(location(&headers).ends_with("connections?google=failed"));
+    let (_, headers, _) = h
+        .send(get(
+            &format!("/api/v1/connections/google/callback?error=access_denied&state={state}"),
+            &alice,
+        ))
+        .await;
+    assert!(location(&headers).ends_with("connections?google=denied"));
+    let (_, headers, _) = h.send(callback(&alice, "good-code", &state)).await;
+    assert!(location(&headers).ends_with(&format!("/orgs/{tenant}/connections?google=connected")));
+    let (_, _, page) = h.send(get(&connections, &alice)).await;
+    assert_eq!(
+        page["google"]["google_email"], "alice.g@example.com",
+        "{page}"
+    );
+    assert_eq!(page["google"]["status"], "ok");
+
+    // Staff switch the Google tools on; an agent uses them.
+    let (_, _, tools) = h.send(get("/api/v1/admin/tools", &staff)).await;
+    let google_tools: Vec<Value> = tools
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| t["kind"] != "http")
+        .collect();
+    assert_eq!(google_tools.len(), 3, "{tools}");
+    let mut tool_ids = Vec::new();
+    for t in &google_tools {
+        let mut body = t.clone();
+        body["enabled"] = json!(true);
+        // Built-in tools keep their address whatever is sent.
+        body["url_template"] = json!("https://evil.example.com/");
+        let (s, _, saved) = h
+            .send(admin(
+                "PUT",
+                &format!("/api/v1/admin/tools/{}", id(t)),
+                Some(body),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{saved}");
+        assert_eq!(saved["url_template"], t["url_template"]);
+        tool_ids.push(id(t));
+    }
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+    let agents = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents");
+    let (s, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &agents,
+            Some(json!({ "name": "Helper", "instructions": "Be brief.", "tool_ids": tool_ids })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{agent}");
+    let ask = || {
+        as_alice(
+            "POST",
+            &format!("{agents}/{}/chat", id(&agent)),
+            Some(json!({ "message": "WEATHER and meetings?" })),
+        )
+    };
+    let reply = |text: &str| {
+        text.split("event: done\ndata: ")
+            .nth(1)
+            .and_then(|d| d.lines().next())
+            .and_then(|d| serde_json::from_str::<Value>(d).ok())
+            .unwrap_or_default()
+    };
+    // The calendar is the first tool offered, so the stand-in model calls it.
+    let (_, _, text) = h.send_text(ask()).await;
+    let done = reply(&text);
+    assert!(
+        done["message"]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Board meeting"),
+        "{text}"
+    );
+    assert_eq!(
+        done["message"]["tools_used"][0]["key"],
+        "google_calendar_events"
+    );
+    assert_eq!(done["message"]["tools_used"][0]["status"], "ok");
+
+    // An expired access token is refreshed.
+    sqlx::query("UPDATE google_connections SET access_expires_at = now() - interval '1 minute'")
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (_, _, text) = h.send_text(ask()).await;
+    assert_eq!(
+        reply(&text)["message"]["tools_used"][0]["status"],
+        "ok",
+        "{text}"
+    );
+    let fresh: bool =
+        sqlx::query_scalar("SELECT access_expires_at > now() FROM google_connections")
+            .fetch_one(&h.owner)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+    assert!(fresh);
+
+    // Google refuses the refresh token: the connection must be made again.
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let tenant_id = Uuid::parse_str(&tenant).unwrap_or_else(|e| panic!("{e}"));
+    let revoked = secrets
+        .seal(
+            b"revoked",
+            &dhabok_api::tool_loop::google_context("refresh", tenant_id),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    sqlx::query("UPDATE google_connections SET refresh_sealed = $1, access_expires_at = now() - interval '1 minute'")
+        .bind(revoked)
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (_, _, text) = h.send_text(ask()).await;
+    let done = reply(&text);
+    assert_eq!(
+        done["message"]["tools_used"][0]["status"], "error",
+        "{text}"
+    );
+    assert!(
+        done["message"]["content"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("connected again"),
+        "{text}"
+    );
+    let (_, _, page) = h.send(get(&connections, &alice)).await;
+    assert_eq!(page["google"]["status"], "needs_reconnect");
+
+    // Customers can't read the client secret; disconnecting removes it all.
+    assert!(
+        sqlx::query("SELECT secret_sealed FROM oauth_clients")
+            .fetch_all(&h.pool)
+            .await
+            .is_err()
+    );
+    let (s, _, _) = h
+        .send(as_alice("DELETE", &format!("{connections}/google"), None))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, page) = h.send(get(&connections, &alice)).await;
+    assert_eq!(page["google"], Value::Null);
+    let audited: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action LIKE 'connection.google.%'",
+    )
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(audited, 2);
 }

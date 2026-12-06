@@ -10,6 +10,7 @@
 
 pub mod azure;
 pub mod endpoint;
+pub mod google;
 pub mod tools;
 pub mod usage;
 

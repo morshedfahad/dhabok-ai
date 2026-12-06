@@ -58,6 +58,8 @@ pub struct AuthState {
     pub ai_http: ai::HttpClient,
     /// Where AI provider endpoints may point.
     pub ai_endpoints: ai::endpoint::EndpointPolicy,
+    /// Google's addresses (sign-in, tokens, APIs); tests use a stand-in.
+    pub google: ai::google::Endpoints,
     pub limiter: Arc<dyn RateLimiter>,
     /// Calls payment providers (no redirects, bounded time).
     pub pay_http: payments::HttpClient,

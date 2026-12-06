@@ -34,6 +34,7 @@ pub enum Permission {
     WorkflowRead,
     WorkflowManage,
     WorkflowRun,
+    ConnectionManage,
 }
 
 impl Permission {
@@ -62,6 +63,7 @@ impl Permission {
             Self::WorkflowRead => "workflow.read",
             Self::WorkflowManage => "workflow.manage",
             Self::WorkflowRun => "workflow.run",
+            Self::ConnectionManage => "connection.manage",
         }
     }
 }

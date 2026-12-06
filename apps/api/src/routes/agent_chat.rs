@@ -246,17 +246,20 @@ async fn answer(
                 &prepared.tool_ids,
             )
             .await;
-            let answer = crate::tool_loop::answer(
-                &auth.ai_http,
-                &t.target,
-                request,
-                tools.as_ref(),
-                true,
-                |piece| {
+            let ctx = crate::tool_loop::Context {
+                pool: &auth.pool,
+                admin_pool: &auth.admin_pool,
+                secrets: &auth.secrets,
+                http: &auth.ai_http,
+                google: &auth.google,
+                actor,
+                tenant_id,
+            };
+            let answer =
+                crate::tool_loop::answer(&ctx, &t.target, request, tools.as_ref(), true, |piece| {
                     let _ = tx.send(event("delta", &json!({ "text": piece })));
-                },
-            )
-            .await;
+                })
+                .await;
             (answer, Some(t.target.model_id))
         }
     };
