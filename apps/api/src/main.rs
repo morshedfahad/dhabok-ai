@@ -272,7 +272,18 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
     tokio::pin!(shutdown);
     // Retention runs at start and then hourly.
     let mut next_retention = tokio::time::Instant::now();
+    // Monitoring alerts are checked every minute.
+    let mut next_alerts = tokio::time::Instant::now();
+    let site_url = config.auth.app_base_url.clone();
     loop {
+        if tokio::time::Instant::now() >= next_alerts {
+            match tenancy::monitoring::fire_alerts(&pool, &site_url).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(alerts = n, "alerts fired"),
+                Err(err) => tracing::warn!(error = %err, "alert check failed"),
+            }
+            next_alerts = tokio::time::Instant::now() + Duration::from_secs(60);
+        }
         if tokio::time::Instant::now() >= next_retention {
             match identity::retention::purge_expired(&pool).await {
                 Ok(p) => tracing::info!(

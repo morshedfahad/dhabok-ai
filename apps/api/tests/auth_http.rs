@@ -1351,7 +1351,7 @@ async fn admin_settings_and_email_templates() {
     // Templates: newest versions use {{site_name}} (migration 008).
     let (s, _, list) = h.send(get("/api/v1/admin/email-templates", &owner)).await;
     assert_eq!(s, StatusCode::OK, "{list}");
-    assert_eq!(list.as_array().map(Vec::len), Some(10));
+    assert_eq!(list.as_array().map(Vec::len), Some(12));
     let path = "/api/v1/admin/email-templates/verify_email/en";
     let (_, _, detail) = h.send(get(path, &owner)).await;
     let latest = detail["versions"][0]["version"]
@@ -1845,7 +1845,10 @@ async fn modules_bundles_and_entitlements() {
         .as_array()
         .map(|a| a.iter().filter_map(|m| m["key"].as_str()).collect())
         .unwrap_or_default();
-    assert_eq!(keys, ["agents", "knowledge", "workflows", "tools"]);
+    assert_eq!(
+        keys,
+        ["agents", "knowledge", "workflows", "tools", "monitoring"]
+    );
     assert_eq!(body["modules"][0]["enabled"], false);
     assert_eq!(body["modules"][0]["name"]["bn-BD"], "এজেন্ট");
     let (_, _, nav) = h
@@ -2018,7 +2021,7 @@ async fn modules_bundles_and_entitlements() {
     assert_eq!(modules[0]["tenant_count"], 2);
     assert_eq!(modules[2]["shipped"], true);
     assert_eq!(modules[3]["shipped"], true);
-    assert_eq!(modules[4]["shipped"], false);
+    assert_eq!(modules[4]["shipped"], true);
     assert_eq!(h.send(switch(true)).await.0, StatusCode::NO_CONTENT);
     assert!(check(tenancy::modules::keys::AGENTS).await);
 
@@ -5587,4 +5590,237 @@ async fn agents_read_pages_in_the_browser() {
     .await
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(codes, vec![None, Some("domain_not_allowed".to_owned())]);
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn organizations_monitor_runs_and_alerts() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    for module in ["agents", "tools"] {
+        h.send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+            None,
+        ))
+        .await;
+    }
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+
+    // The browser tool ships switched off; staff switch it on.
+    let (_, _, tools) = h.send(get("/api/v1/admin/tools", &staff)).await;
+    let tool = tools
+        .as_array()
+        .and_then(|a| a.iter().find(|t| t["kind"] == "browser_read").cloned())
+        .unwrap_or_default();
+    assert_eq!(tool["enabled"], false, "{tools}");
+    let mut on = tool.clone();
+    on["enabled"] = json!(true);
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tools/{}", id(&tool)),
+            Some(on),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let settings = |domains: Value| {
+        admin(
+            "PUT",
+            "/api/v1/admin/tools/settings",
+            Some(
+                json!({ "allowed_domains": domains, "max_calls_per_answer": 5, "timeout_seconds": 10, "max_response_kb": 64 }),
+            ),
+        )
+    };
+    h.send(settings(json!(["example.com"]))).await;
+
+    let agents = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents");
+    let (_, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &agents,
+            Some(json!({ "name": "Reader", "instructions": "Be brief.", "tool_ids": [id(&tool)] })),
+        ))
+        .await;
+    let (_, _, text) = h
+        .send_text(as_alice(
+            "POST",
+            &format!("{agents}/{}/chat", id(&agent)),
+            Some(json!({ "message": "WEATHER docs?" })),
+        ))
+        .await;
+    assert!(text.contains("Hello from the page"), "{text}");
+
+    // Monitoring needs its module.
+    let mon = format!("/api/v1/tenants/{tenant}/monitoring");
+    let (s, _, b) = h.send(get(&format!("{mon}/summary"), &alice)).await;
+    assert_ne!(s, StatusCode::OK, "{b}");
+    h.send(admin(
+        "PUT",
+        &format!("/api/v1/admin/tenants/{tenant}/modules/monitoring"),
+        None,
+    ))
+    .await;
+
+    // Overview: one chat reply with two model calls' tokens and one tool call.
+    let (s, _, sum) = h.send(get(&format!("{mon}/summary?days=7"), &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{sum}");
+    assert_eq!(sum["days"], 7);
+    assert_eq!(sum["totals"]["runs"], 1, "{sum}");
+    assert_eq!(sum["totals"]["chat_replies"], 1);
+    assert_eq!(sum["totals"]["failed_runs"], 0);
+    assert_eq!(sum["totals"]["tool_calls"], 1);
+    assert!(sum["totals"]["input_tokens"].as_i64().unwrap_or_default() > 0);
+    assert_eq!(sum["daily"].as_array().map(Vec::len), Some(7));
+    assert_eq!(sum["daily"][6]["runs"], 1, "{sum}");
+    assert_eq!(sum["agents"][0]["name"], "Reader");
+    assert_eq!(sum["agents"][0]["calls"], 1);
+
+    // Runs and the trace: metadata only, never the message text.
+    let (s, _, runs) = h.send(get(&format!("{mon}/runs"), &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{runs}");
+    let run = runs["items"][0].clone();
+    assert_eq!(run["kind"], "chat");
+    assert_eq!(run["status"], "succeeded");
+    assert_eq!(run["subject_name"], "Reader");
+    assert_eq!(run["tool_calls"], 1);
+    assert_eq!(runs["has_more"], false);
+    let (_, _, failed) = h
+        .send(get(&format!("{mon}/runs?failed=true"), &alice))
+        .await;
+    assert_eq!(failed["items"].as_array().map(Vec::len), Some(0));
+    let (s, _, trace) = h
+        .send(get(&format!("{mon}/runs/chat/{}", id(&run)), &alice))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{trace}");
+    assert_eq!(trace["steps"][0]["model_name"], "GPT-5 mini");
+    assert_eq!(trace["tool_calls"][0]["tool_key"], "browser_read");
+    assert!(!trace.to_string().contains("WEATHER"), "{trace}");
+    for path in [
+        format!("{mon}/runs/chat/{}", Uuid::now_v7()),
+        format!("{mon}/runs/other/{}", id(&run)),
+    ] {
+        let (s, _, _) = h.send(get(&path, &alice)).await;
+        assert_eq!(s, StatusCode::NOT_FOUND, "{path}");
+    }
+
+    // Alerts: every kind listed, off until set; thresholds are checked.
+    let (_, _, alerts) = h.send(get(&format!("{mon}/alerts"), &alice)).await;
+    assert_eq!(alerts["can_manage"], true);
+    assert_eq!(
+        alerts["rules"].as_array().map(Vec::len),
+        Some(3),
+        "{alerts}"
+    );
+    assert_eq!(alerts["rules"][0]["enabled"], false);
+    let rule =
+        |kind: &str, body: Value| as_alice("PUT", &format!("{mon}/alerts/{kind}"), Some(body));
+    let (s, _, _) = h
+        .send(rule(
+            "failures_per_hour",
+            json!({ "enabled": true, "threshold": "1.5" }),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _, _) = h
+        .send(rule("nope", json!({ "enabled": true, "threshold": "1" })))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, saved) = h
+        .send(rule(
+            "low_balance",
+            json!({ "enabled": true, "threshold": "1000000000" }),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(saved["threshold"], "1000000000");
+
+    // The worker's check fires once, emails the owner, then waits a day.
+    let fired = tenancy::monitoring::fire_alerts(&h.pool, "https://site.example")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(fired >= 1);
+    tenancy::monitoring::fire_alerts(&h.pool, "https://site.example")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (_, _, alerts) = h.send(get(&format!("{mon}/alerts"), &alice)).await;
+    assert_eq!(
+        alerts["events"].as_array().map(Vec::len),
+        Some(1),
+        "{alerts}"
+    );
+    assert_eq!(alerts["events"][0]["kind"], "low_balance");
+    assert_eq!(alerts["events"][0]["recipients"], 1);
+    assert!(alerts["rules"][2]["last_fired_at"].is_string());
+    let mail: (String, Value) = sqlx::query_as(
+        "SELECT to_email::text, payload FROM system_email_outbox
+          WHERE template_key = 'alert' AND payload->>'link' LIKE '%' || $1 || '%'",
+    )
+    .bind(&tenant)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(mail.0, "alice@example.com");
+    assert_eq!(
+        mail.1["link"],
+        format!("https://site.example/orgs/{tenant}/monitoring")
+    );
+    assert!(
+        mail.1["alert_text"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("below"),
+        "{}",
+        mail.1
+    );
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE tenant_id = $1::uuid AND action = 'alert.rule.updated'",
+    )
+    .bind(&tenant)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(audits, 1);
 }

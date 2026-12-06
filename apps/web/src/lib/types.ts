@@ -413,3 +413,114 @@ export interface ConnectionsPage {
   /** The platform has Google set up. */
   google_available: boolean;
 }
+
+/** Monitoring (roadmap step 9, part A). Decimal amounts are strings. */
+export interface MonitoringTotals {
+  runs: number;
+  failed_runs: number;
+  chat_replies: number;
+  workflow_runs: number;
+  input_tokens: number;
+  output_tokens: number;
+  credits_used: string;
+  tool_calls: number;
+  tool_errors: number;
+}
+
+export interface DayUsage {
+  day: string;
+  runs: number;
+  failed_runs: number;
+  credits_used: string;
+}
+
+export interface AgentUsage {
+  agent_id: string | null;
+  name: string | null;
+  calls: number;
+  failed_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  credits_used: string;
+}
+
+export interface MonitoringSummary {
+  days: number;
+  totals: MonitoringTotals;
+  daily: DayUsage[];
+  agents: AgentUsage[];
+  balance: string;
+}
+
+export interface RunSummary {
+  kind: "chat" | "workflow";
+  id: string;
+  workspace_id: string | null;
+  subject_id: string | null;
+  subject_name: string | null;
+  status: string;
+  error_code: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  credits_used: string;
+  duration_ms: number | null;
+  tool_calls: number;
+  created_at: string;
+}
+
+export interface RunList {
+  items: RunSummary[];
+  has_more: boolean;
+}
+
+export interface TraceStep {
+  position: number;
+  label: string;
+  model_name: string | null;
+  status: string;
+  error_code: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface TraceToolCall {
+  tool_key: string;
+  status: string;
+  error_code: string | null;
+  http_status: number | null;
+  latency_ms: number;
+  response_bytes: number;
+  created_at: string;
+}
+
+export interface RunTrace {
+  run: RunSummary;
+  steps: TraceStep[];
+  tool_calls: TraceToolCall[];
+}
+
+export type AlertKind = "failures_per_hour" | "credits_per_day" | "low_balance";
+
+export interface AlertRule {
+  kind: AlertKind;
+  enabled: boolean;
+  threshold: string;
+  last_fired_at: string | null;
+}
+
+export interface AlertEvent {
+  id: string;
+  kind: AlertKind;
+  value: string;
+  threshold: string;
+  recipients: number;
+  created_at: string;
+}
+
+export interface AlertsView {
+  can_manage: boolean;
+  rules: AlertRule[];
+  events: AlertEvent[];
+}

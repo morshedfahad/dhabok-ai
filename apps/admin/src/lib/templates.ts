@@ -5,6 +5,7 @@ export const templateKeys = [
   "account_exists",
   "password_changed",
   "invitation",
+  "alert",
 ] as const;
 
 /** Template names and languages are plain identifiers in URLs. */

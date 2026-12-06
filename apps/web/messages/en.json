@@ -137,6 +137,7 @@
     "tabKnowledge": "Knowledge",
     "tabWorkflows": "Workflows",
     "tabConnections": "Connections",
+    "tabMonitoring": "Monitoring",
     "tabMembers": "Members",
     "tabModules": "Modules",
     "tabAudit": "Audit log",
@@ -666,5 +667,105 @@
       "denied": "Google access was not allowed, so nothing was connected.",
       "failed": "Connecting the Google account failed. Please try again."
     }
+  },
+  "monitoring": {
+    "title": "Monitoring",
+    "intro": "How your agents and workflows are running: what they cost, what failed, and alerts. Message text is never shown here.",
+    "forbidden": "Only organization owners, workspace admins and auditors can see monitoring.",
+    "notEnabled": "Monitoring isn't switched on for this organization.",
+    "unavailable": "Monitoring couldn't be loaded. Try again shortly.",
+    "period": "Period",
+    "lastDays": "Last {days} days",
+    "totals": "Totals",
+    "runs": "Runs",
+    "runsSplit": "{chat, plural, one {# chat reply} other {# chat replies}} · {workflows, plural, one {# workflow run} other {# workflow runs}}",
+    "failed": "Failed",
+    "toolErrors": "{errors, plural, one {# tool error} other {# tool errors}} in {calls, plural, one {# tool call} other {# tool calls}}",
+    "creditsUsed": "Credits used",
+    "balance": "Balance: {balance}",
+    "tokens": "Tokens",
+    "tokensSplit": "{input} in · {output} out",
+    "daily": "Runs per day",
+    "byAgent": "By agent",
+    "noAgents": "No agent has been used in this period.",
+    "agent": "Agent",
+    "calls": "Model calls",
+    "deleted": "Deleted",
+    "runsTitle": "Runs",
+    "showAll": "Show all runs",
+    "showFailed": "Show failed runs only",
+    "noFailed": "No run failed in this period.",
+    "noRuns": "No runs in this period.",
+    "when": "When",
+    "what": "What",
+    "status": {
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "queued": "Queued",
+      "running": "Running",
+      "cancelled": "Cancelled",
+      "other": "Unknown"
+    },
+    "duration": "Time",
+    "kind": {
+      "chat": "Chat",
+      "workflow": "Workflow"
+    },
+    "toolCount": "{count, plural, one {# tool call} other {# tool calls}}",
+    "seconds": "{seconds} s",
+    "pages": "More runs",
+    "newer": "Newer",
+    "older": "Older",
+    "chartTip": "{runs} runs, {failed} failed",
+    "legendRuns": "Runs",
+    "legendFailed": "Failed",
+    "day": "Day",
+    "alerts": {
+      "title": "Alerts",
+      "intro": "When an alert is on, the organization's owners get an email when it happens: at most once an hour for failures, once a day for the others.",
+      "ownersOnly": "Organization owners choose the alerts. You can see them here.",
+      "history": "Recent alerts",
+      "none": "No alert has been sent yet.",
+      "kind": {
+        "failures_per_hour": "Failed runs",
+        "credits_per_day": "Credits used in a day",
+        "low_balance": "Low balance"
+      },
+      "hint": {
+        "failures_per_hour": "When this many runs fail within an hour.",
+        "credits_per_day": "When this many credits are used within 24 hours.",
+        "low_balance": "When the credit balance falls below this."
+      },
+      "threshold": {
+        "failures_per_hour": "Failed runs in an hour",
+        "credits_per_day": "Credits in 24 hours",
+        "low_balance": "Balance below"
+      },
+      "fired": {
+        "failures_per_hour": "{value} failed runs in an hour (limit {threshold})",
+        "credits_per_day": "{value} credits used in 24 hours (limit {threshold})",
+        "low_balance": "balance {value}, below {threshold}"
+      },
+      "emailed": "{count, plural, =0 {no owner emailed} one {# owner emailed} other {# owners emailed}}",
+      "save": "Save",
+      "saved": "Saved.",
+      "wholeNumber": "Enter a whole number above 0.",
+      "positiveNumber": "Enter a number above 0, with up to 4 decimals."
+    },
+    "trace": {
+      "title": "Run details",
+      "back": "Back to monitoring",
+      "private": "Only the run's details are shown here: what was said stays private to the person who asked.",
+      "steps": "Model calls",
+      "noSteps": "No model call has been made yet.",
+      "step": "Step {n}",
+      "noModel": "No model",
+      "stepNumbers": "{input} tokens in · {output} tokens out · {time}",
+      "tools": "Tool calls",
+      "noTools": "No tools were called.",
+      "tool": "Tool",
+      "http": "HTTP"
+    },
+    "statusColumn": "Status"
   }
 }
