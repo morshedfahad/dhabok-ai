@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+
+import { expect, test, type Page } from "./fixtures";
 
 /**
  * The Admin Portal end to end. Run e2e/seed.mjs first and make its staff

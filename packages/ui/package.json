@@ -13,6 +13,7 @@
     "./button": "./src/button.tsx",
     "./card": "./src/card.tsx",
     "./cn": "./src/cn.ts",
+    "./csp": "./src/csp.ts",
     "./field": "./src/field.tsx",
     "./form-alert": "./src/form-alert.tsx",
     "./i18n-dynamic": "./src/i18n-dynamic.ts",

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Noto_Sans, Noto_Sans_Bengali } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
+import { headers } from "next/headers";
 import type { ReactNode } from "react";
 
 import { brandCss } from "@dhabok/ui/brand";
@@ -45,6 +46,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const prefs = await getPreferences();
   // Brand colours from the Admin Portal: checked as #rrggbb before use.
   const brand = brandCss((await getSite()).brand);
+  // The page's CSP nonce (src/proxy.ts); style elements need it.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   // `lang` uses the language subtag so `:lang(bn)` styles apply.
   return (
     <html
@@ -54,7 +57,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     >
       {brand ? (
         <head>
-          <style>{brand}</style>
+          <style nonce={nonce}>{brand}</style>
         </head>
       ) : null}
       <body>
