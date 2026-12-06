@@ -11,7 +11,8 @@ describe("orgTabs", () => {
       "/orgs/t1/modules",
       "/orgs/t1/audit",
     ]);
-    expect(orgTabs("t1", ["module:knowledge"])).toEqual([]);
+    expect(orgTabs("t1", ["module:workflows"])).toEqual([]);
+    expect(orgTabs("t1", ["module:knowledge"]).map((t) => t.href)).toEqual(["/orgs/t1/knowledge"]);
   });
 
   it("marks the active tab, including sub-pages", () => {

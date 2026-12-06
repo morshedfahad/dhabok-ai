@@ -110,6 +110,8 @@ export interface TemplateChoice {
 export interface AgentOptions {
   models: ModelChoice[];
   templates: TemplateChoice[];
+  /** The organization has the knowledge module. */
+  knowledge: boolean;
 }
 
 export interface AgentView {
@@ -123,6 +125,8 @@ export interface AgentView {
   model_id?: string | null;
   model_name?: string | null;
   model_unavailable: boolean;
+  /** Answers from the workspace's documents. */
+  use_knowledge: boolean;
   updated_at: string;
   can_manage: boolean;
   can_chat: boolean;
@@ -138,6 +142,7 @@ export interface AgentVersionView {
   instructions: string;
   model_id?: string | null;
   model_name?: string | null;
+  use_knowledge: boolean;
   restored_from?: number | null;
   created_by_name?: string | null;
   created_at: string;
@@ -156,7 +161,41 @@ export interface ChatMessage {
   agent_version?: number | null;
   /** Replies that failed: a short code. */
   error?: string | null;
+  /** Replies from knowledge: the passages it was given, numbered as cited. */
+  sources?: ChatSource[];
   created_at: string;
+}
+
+export interface ChatSource {
+  n: number;
+  document_id: string;
+  document_name: string;
+  excerpt: string;
+}
+
+export interface KnowledgeRules {
+  /** Allowed kinds: `txt`, `md`, `csv`, `pdf`, `docx`. */
+  file_types: string[];
+  max_file_mb: number;
+  storage_mb_per_org: number;
+}
+
+export interface KnowledgeDocument {
+  id: string;
+  name: string;
+  file_type: string;
+  size_bytes: number;
+  passage_count: number;
+  uploaded_by_name?: string | null;
+  created_at: string;
+}
+
+export interface KnowledgeList {
+  documents: KnowledgeDocument[];
+  can_manage: boolean;
+  /** What the whole organization stores now. */
+  used_bytes: number;
+  rules: KnowledgeRules;
 }
 
 export interface ConversationDetail {

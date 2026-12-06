@@ -9,7 +9,7 @@ import { Button } from "@dhabok/ui/button";
 import { FormAlert } from "@dhabok/ui/form-alert";
 import { useApiForm } from "@dhabok/ui/use-api-form";
 import { webFieldCodes } from "@/lib/field-codes";
-import type { ChatMessage } from "@/lib/types";
+import type { ChatMessage, ChatSource } from "@/lib/types";
 
 const MESSAGE_MAX = 8_000;
 const REPLY_ERRORS = [
@@ -135,6 +135,7 @@ export function ChatPanel({
         {messages.map((m) => (
           <Bubble key={m.id} role={m.role} label={m.role === "user" ? t("you") : t("agent")}>
             {m.error ? <span className="text-danger">{t(replyErrorKey(m.error))}</span> : m.content}
+            {m.sources && m.sources.length > 0 ? <Sources sources={m.sources} /> : null}
           </Bubble>
         ))}
         {writing !== null ? (
@@ -181,6 +182,28 @@ export function ChatPanel({
         </div>
       </form>
     </section>
+  );
+}
+
+/** The passages a reply was given, numbered as the reply cites them. */
+function Sources({ sources }: { sources: ChatSource[] }) {
+  const t = useTranslations("chat");
+  return (
+    <details className="mt-2 text-sm whitespace-normal">
+      <summary className="text-primary cursor-pointer">
+        {t("sources", { count: sources.length })}
+      </summary>
+      <ol className="mt-2 flex flex-col gap-2">
+        {sources.map((s) => (
+          <li key={s.n} className="flex flex-col gap-0.5">
+            <span className="font-medium break-words">
+              [{s.n}] {s.document_name}
+            </span>
+            <span className="text-text-muted break-words">{s.excerpt}</span>
+          </li>
+        ))}
+      </ol>
+    </details>
   );
 }
 

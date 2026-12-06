@@ -18,6 +18,7 @@ pub mod context;
 pub mod credits;
 pub mod error;
 pub mod invitations;
+pub mod knowledge;
 pub mod members;
 pub mod modules;
 pub mod slug;

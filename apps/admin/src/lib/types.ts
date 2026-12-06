@@ -247,6 +247,13 @@ export interface AgentTemplateView {
   updated_at: string;
 }
 
+export interface KnowledgeSettings {
+  /** Allowed kinds, from `txt`, `md`, `csv`, `pdf`, `docx`. */
+  file_types: string[];
+  max_file_mb: number;
+  storage_mb_per_org: number;
+}
+
 export interface CreditSettings {
   credits_per_usd: string;
   starting_credits: string;

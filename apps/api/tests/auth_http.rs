@@ -125,6 +125,7 @@ impl Harness {
                 .unwrap_or_else(|e| panic!("{e}")),
             ai_endpoints: ai::endpoint::EndpointPolicy::AllowLocalForTests,
             limiter: Arc::new(MemoryRateLimiter::default()),
+            storage: Arc::new(infrastructure::storage::MemoryObjectStore::default()),
             cookies: CookieSettings { secure: false },
             allowed_origins: vec![ORIGIN.to_owned()],
             trust_forwarded_for: false,
@@ -3172,5 +3173,261 @@ async fn credits_pay_for_agent_replies() {
         h.send(get(&credits_path, &bob)).await.0,
         StatusCode::FORBIDDEN
     );
+    h.drop().await;
+}
+
+fn upload_file(path: &str, data: &[u8], session: &str, csrf: &str) -> Request<Body> {
+    Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("origin", ORIGIN)
+        .header(header::COOKIE, format!("dhabok_session={session}"))
+        .header("x-csrf-token", csrf)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(data.to_vec()))
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn agents_answer_from_knowledge() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let field_code = |b: &Value| {
+        b["error"]["details"]["fields"][0]["code"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let docs = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/knowledge");
+    let up = |name: &str, data: &[u8]| {
+        upload_file(&format!("{docs}?name={name}"), data, &alice, &alice_csrf)
+    };
+
+    // Without the module there is nothing.
+    let (s, _, body) = h.send(get(&docs, &alice)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "module_not_enabled");
+    for module in ["agents", "knowledge"] {
+        h.send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+            None,
+        ))
+        .await;
+    }
+    let (s, _, list) = h.send(get(&docs, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    assert_eq!(list["can_manage"], true);
+    assert_eq!(list["rules"]["max_file_mb"], 10);
+
+    // Files that can't be used are refused, with a reason.
+    let (s, _, b) = h.send(up("tool.exe", b"MZ")).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(field_code(&b), "type_not_allowed");
+    let (_, _, b) = h.send(up("scan.pdf", b"%PDF-1.7 nothing here")).await;
+    assert_eq!(field_code(&b), "unreadable");
+    let (_, _, b) = h.send(up("empty.txt", b" \n ")).await;
+    assert_eq!(field_code(&b), "no_text");
+
+    // A document bigger than the API's usual body limit, in two languages.
+    let mut policy = String::from(
+        "# Refund policy\n\nRefunds are possible within 30 days of purchase.\n\nফেরত: কেনার ৩০ দিনের মধ্যে টাকা ফেরত পাওয়া যায়।\n\n",
+    );
+    while policy.len() < 100 * 1024 {
+        policy.push_str("Opening hours are nine to five on weekdays.\n\n");
+    }
+    let (s, _, doc) = h.send(up("Refund%20policy.md", policy.as_bytes())).await;
+    assert_eq!(s, StatusCode::CREATED, "{doc}");
+    assert_eq!(doc["name"], "Refund policy.md");
+    assert_eq!(doc["file_type"], "md");
+    assert!(doc["passage_count"].as_i64().unwrap_or(0) > 50, "{doc}");
+    assert_eq!(doc["uploaded_by_name"], "Rahim Uddin");
+
+    // The original comes back as a download.
+    let (s, headers, text) = h
+        .send_text(get(&format!("{docs}/{}/file", id(&doc)), &alice))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(text, policy);
+    assert!(
+        headers[header::CONTENT_DISPOSITION]
+            .to_str()
+            .unwrap_or_default()
+            .starts_with("attachment;")
+    );
+
+    // An agent set to use knowledge gets the matching passages.
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+    let (_, _, options) = h
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/agent-options"),
+            &alice,
+        ))
+        .await;
+    assert_eq!(options["knowledge"], true);
+    let (s, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents"),
+            Some(json!({ "name": "Helper", "instructions": "Be brief.", "use_knowledge": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{agent}");
+    assert_eq!(agent["use_knowledge"], true);
+    let chat_path = format!(
+        "/api/v1/tenants/{tenant}/workspaces/{ws}/agents/{}/chat",
+        id(&agent)
+    );
+    let (s, _, text) = h
+        .send_text(as_alice(
+            "POST",
+            &chat_path,
+            Some(json!({ "message": "How many days do I have for a refund?" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    // Instructions, the passages, and the question.
+    assert!(text.contains("(3 messages)"), "{text}");
+    let done = text
+        .split("event: done\ndata: ")
+        .nth(1)
+        .and_then(|d| d.lines().next())
+        .and_then(|d| serde_json::from_str::<Value>(d).ok())
+        .unwrap_or_default();
+    let sources = &done["message"]["sources"];
+    assert_eq!(sources[0]["n"], 1, "{done}");
+    assert_eq!(sources[0]["document_name"], "Refund policy.md");
+    assert!(
+        sources[0]["excerpt"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("within 30 days"),
+        "{sources}"
+    );
+    // Bangla questions find Bangla text.
+    let (_, _, text) = h
+        .send_text(as_alice(
+            "POST",
+            &chat_path,
+            Some(json!({ "message": "টাকা ফেরত কত দিনের মধ্যে?" })),
+        ))
+        .await;
+    assert!(text.contains("ফেরত"), "{text}");
+    assert!(
+        text.contains("\"document_name\":\"Refund policy.md\""),
+        "{text}"
+    );
+    // Words match the start of longer words: "কেনা" finds "কেনার", "refund" finds "Refunds".
+    for question in ["কেনা", "refund"] {
+        let (_, _, text) = h
+            .send_text(as_alice(
+                "POST",
+                &chat_path,
+                Some(json!({ "message": question })),
+            ))
+            .await;
+        assert!(
+            text.contains("\"document_name\":\"Refund policy.md\""),
+            "{question}: {text}"
+        );
+    }
+
+    // Other organizations can't see it.
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    assert_eq!(h.send(get(&docs, &bob)).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        h.send(get(&format!("{docs}/{}/file", id(&doc)), &bob))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Staff rules apply to the next upload.
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/knowledge/settings",
+            Some(json!({ "file_types": ["pdf"], "max_file_mb": 1, "storage_mb_per_org": 1 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (_, _, b) = h.send(up("notes.txt", b"hello")).await;
+    assert_eq!(field_code(&b), "type_not_allowed");
+    h.send(admin(
+        "PUT",
+        "/api/v1/admin/knowledge/settings",
+        Some(json!({ "file_types": ["txt"], "max_file_mb": 1, "storage_mb_per_org": 1 })),
+    ))
+    .await;
+    let (_, _, b) = h.send(up("big.txt", &vec![b'a'; 2 * 1024 * 1024])).await;
+    assert_eq!(field_code(&b), "too_large");
+    let (_, _, b) = h.send(up("more.txt", &vec![b'a'; 1000 * 1024])).await;
+    assert_eq!(field_code(&b), "storage_full");
+
+    // Removing a document removes its passages too, and is audited.
+    let (s, _, _) = h
+        .send(as_alice("DELETE", &format!("{docs}/{}", id(&doc)), None))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, list) = h.send(get(&docs, &alice)).await;
+    assert_eq!(list["documents"], json!([]));
+    assert_eq!(list["used_bytes"], 0);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM knowledge_passages")
+        .fetch_one(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(left, 0);
+    let (_, _, events) = h
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/audit-events"),
+            &alice,
+        ))
+        .await;
+    let events = events.to_string();
+    assert!(events.contains("knowledge.document_added"), "{events}");
+    assert!(events.contains("knowledge.document_removed"), "{events}");
     h.drop().await;
 }

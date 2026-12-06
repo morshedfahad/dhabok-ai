@@ -167,7 +167,7 @@ async fn serve(config: AppConfig) -> Result<(), String> {
     let checks: Vec<Arc<dyn DependencyCheck>> = vec![
         Arc::new(PostgresCheck::new(pool.clone())),
         Arc::new(redis),
-        Arc::new(StorageCheck::new(storage)),
+        Arc::new(StorageCheck::new(storage.clone())),
         Arc::new(settings::DynamicSmtpCheck::new(mail)),
     ];
     let breach: SharedBreachChecker = match &config.auth.breach_check {
@@ -197,6 +197,7 @@ async fn serve(config: AppConfig) -> Result<(), String> {
             .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?,
         ai_endpoints: ai::endpoint::EndpointPolicy::Strict,
         limiter: Arc::new(limiter),
+        storage: Arc::new(storage),
         cookies: CookieSettings {
             secure: config.auth.cookie_secure,
         },

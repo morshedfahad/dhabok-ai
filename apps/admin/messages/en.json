@@ -15,6 +15,7 @@
     "bundles": "Bundles",
     "ai": "AI models",
     "agentTemplates": "Agent templates",
+    "knowledge": "Knowledge",
     "settings": "Settings",
     "languages": "Languages",
     "branding": "Branding",
@@ -514,7 +515,8 @@
       "agent_template_created": "Added an agent template",
       "agent_template_updated": "Changed an agent template",
       "tenant_credits_adjusted": "Added or removed an organization's credits",
-      "settings_credits_updated": "Changed the credit settings"
+      "settings_credits_updated": "Changed the credit settings",
+      "settings_knowledge_updated": "Changed the knowledge settings"
     }
   },
   "notFound": {
@@ -676,6 +678,15 @@
     "reason": {
       "required": "Enter a reason.",
       "invalid": "Keep the reason under 200 characters, on one line."
+    },
+    "file_types": {
+      "invalid": "Choose at least one kind of file."
+    },
+    "max_file_mb": {
+      "invalid": "Enter a whole number from 1 to 50."
+    },
+    "storage_mb_per_org": {
+      "invalid": "Enter a whole number from 1 to 1,000,000."
     }
   },
   "credits": {
@@ -717,5 +728,26 @@
       "usage": "Agent reply",
       "other": "Change"
     }
+  },
+  "knowledge": {
+    "title": "Knowledge",
+    "intro": "Organizations upload documents so their agents answer from them. Set which files they may upload and how much each organization may store.",
+    "settings": "Upload rules",
+    "fileTypes": "Allowed kinds of file",
+    "fileTypesHint": "Scanned PDFs have no text and are refused.",
+    "type": {
+      "txt": "Plain text (.txt)",
+      "md": "Markdown (.md)",
+      "csv": "CSV (.csv)",
+      "pdf": "PDF (.pdf)",
+      "docx": "Word (.docx)"
+    },
+    "maxFile": "Largest file (MB)",
+    "maxFileHint": "1 to 50.",
+    "storage": "Storage per organization (MB)",
+    "storageHint": "All documents of one organization together. Documents already stored stay when you lower it; new uploads are refused until there is room.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved."
   }
 }

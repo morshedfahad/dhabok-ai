@@ -1471,6 +1471,83 @@
         }
       }
     },
+    "/api/v1/admin/knowledge/settings": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Upload rules for knowledge. Needs `admin.settings.read`.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Change the upload rules for knowledge. Needs `admin.settings.manage`.",
+        "operationId": "update_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/languages": {
       "get": {
         "tags": [
@@ -4904,6 +4981,294 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/knowledge": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "A workspace's documents, and the upload rules. Needs `knowledge.read`.",
+        "operationId": "list_documents",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Upload a document (the body is the file). Needs `knowledge.manage`.\nRefused with `file` errors: `type_not_allowed`, `too_large`,\n`storage_full`, `unreadable`, `no_text`, `too_much_text`.",
+        "operationId": "upload_document",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "The file's name; its extension says what kind of file it is.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/knowledge/{document_id}": {
+      "delete": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Remove a document. Needs `knowledge.manage`.",
+        "operationId": "remove_document",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/knowledge/{document_id}/file": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "Download a document's original. Needs `knowledge.read`.",
+        "operationId": "download_document",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/teams": {
       "get": {
         "tags": [
@@ -5401,6 +5766,10 @@
             ],
             "format": "uuid",
             "description": "The template it started from, if any."
+          },
+          "use_knowledge": {
+            "type": "boolean",
+            "description": "Answer from the workspace's documents."
           }
         }
       },
@@ -5428,9 +5797,14 @@
         "description": "What the agent forms offer.",
         "required": [
           "models",
-          "templates"
+          "templates",
+          "knowledge"
         ],
         "properties": {
+          "knowledge": {
+            "type": "boolean",
+            "description": "The organization has the knowledge module, so agents may use it."
+          },
           "models": {
             "type": "array",
             "items": {
@@ -5448,7 +5822,7 @@
       },
       "AgentUpdate": {
         "type": "object",
-        "description": "Changes to an agent. A different instructions or model adds a version.",
+        "description": "Changes to an agent. A different setup (instructions, model, knowledge)\nadds a version.",
         "required": [
           "name",
           "instructions"
@@ -5477,6 +5851,9 @@
           },
           "name": {
             "type": "string"
+          },
+          "use_knowledge": {
+            "type": "boolean"
           }
         }
       },
@@ -5486,6 +5863,7 @@
         "required": [
           "version",
           "instructions",
+          "use_knowledge",
           "created_at"
         ],
         "properties": {
@@ -5523,6 +5901,9 @@
             "format": "int32",
             "description": "Set when this version restored an older one."
           },
+          "use_knowledge": {
+            "type": "boolean"
+          },
           "version": {
             "type": "integer",
             "format": "int32"
@@ -5540,6 +5921,7 @@
           "version",
           "instructions",
           "model_unavailable",
+          "use_knowledge",
           "updated_at",
           "can_manage",
           "can_chat"
@@ -5588,6 +5970,10 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "use_knowledge": {
+            "type": "boolean",
+            "description": "Answers from the workspace's documents."
           },
           "version": {
             "type": "integer",
@@ -6140,6 +6526,78 @@
           }
         }
       },
+      "DocumentList": {
+        "type": "object",
+        "description": "A workspace's documents and the upload rules.",
+        "required": [
+          "documents",
+          "can_manage",
+          "used_bytes",
+          "rules"
+        ],
+        "properties": {
+          "can_manage": {
+            "type": "boolean",
+            "description": "The caller may upload and remove."
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentView"
+            }
+          },
+          "rules": {
+            "$ref": "#/components/schemas/KnowledgeRules"
+          },
+          "used_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the whole organization stores now (bytes)."
+          }
+        }
+      },
+      "DocumentView": {
+        "type": "object",
+        "description": "A document in the list.",
+        "required": [
+          "id",
+          "name",
+          "file_type",
+          "size_bytes",
+          "passage_count",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "file_type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "passage_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uploaded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "EmailRequest": {
         "type": "object",
         "required": [
@@ -6438,6 +6896,60 @@
           }
         }
       },
+      "KnowledgeRules": {
+        "type": "object",
+        "description": "Upload rules, from the `knowledge` setting (Admin Portal).",
+        "required": [
+          "file_types",
+          "max_file_mb",
+          "storage_mb_per_org"
+        ],
+        "properties": {
+          "file_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Allowed kinds: `txt`, `md`, `csv`, `pdf`, `docx`."
+          },
+          "max_file_mb": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "storage_mb_per_org": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "KnowledgeSettings": {
+        "type": "object",
+        "description": "The knowledge settings.",
+        "required": [
+          "file_types",
+          "max_file_mb",
+          "storage_mb_per_org"
+        ],
+        "properties": {
+          "file_types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Allowed kinds, from `txt`, `md`, `csv`, `pdf`, `docx`."
+          },
+          "max_file_mb": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The largest file, 1 to 50 MB."
+          },
+          "storage_mb_per_org": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What one organization may store in all, 1 to 1,000,000 MB."
+          }
+        }
+      },
       "LanguageRequest": {
         "type": "object",
         "required": [
@@ -6531,6 +7043,7 @@
           "id",
           "role",
           "content",
+          "sources",
           "created_at"
         ],
         "properties": {
@@ -6563,6 +7076,13 @@
           "role": {
             "type": "string",
             "description": "`user` or `assistant`."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceView"
+            },
+            "description": "Replies from knowledge: the passages it was given."
           }
         }
       },
@@ -7319,6 +7839,33 @@
           }
         }
       },
+      "SourceView": {
+        "type": "object",
+        "description": "A passage a reply was given, numbered as the reply cites it (`[1]`).",
+        "required": [
+          "n",
+          "document_id",
+          "document_name",
+          "excerpt"
+        ],
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "document_name": {
+            "type": "string"
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "The passage's start."
+          },
+          "n": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "StaffView": {
         "type": "object",
         "description": "The signed-in staff member.",
@@ -8055,6 +8602,10 @@
     {
       "name": "agents",
       "description": "Agents in a workspace, with versioned setups. Needs the organization's agents module."
+    },
+    {
+      "name": "knowledge",
+      "description": "Documents a workspace's agents answer from, with sources."
     },
     {
       "name": "credits",
