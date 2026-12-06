@@ -366,9 +366,12 @@ impl AppConfig {
                 r.problems
                     .push("DHABOK_ADMIN_URL must use https in staging and production".to_owned());
             }
-            if storage.allow_http {
-                r.problems
-                    .push("S3_ALLOW_HTTP must be false in staging and production".to_owned());
+            if storage.allow_http && !is_private_service(&storage.endpoint) {
+                r.problems.push(
+                    "S3_ALLOW_HTTP must be false in staging and production, unless S3_ENDPOINT \
+                     is a service on the stack's private network (e.g. http://storage:8333)"
+                        .to_owned(),
+                );
             }
             if browser
                 .as_ref()
@@ -422,6 +425,28 @@ impl AppConfig {
             master_key,
         })
     }
+}
+
+/// Whether `endpoint` names a service on the stack's private network: an
+/// `http://` address whose host is a single-label name such as `storage`
+/// (Docker's DNS), never a domain, IP address or localhost. Plain HTTP to such
+/// a service never leaves the internal network, so staging and production
+/// allow it for object storage.
+fn is_private_service(endpoint: &str) -> bool {
+    let Some(rest) = endpoint.trim().strip_prefix("http://") else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or_default();
+    if authority.contains('@') {
+        return false;
+    }
+    let host = authority.split(':').next().unwrap_or_default();
+    !host.is_empty()
+        && host != "localhost"
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        && !host.chars().all(|c| c.is_ascii_digit())
 }
 
 #[cfg(test)]
@@ -588,6 +613,36 @@ mod tests {
         vars.insert("DHABOK_ADMIN_URL", "http://admin.example.com");
         let msg = load(&vars).err().map(|e| e.to_string()).unwrap_or_default();
         assert!(msg.contains("DHABOK_ADMIN_URL must use https"), "{msg}");
+    }
+
+    #[test]
+    fn production_allows_plain_http_only_to_private_storage() {
+        let mut vars = local();
+        vars.insert("APP_ENV", "production");
+        vars.insert("COOKIE_SECURE", "true");
+        vars.insert("SMTP_SECURITY", "tls");
+        vars.insert("DHABOK_PUBLIC_URL", "https://app.example.com");
+        vars.insert("DHABOK_MASTER_KEY", "7e".repeat(32).leak());
+        vars.insert("S3_ALLOW_HTTP", "true");
+        vars.insert("S3_ENDPOINT", "http://storage:8333");
+        assert!(
+            load(&vars).is_ok(),
+            "the stack's own storage service is allowed"
+        );
+        for endpoint in [
+            "http://localhost:8333",
+            "http://10.0.0.5:8333",
+            "http://files.example.com",
+            "http://user@storage:8333",
+            "https://storage:8333.example.com",
+        ] {
+            vars.insert("S3_ENDPOINT", endpoint);
+            let msg = load(&vars).err().map(|e| e.to_string()).unwrap_or_default();
+            assert!(
+                msg.contains("S3_ALLOW_HTTP must be false"),
+                "{endpoint}: {msg}"
+            );
+        }
     }
 
     #[test]
