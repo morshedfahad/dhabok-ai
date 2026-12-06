@@ -15,6 +15,7 @@ import type { WorkflowStepInput, WorkflowView } from "@/lib/types";
 
 const CONFLICTS = [
   "workflow_exists",
+  "schedule_limit",
   "version_changed",
   "too_many_active_runs",
   "daily_run_limit",
@@ -47,18 +48,44 @@ interface AgentChoice {
   name: string;
 }
 
+/** A published workflow template, with its texts already in the visitor's language. */
+export interface WorkflowTemplateOption {
+  id: string;
+  name: string;
+  description: string;
+  steps: { instruction: string; suggested_agent_id?: string | null }[];
+}
+
+/** A template's steps for this workspace: the suggested agent, else the first one. */
+export function stepsFromTemplate(
+  template: WorkflowTemplateOption,
+  agents: readonly AgentChoice[],
+  maxSteps: number,
+): WorkflowStepInput[] {
+  const first = agents[0]?.id ?? "";
+  return template.steps.slice(0, Math.max(1, maxSteps)).map((s) => ({
+    agent_id:
+      s.suggested_agent_id && agents.some((a) => a.id === s.suggested_agent_id)
+        ? s.suggested_agent_id
+        : first,
+    instruction: s.instruction,
+  }));
+}
+
 /** Creates a workflow (no `workflow`) or saves changes; different steps make a new version. */
 export function WorkflowForm({
   tenantId,
   workspaceId,
   agents,
   maxSteps,
+  templates = [],
   workflow,
 }: {
   tenantId: string;
   workspaceId: string;
   agents: AgentChoice[];
   maxSteps: number;
+  templates?: WorkflowTemplateOption[];
   workflow?: WorkflowView;
 }) {
   const t = useTranslations("workflows");
@@ -72,11 +99,21 @@ export function WorkflowForm({
     ],
   );
   const [saved, setSaved] = useState(false);
+  const [templateId, setTemplateId] = useState("");
   const gone = new Set(
     (workflow?.steps ?? [])
       .filter((s) => !agents.some((a) => a.id === s.agent_id))
       .map((s) => s.agent_id),
   );
+
+  function pickTemplate(id: string) {
+    setTemplateId(id);
+    const tpl = templates.find((x) => x.id === id);
+    if (!tpl) return;
+    setName(tpl.name);
+    setDescription(tpl.description);
+    setSteps(stepsFromTemplate(tpl, agents, maxSteps));
+  }
 
   function change(index: number, patch: Partial<WorkflowStepInput>) {
     setSteps((all) => all.map((s, i) => (i === index ? { ...s, ...patch } : s)));
@@ -99,7 +136,9 @@ export function WorkflowForm({
         router.refresh();
       }
     } else {
-      const res = await form.submit(() => apiCall<WorkflowView>("POST", base, body));
+      const res = await form.submit(() =>
+        apiCall<WorkflowView>("POST", base, { ...body, template_id: templateId || null }),
+      );
       if (res?.data) router.push(`/orgs/${tenantId}/workflows/${workspaceId}/${res.data.id}`);
     }
   }
@@ -115,6 +154,23 @@ export function WorkflowForm({
         <p role="status" className="text-success text-sm">
           {t("saved")}
         </p>
+      ) : null}
+      {!workflow && templates.length > 0 ? (
+        <SelectField
+          id="template_id"
+          label={t("startFrom")}
+          hint={templates.find((x) => x.id === templateId)?.description || t("startFromHint")}
+          value={templateId}
+          onChange={(e) => pickTemplate(e.target.value)}
+          error={form.fieldError("template_id")}
+        >
+          <option value="">{t("blank")}</option>
+          {templates.map((tpl) => (
+            <option key={tpl.id} value={tpl.id}>
+              {tpl.name}
+            </option>
+          ))}
+        </SelectField>
       ) : null}
       <TextField
         id="name"

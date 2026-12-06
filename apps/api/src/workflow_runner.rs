@@ -51,6 +51,30 @@ pub async fn run_pass(
     done
 }
 
+/// Starts runs for due schedules (up to `max`). Returns how many schedules
+/// were due.
+pub async fn schedule_pass(pool: &PgPool, max: i32) -> usize {
+    let claims = match tenancy::workflow_schedules::claim(pool, max).await {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!(error = %e, "claiming workflow schedules failed");
+            return 0;
+        }
+    };
+    for claim in &claims {
+        match tenancy::workflow_schedules::fire(pool, claim).await {
+            Ok(Ok(run)) => {
+                tracing::info!(schedule = %claim.schedule_id, %run, "scheduled run started")
+            }
+            Ok(Err(reason)) => {
+                tracing::info!(schedule = %claim.schedule_id, reason, "scheduled run not started");
+            }
+            Err(e) => tracing::warn!(error = %e, schedule = %claim.schedule_id, "schedule failed"),
+        }
+    }
+    claims.len()
+}
+
 fn retryable(code: &str) -> bool {
     matches!(code, "unavailable" | "rate_limited")
 }

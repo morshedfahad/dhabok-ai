@@ -358,6 +358,21 @@
     },
     "input": {
       "invalid": "Keep the input under 20,000 characters, without unusual hidden characters."
+    },
+    "frequency": {
+      "invalid": "Choose how often."
+    },
+    "minute": {
+      "invalid": "Enter a minute from 0 to 59."
+    },
+    "hour": {
+      "invalid": "Choose a time."
+    },
+    "weekday": {
+      "invalid": "Choose a day."
+    },
+    "timezone": {
+      "invalid": "Choose a time zone from the list."
     }
   },
   "chat": {
@@ -567,7 +582,52 @@
       "version_changed": "Someone else changed this workflow. Reload the page to see their changes.",
       "too_many_active_runs": "Your organization already has as many runs going as it may. Wait for one to finish.",
       "daily_run_limit": "Your organization has started as many runs today as it may. Try again tomorrow.",
-      "run_finished": "This run has already finished."
+      "run_finished": "This run has already finished.",
+      "schedule_limit": "Your organization already has as many schedules as it may."
+    },
+    "startFrom": "Start from",
+    "startFromHint": "A ready-made workflow. You can change everything before saving.",
+    "blank": "Blank workflow",
+    "scheduled": "Scheduled",
+    "schedules": "Schedules",
+    "schedulesIntro": "Run this workflow by itself every hour, day or week. Each run uses the access of whoever last saved the schedule.",
+    "noSchedules": "No schedules yet.",
+    "scheduleLimit": "Your organization can have {max} schedules in all.",
+    "addSchedule": "Add a schedule",
+    "frequency": "How often",
+    "every": {
+      "hourly": "Every hour",
+      "daily": "Every day",
+      "weekly": "Every week"
+    },
+    "time": "Time",
+    "minute": "Minute past the hour",
+    "minuteHint": "0 to 59.",
+    "weekday": "Day",
+    "timezone": "Time zone",
+    "scheduleInput": "Input for each run",
+    "enabledLabel": "Switched on",
+    "saveSchedule": "Add schedule",
+    "describe": {
+      "hourly": "Every hour at {minute} minutes past",
+      "daily": "Every day at {time} ({tz})",
+      "weekly": "Every {day} at {time} ({tz})"
+    },
+    "nextRun": "Next run: {date}",
+    "off": "Switched off",
+    "lastRun": "Last run: {status}",
+    "runsAs": "Runs as {name}",
+    "turnOff": "Switch off",
+    "turnOn": "Switch on",
+    "removeSchedule": "Remove",
+    "removeScheduleConfirm": "Remove this schedule? Runs it already started stay.",
+    "scheduleError": {
+      "too_many_active_runs": "Last time it didn't run: too many runs were going.",
+      "daily_run_limit": "Last time it didn't run: the daily run limit was reached.",
+      "insufficient_credits": "Last time it didn't run: no credits left.",
+      "module_not_enabled": "Last time it didn't run: the Workflows module is off.",
+      "not_allowed": "Last time it didn't run: the person it runs as no longer has access. Save it again to run as you.",
+      "other": "Last time it didn't run. It will try again next time."
     }
   }
 }

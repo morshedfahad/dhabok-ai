@@ -3,6 +3,7 @@
 import { cn } from "@dhabok/ui/cn";
 import {
   BookOpen,
+  Layers,
   Workflow,
   Building2,
   Languages,
@@ -36,6 +37,7 @@ const icons = {
   agentTemplates: Bot,
   knowledge: BookOpen,
   workflows: Workflow,
+  workflowTemplates: Layers,
   credits: Coins,
   payments: CreditCard,
   settings: Settings,

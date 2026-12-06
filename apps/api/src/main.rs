@@ -285,6 +285,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
             next_vectors = tokio::time::Instant::now() + Duration::from_secs(wait);
         }
         if tokio::time::Instant::now() >= next_workflows {
+            dhabok_api::workflow_runner::schedule_pass(&pool, 20).await;
             let steps =
                 dhabok_api::workflow_runner::run_pass(&pool, &admin_pool, &secrets, &ai_http, 10)
                     .await;

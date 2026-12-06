@@ -329,4 +329,20 @@ export interface WorkflowSettings {
   max_steps: number;
   max_active_runs_per_org: number;
   max_runs_per_day_per_org: number;
+  max_schedules_per_org: number;
+}
+
+export interface WorkflowTemplateStep {
+  instruction: string;
+  agent_template_id?: string | null;
+}
+
+export interface WorkflowTemplateView {
+  id: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  steps: WorkflowTemplateStep[];
+  published: boolean;
+  sort_order: number;
+  updated_at: string;
 }

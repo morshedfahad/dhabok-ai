@@ -6,6 +6,9 @@ import type { FieldCodes } from "@dhabok/ui/api-error";
  */
 export const webFieldCodes: FieldCodes = {
   description: ["invalid"],
+  frequency: ["invalid"],
+  hour: ["invalid"],
+  minute: ["invalid"],
   file: [
     "required",
     "type_not_allowed",
@@ -21,4 +24,6 @@ export const webFieldCodes: FieldCodes = {
   model_id: ["invalid"],
   steps: ["required", "too_many", "instruction_required", "agent_missing", "invalid"],
   template_id: ["invalid"],
+  timezone: ["invalid"],
+  weekday: ["invalid"],
 };

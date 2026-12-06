@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
+import { pickText } from "@dhabok/ui/localized";
 import { WorkflowForm } from "@/components/workflows/workflow-form";
-import { loadForPage } from "@/lib/server-api";
-import type { AgentList, WorkflowList, WorkspaceView } from "@/lib/types";
+import { apiGet, loadForPage } from "@/lib/server-api";
+import { getSite } from "@/lib/site";
+import type { AgentList, WorkflowList, WorkflowTemplateChoice, WorkspaceView } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -30,12 +32,23 @@ export default async function NewWorkflowPage({
   const te = await getTranslations("errors");
   const here = `/orgs/${tenantId}/workflows/new?workspace=${workspaceId}`;
   const base = `/tenants/${tenantId}/workspaces/${workspaceId}`;
-  const [workspace, list, agents] = await Promise.all([
+  const [workspace, list, agents, offered] = await Promise.all([
     loadForPage<WorkspaceView>(base, here),
     loadForPage<WorkflowList>(`${base}/workflows`, here),
     loadForPage<AgentList>(`${base}/agents`, here),
+    apiGet<WorkflowTemplateChoice[]>(`${base}/workflow-templates`),
   ]);
   if (list.ok && !list.data.can_manage) notFound();
+  const locale = await getLocale();
+  const fallback = (await getSite()).defaultLanguage;
+  const templates = offered.ok
+    ? offered.data.map((tpl) => ({
+        id: tpl.id,
+        name: pickText(tpl.name, locale, fallback),
+        description: pickText(tpl.description, locale, fallback),
+        steps: tpl.steps,
+      }))
+    : [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -61,6 +74,7 @@ export default async function NewWorkflowPage({
             workspaceId={workspaceId}
             agents={agents.data.agents.map((a) => ({ id: a.id, name: a.name }))}
             maxSteps={list.data.rules.max_steps}
+            templates={templates}
           />
         </Card>
       )}
