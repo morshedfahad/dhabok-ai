@@ -6,7 +6,7 @@ use utoipa::OpenApi;
 
 use crate::routes::{
     admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, credits, health,
-    knowledge, mfa, site, tenancy,
+    knowledge, mfa, payments, site, tenancy,
 };
 
 #[derive(OpenApi)]
@@ -65,6 +65,19 @@ use crate::routes::{
         credits::update_settings,
         credits::admin_tenant_credits,
         credits::adjust,
+        payments::purchase_options,
+        payments::list_orders,
+        payments::start_purchase,
+        payments::get_order,
+        payments::sslcommerz_return,
+        payments::sslcommerz_ipn,
+        payments::stripe_webhook,
+        payments::admin_providers,
+        payments::admin_update_provider,
+        payments::admin_packs,
+        payments::admin_create_pack,
+        payments::admin_update_pack,
+        payments::admin_orders,
         knowledge::list_documents,
         knowledge::upload_document,
         knowledge::download_document,

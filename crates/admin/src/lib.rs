@@ -24,6 +24,7 @@ pub mod error;
 pub mod knowledge;
 pub mod languages;
 pub mod modules;
+pub mod payments;
 pub mod roles;
 pub mod settings;
 pub mod templates;

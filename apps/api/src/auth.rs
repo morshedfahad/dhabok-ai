@@ -59,6 +59,12 @@ pub struct AuthState {
     /// Where AI provider endpoints may point.
     pub ai_endpoints: ai::endpoint::EndpointPolicy,
     pub limiter: Arc<dyn RateLimiter>,
+    /// Calls payment providers (no redirects, bounded time).
+    pub pay_http: payments::HttpClient,
+    /// Where the payment providers are (fixed in production).
+    pub pay_hosts: payments::Hosts,
+    /// The site's public address, for the providers' return links.
+    pub public_url: String,
     /// Object storage (uploaded documents).
     pub storage: Arc<dyn infrastructure::storage::ObjectStore>,
     pub cookies: CookieSettings,
@@ -143,7 +149,9 @@ pub async fn require_allowed_origin(
     next: Next,
 ) -> Response {
     let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
-    if safe {
+    // Payment providers call back from their own sites, with no session;
+    // those routes check every payment with the provider itself.
+    if safe || req.uri().path().starts_with("/api/v1/payments/callbacks/") {
         return next.run(req).await;
     }
     let Some(auth) = state.auth.as_ref() else {

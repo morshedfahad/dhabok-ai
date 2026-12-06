@@ -198,6 +198,10 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         ai_endpoints: ai::endpoint::EndpointPolicy::Strict,
         limiter: Arc::new(limiter),
         storage: Arc::new(storage),
+        pay_http: payments::http_client()
+            .map_err(|e| format!("could not set up the payments HTTP client: {e}"))?,
+        pay_hosts: payments::Hosts::real(),
+        public_url: config.auth.app_base_url.clone(),
         cookies: CookieSettings {
             secure: config.auth.cookie_secure,
         },

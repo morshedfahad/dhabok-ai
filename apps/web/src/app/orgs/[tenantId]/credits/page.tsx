@@ -5,8 +5,10 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
 import { ScrollRegion } from "@dhabok/ui/scroll-region";
+import { BuyCredits } from "@/components/credits/buy-credits";
+import { OrderList } from "@/components/credits/order-list";
 import { apiGet } from "@/lib/server-api";
-import type { CreditSummary } from "@/lib/types";
+import type { CreditSummary, PaymentOrder, PurchaseOptions } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -29,9 +31,16 @@ export default async function CreditsPage({
   const page = Math.max(1, Math.min(10_000, Number.parseInt(String(rawPage ?? "1"), 10) || 1));
   const t = await getTranslations("credits");
   const format = await getFormatter();
-  const res = await apiGet<CreditSummary>(
-    `/tenants/${tenantId}/credits?limit=${PAGE}&offset=${(page - 1) * PAGE}`,
-  );
+  const [res, options, orders] = await Promise.all([
+    apiGet<CreditSummary>(`/tenants/${tenantId}/credits?limit=${PAGE}&offset=${(page - 1) * PAGE}`),
+    apiGet<PurchaseOptions>(`/tenants/${tenantId}/billing/purchase-options`),
+    apiGet<PaymentOrder[]>(`/tenants/${tenantId}/payment-orders`),
+  ]);
+  const canBuy =
+    options.ok &&
+    options.data.can_buy &&
+    options.data.packs.length > 0 &&
+    options.data.providers.length > 0;
   const credits = (v: string) => format.number(Number(v), { maximumFractionDigits: 4 });
   const here = `/orgs/${tenantId}/credits`;
 
@@ -59,7 +68,27 @@ export default async function CreditsPage({
               <p className="text-2xl font-semibold">{credits(res.data.used_last_30_days)}</p>
             </Card>
           </div>
-          {Number(res.data.balance) <= 0 ? <Alert tone="info">{t("empty")}</Alert> : null}
+          {Number(res.data.balance) <= 0 ? (
+            <Alert tone="info">{canBuy ? t("emptyBuy") : t("empty")}</Alert>
+          ) : null}
+          {canBuy && options.ok ? (
+            <section aria-labelledby="buy-title" className="flex flex-col gap-3">
+              <h2 id="buy-title" className="text-lg font-semibold">
+                {t("buy.title")}
+              </h2>
+              <Card>
+                <BuyCredits tenantId={tenantId} options={options.data} />
+              </Card>
+            </section>
+          ) : null}
+          {orders.ok && orders.data.length > 0 ? (
+            <section aria-labelledby="orders-title" className="flex flex-col gap-3">
+              <h2 id="orders-title" className="text-lg font-semibold">
+                {t("orders.title")}
+              </h2>
+              <OrderList orders={orders.data.slice(0, 10)} />
+            </section>
+          ) : null}
           <h2 id="history-title" className="text-lg font-semibold">
             {t("history")}
           </h2>
@@ -141,7 +170,7 @@ export default async function CreditsPage({
   );
 }
 
-const KINDS = ["starting", "grant", "adjustment", "usage"] as const;
+const KINDS = ["starting", "grant", "adjustment", "usage", "purchase"] as const;
 
 function kindKey(kind: string): (typeof KINDS)[number] | "other" {
   return KINDS.find((k) => k === kind) ?? "other";

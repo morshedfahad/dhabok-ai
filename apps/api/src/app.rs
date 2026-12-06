@@ -17,7 +17,7 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
-    auth as auth_routes, credits, health, knowledge, mfa, site, tenancy,
+    auth as auth_routes, credits, health, knowledge, mfa, payments, site, tenancy,
 };
 use crate::state::AppState;
 
@@ -82,6 +82,20 @@ fn admin_router() -> Router<AppState> {
             "/knowledge/settings",
             get(knowledge::get_settings).put(knowledge::update_settings),
         )
+        .route("/billing/payment-providers", get(payments::admin_providers))
+        .route(
+            "/billing/payment-providers/{kind}",
+            put(payments::admin_update_provider),
+        )
+        .route(
+            "/billing/credit-packs",
+            get(payments::admin_packs).post(payments::admin_create_pack),
+        )
+        .route(
+            "/billing/credit-packs/{pack_id}",
+            put(payments::admin_update_pack),
+        )
+        .route("/billing/payment-orders", get(payments::admin_orders))
         .route(
             "/billing/credits",
             get(credits::get_settings).put(credits::update_settings),
@@ -232,6 +246,30 @@ fn tenancy_router() -> Router<AppState> {
             post(agent_chat::send_message),
         )
         .route(&format!("{T}/credits"), get(credits::tenant_credits))
+        .route(
+            &format!("{T}/billing/purchase-options"),
+            get(payments::purchase_options),
+        )
+        .route(
+            &format!("{T}/payment-orders"),
+            get(payments::list_orders).post(payments::start_purchase),
+        )
+        .route(
+            &format!("{T}/payment-orders/{{order_id}}"),
+            get(payments::get_order),
+        )
+        .route(
+            "/api/v1/payments/callbacks/sslcommerz/ipn",
+            post(payments::sslcommerz_ipn),
+        )
+        .route(
+            "/api/v1/payments/callbacks/sslcommerz/{order_id}/{outcome}",
+            post(payments::sslcommerz_return),
+        )
+        .route(
+            "/api/v1/payments/callbacks/stripe",
+            post(payments::stripe_webhook),
+        )
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/knowledge"),
             get(knowledge::list_documents).post(

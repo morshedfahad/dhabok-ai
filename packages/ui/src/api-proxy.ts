@@ -41,6 +41,8 @@ const FORWARD_RESPONSE_HEADERS = [
   "content-security-policy",
   "content-type",
   "etag",
+  // Payment providers send the customer back through a redirect.
+  "location",
   "referrer-policy",
   "retry-after",
   "set-cookie",
