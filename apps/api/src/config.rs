@@ -104,7 +104,13 @@ pub struct AppConfig {
     pub auth: AuthSettings,
     /// Encrypts secrets stored in the database (`DHABOK_MASTER_KEY`).
     pub master_key: Secret,
+    /// The browser worker (`BROWSER_WORKER_URL` and `BROWSER_WORKER_TOKEN`);
+    /// `None` turns the browser tool off.
+    pub browser: Option<(String, Secret)>,
 }
+
+/// The placeholder browser token in `.env.example`. Refused in staging and production.
+pub const EXAMPLE_BROWSER_TOKEN: &str = "example-browser-token-change-me-0000";
 
 /// The placeholder key in `.env.example`. Refused in staging and production.
 pub const EXAMPLE_MASTER_KEY: &str =
@@ -223,6 +229,24 @@ impl AppConfig {
                     .to_owned(),
             );
         }
+
+        // The browser worker is optional; when set it needs a long token.
+        let browser = match (r.get("BROWSER_WORKER_URL"), r.get("BROWSER_WORKER_TOKEN")) {
+            (None, _) => None,
+            (Some(url), token) => {
+                let token = token.unwrap_or_default();
+                if token.trim().len() < 24 {
+                    r.problems.push(
+                        "BROWSER_WORKER_TOKEN must be at least 24 characters (openssl rand -hex 24)"
+                            .to_owned(),
+                    );
+                }
+                Some((
+                    url.trim().trim_end_matches('/').to_owned(),
+                    Secret(token.trim().to_owned()),
+                ))
+            }
+        };
 
         let storage = S3Config {
             endpoint: r.required("S3_ENDPOINT"),
@@ -344,6 +368,15 @@ impl AppConfig {
                 r.problems
                     .push("S3_ALLOW_HTTP must be false in staging and production".to_owned());
             }
+            if browser
+                .as_ref()
+                .is_some_and(|(_, token)| token.0 == EXAMPLE_BROWSER_TOKEN)
+            {
+                r.problems.push(
+                    "BROWSER_WORKER_TOKEN must not be the example token in staging and production"
+                        .to_owned(),
+                );
+            }
             if master_key.0.trim() == EXAMPLE_MASTER_KEY {
                 r.problems.push(
                     "DHABOK_MASTER_KEY must not be the example key in staging and production"
@@ -361,6 +394,7 @@ impl AppConfig {
         }
 
         Ok(Self {
+            browser,
             environment,
             http: HttpSettings {
                 bind_addr,

@@ -151,6 +151,13 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
     let secrets = infrastructure::crypto::SecretBox::from_key_text(config.master_key.expose())
         .map_err(|_| "DHABOK_MASTER_KEY is invalid".to_owned())?;
+    let browser = config
+        .browser
+        .as_ref()
+        .map(|(url, token)| ai::browser::BrowserWorker {
+            url: url.clone(),
+            token: token.expose().to_owned(),
+        });
     let redis = RedisCheck::new(config.redis_url.expose())
         .map_err(|_| "REDIS_URL is not a valid Redis URL".to_owned())?;
     let storage = S3ObjectStore::new(&config.storage)
@@ -197,6 +204,7 @@ async fn serve(config: AppConfig) -> Result<(), String> {
             .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?,
         ai_endpoints: ai::endpoint::EndpointPolicy::Strict,
         google: ai::google::Endpoints::google(),
+        browser: browser.clone(),
         limiter: Arc::new(limiter),
         storage: Arc::new(storage),
         pay_http: payments::http_client()
@@ -237,6 +245,13 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
     let secrets = infrastructure::crypto::SecretBox::from_key_text(config.master_key.expose())
         .map_err(|_| "DHABOK_MASTER_KEY is invalid".to_owned())?;
+    let browser = config
+        .browser
+        .as_ref()
+        .map(|(url, token)| ai::browser::BrowserWorker {
+            url: url.clone(),
+            token: token.expose().to_owned(),
+        });
     SmtpMailSender::new(&config.smtp).map_err(|_| "SMTP configuration is invalid".to_owned())?;
     // Follows the email settings saved in the Admin Portal, else the environment.
     let mailer = settings::DynamicMailer::new(pool.clone(), secrets.clone(), config.smtp.clone());
@@ -250,6 +265,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
     let tool_env = dhabok_api::workflow_runner::ToolEnv {
         policy: ai::endpoint::EndpointPolicy::Strict,
         google: ai::google::Endpoints::google(),
+        browser: browser.clone(),
     };
     tracing::info!("email worker started");
     let shutdown = shutdown_signal();

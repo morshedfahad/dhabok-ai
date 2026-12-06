@@ -99,6 +99,12 @@ jobs:
       - run: pnpm i18n:check
       - run: pnpm test
       - run: pnpm build
+      - name: Browser worker (format, typecheck, tests)
+        working-directory: apps/browser
+        run: |
+          pnpm format:check
+          pnpm typecheck
+          pnpm test
 
   e2e:
     name: End-to-end (full Docker stack, shell at 4 widths × 2 languages × 2 themes)
@@ -191,13 +197,14 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" aquasec/trivy:0.76.0 fs /repo \
             --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 \
-            --skip-dirs /repo/node_modules,/repo/apps/web/node_modules,/repo/apps/admin/node_modules,/repo/packages/ui/node_modules,/repo/target
+            --skip-dirs /repo/node_modules,/repo/apps/web/node_modules,/repo/apps/admin/node_modules,/repo/packages/ui/node_modules,/repo/apps/browser/node_modules,/repo/target
       - name: Build images and scan them (Trivy)
         run: |
           docker build -f deploy/docker/api.Dockerfile -t dhabok-api:ci .
           docker build -f deploy/docker/web.Dockerfile -t dhabok-web:ci .
           docker build -f deploy/docker/admin.Dockerfile -t dhabok-admin:ci .
-          for image in dhabok-api:ci dhabok-web:ci dhabok-admin:ci; do
+          docker build -f deploy/docker/browser.Dockerfile -t dhabok-browser:ci .
+          for image in dhabok-api:ci dhabok-web:ci dhabok-admin:ci dhabok-browser:ci; do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.76.0 \
               image "$image" --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1
           done

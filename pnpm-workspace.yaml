@@ -1,6 +1,7 @@
 packages:
   - apps/web
   - apps/admin
+  - apps/browser
   - packages/ui
 
 # Dependency install scripts are blocked unless listed here (supply-chain safety).

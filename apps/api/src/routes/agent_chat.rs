@@ -252,6 +252,7 @@ async fn answer(
                 secrets: &auth.secrets,
                 http: &auth.ai_http,
                 google: &auth.google,
+                browser: auth.browser.as_ref(),
                 actor,
                 tenant_id,
             };

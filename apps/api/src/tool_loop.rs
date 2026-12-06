@@ -24,6 +24,8 @@ pub struct Context<'a> {
     pub secrets: &'a SecretBox,
     pub http: &'a ai::HttpClient,
     pub google: &'a ai::google::Endpoints,
+    /// The browser worker, when there is one.
+    pub browser: Option<&'a ai::browser::BrowserWorker>,
     /// Who the answer runs as (nil for scheduled runs without one).
     pub actor: Uuid,
     pub tenant_id: Uuid,
@@ -205,6 +207,14 @@ async fn run_call(
     };
     let outcome = if tool.kind == "http" {
         ai::tools::call(&tool.def, &call.function.arguments, &tools.limits).await
+    } else if tool.kind == "browser_read" {
+        ai::browser::read(
+            ctx.http,
+            ctx.browser,
+            &call.function.arguments,
+            &tools.limits,
+        )
+        .await
     } else {
         if google_token.is_none() {
             *google_token = Some(google_access(ctx).await);
