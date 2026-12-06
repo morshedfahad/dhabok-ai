@@ -275,12 +275,22 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
     // Monitoring alerts are checked every minute.
     let mut next_alerts = tokio::time::Instant::now();
     let site_url = config.auth.app_base_url.clone();
+    let admin_url = config
+        .auth
+        .admin_url
+        .clone()
+        .unwrap_or_else(|| site_url.clone());
     loop {
         if tokio::time::Instant::now() >= next_alerts {
             match tenancy::monitoring::fire_alerts(&pool, &site_url).await {
                 Ok(0) => {}
                 Ok(n) => tracing::info!(alerts = n, "alerts fired"),
                 Err(err) => tracing::warn!(error = %err, "alert check failed"),
+            }
+            match admin::monitoring::fire_alerts(&pool, &admin_url).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!(alerts = n, "platform alerts fired"),
+                Err(err) => tracing::warn!(error = %err, "platform alert check failed"),
             }
             next_alerts = tokio::time::Instant::now() + Duration::from_secs(60);
         }

@@ -105,6 +105,12 @@ fn admin_router() -> Router<AppState> {
             "/connectors/google",
             get(connections::admin_get).put(connections::admin_update),
         )
+        .route("/monitoring/summary", get(monitoring::admin_summary))
+        .route("/monitoring/alerts", get(monitoring::admin_alerts))
+        .route(
+            "/monitoring/alerts/{kind}",
+            put(monitoring::admin_update_alert),
+        )
         .route("/billing/payment-providers", get(payments::admin_providers))
         .route(
             "/billing/payment-providers/{kind}",

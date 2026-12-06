@@ -385,3 +385,80 @@ export interface GoogleClientPage {
   enabled: boolean;
   redirect_uri: string;
 }
+
+/** Platform monitoring (roadmap step 9, part B). Decimal amounts are strings. */
+export interface PlatformTotals {
+  runs: number;
+  failed_runs: number;
+  model_calls: number;
+  model_errors: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: string;
+  credits_used: string;
+  credits_sold: string;
+  active_organizations: number;
+  tool_calls: number;
+  tool_errors: number;
+}
+
+export interface PlatformSummary {
+  days: number;
+  totals: PlatformTotals;
+  revenue: { currency: string; amount: string; orders: number }[];
+  daily: {
+    day: string;
+    runs: number;
+    failed_runs: number;
+    cost_usd: string;
+    credits_used: string;
+  }[];
+  models: {
+    model_id: string;
+    model_name: string;
+    provider_name: string;
+    calls: number;
+    errors: number;
+    input_tokens: number;
+    output_tokens: number;
+    cost_usd: string;
+    avg_latency_ms: number;
+  }[];
+  tools: {
+    tool_key: string;
+    calls: number;
+    errors: number;
+    avg_latency_ms: number;
+    top_error: string | null;
+  }[];
+  organizations: {
+    tenant_id: string;
+    name: string;
+    model_calls: number;
+    model_errors: number;
+    credits_used: string;
+    cost_usd: string;
+  }[];
+}
+
+export type PlatformAlertKind = "model_errors_per_hour" | "tool_errors_per_hour" | "cost_per_day";
+
+export interface PlatformAlertRule {
+  kind: PlatformAlertKind;
+  enabled: boolean;
+  threshold: string;
+  last_fired_at: string | null;
+}
+
+export interface PlatformAlerts {
+  can_manage: boolean;
+  rules: PlatformAlertRule[];
+  events: {
+    id: string;
+    kind: PlatformAlertKind;
+    value: string;
+    threshold: string;
+    recipients: number;
+    created_at: string;
+  }[];
+}

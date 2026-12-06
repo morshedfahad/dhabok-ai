@@ -25,6 +25,7 @@ pub mod google;
 pub mod knowledge;
 pub mod languages;
 pub mod modules;
+pub mod monitoring;
 pub mod payments;
 pub mod roles;
 pub mod settings;

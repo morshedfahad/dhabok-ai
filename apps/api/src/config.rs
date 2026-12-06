@@ -81,6 +81,8 @@ pub enum BreachCheck {
 pub struct AuthSettings {
     /// Public URL of the web app; used in email links.
     pub app_base_url: String,
+    /// The Admin Portal's address (`DHABOK_ADMIN_URL`), when set.
+    pub admin_url: Option<String>,
     /// Origins allowed to make state-changing requests.
     pub allowed_origins: Vec<String>,
     /// Mark cookies `Secure`. Always on in staging and production.
@@ -410,6 +412,7 @@ impl AppConfig {
             smtp,
             telemetry,
             auth: AuthSettings {
+                admin_url,
                 app_base_url,
                 allowed_origins,
                 cookie_secure,

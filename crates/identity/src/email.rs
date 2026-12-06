@@ -23,6 +23,8 @@ pub mod templates {
     pub const INVITATION: &str = "invitation";
     /// Sent by the monitoring alerts (database function `fire_alerts`).
     pub const ALERT: &str = "alert";
+    /// Sent by the platform alerts (database function `fire_platform_alerts`).
+    pub const PLATFORM_ALERT: &str = "platform_alert";
 }
 
 /// Filled in for every email: the site name from the admin settings.
@@ -34,13 +36,15 @@ pub const SITE_NAME_PLACEHOLDER: &str = "site_name";
 #[must_use]
 pub fn placeholders(template_key: &str) -> Option<&'static [&'static str]> {
     use templates::{
-        ACCOUNT_EXISTS, ALERT, INVITATION, PASSWORD_CHANGED, RESET_PASSWORD, VERIFY_EMAIL,
+        ACCOUNT_EXISTS, ALERT, INVITATION, PASSWORD_CHANGED, PLATFORM_ALERT, RESET_PASSWORD,
+        VERIFY_EMAIL,
     };
     match template_key {
         VERIFY_EMAIL | RESET_PASSWORD => Some(&["display_name", "link", "expires_minutes"]),
         ACCOUNT_EXISTS | PASSWORD_CHANGED => Some(&["display_name", "link"]),
         INVITATION => Some(&["inviter_name", "tenant_name", "link", "expires_days"]),
         ALERT => Some(&["tenant_name", "alert_text", "link"]),
+        PLATFORM_ALERT => Some(&["alert_text", "link"]),
         _ => None,
     }
 }

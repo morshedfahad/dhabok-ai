@@ -26,6 +26,8 @@ pub enum AdminPermission {
     BillingRead,
     BillingManage,
     AuditRead,
+    MonitoringRead,
+    MonitoringManage,
 }
 
 impl AdminPermission {
@@ -48,6 +50,8 @@ impl AdminPermission {
             Self::BillingRead => "admin.billing.read",
             Self::BillingManage => "admin.billing.manage",
             Self::AuditRead => "admin.audit.read",
+            Self::MonitoringRead => "admin.monitoring.read",
+            Self::MonitoringManage => "admin.monitoring.manage",
         }
     }
 }
