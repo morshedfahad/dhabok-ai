@@ -105,6 +105,7 @@ impl Harness {
 
         let pay_base = fake_payments().await;
         let google_base = fake_google().await;
+        let browser_base = fake_browser().await;
         let auth = AuthState {
             accounts: Accounts::new(
                 pool.clone(),
@@ -131,6 +132,10 @@ impl Harness {
                 .unwrap_or_else(|e| panic!("{e}")),
             ai_endpoints: ai::endpoint::EndpointPolicy::AllowLocalForTests,
             google: google_endpoints(&google_base),
+            browser: Some(ai::browser::BrowserWorker {
+                url: browser_base.clone(),
+                token: "browser-token-for-tests-0001".to_owned(),
+            }),
             limiter: Arc::new(MemoryRateLimiter::default()),
             storage: Arc::new(infrastructure::storage::MemoryObjectStore::default()),
             pay_http: payments::http_client().unwrap_or_else(|e| panic!("{e}")),
@@ -2159,7 +2164,11 @@ async fn fake_azure() -> String {
                 return axum::Json(json!({
                     "choices": [{ "message": { "role": "assistant", "content": null, "tool_calls": [{
                         "id": "call_1", "type": "function",
-                        "function": { "name": tool, "arguments": "{\"city\": \"Dhaka\"}" }
+                        "function": { "name": tool, "arguments": if tool == "browser_read" {
+                            "{\"url\": \"https://docs.example.com/start\"}"
+                        } else {
+                            "{\"city\": \"Dhaka\"}"
+                        } }
                     }] }, "finish_reason": "tool_calls" }],
                     "usage": { "prompt_tokens": 50, "completion_tokens": 10 }
                 }))
@@ -4340,6 +4349,7 @@ async fn workflows_chain_agents_step_by_step() {
     let env = dhabok_api::workflow_runner::ToolEnv {
         policy: ai::endpoint::EndpointPolicy::AllowLocalForTests,
         google: ai::google::Endpoints::google(),
+        browser: None,
     };
     let pass =
         || dhabok_api::workflow_runner::run_pass(&h.pool, &h.admin_pool, &secrets, &http, &env, 10);
@@ -5267,7 +5277,7 @@ async fn organizations_connect_google_for_their_agents() {
         .cloned()
         .unwrap_or_default()
         .into_iter()
-        .filter(|t| t["kind"] != "http")
+        .filter(|t| t["kind"].as_str().is_some_and(|k| k.starts_with("google_")))
         .collect();
     assert_eq!(google_tools.len(), 3, "{tools}");
     let mut tool_ids = Vec::new();
@@ -5412,4 +5422,169 @@ async fn organizations_connect_google_for_their_agents() {
     .await
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(audited, 2);
+}
+
+/// A stand-in for the browser worker: needs the token, reads any page as
+/// "Hello from the page".
+async fn fake_browser() -> String {
+    use axum::response::IntoResponse as _;
+    async fn read(
+        headers: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        if headers.get("authorization").and_then(|v| v.to_str().ok())
+            != Some("Bearer browser-token-for-tests-0001")
+        {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        assert!(body["allowed_domains"].is_array());
+        assert!(body["timeout_ms"].as_u64().is_some());
+        axum::Json(json!({
+            "status": 200, "final_url": body["url"], "title": "Docs",
+            "text": "Hello from the page", "truncated": false,
+        }))
+        .into_response()
+    }
+    let app = axum::Router::new().route("/read", axum::routing::post(read));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn agents_read_pages_in_the_browser() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    for module in ["agents", "tools"] {
+        h.send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+            None,
+        ))
+        .await;
+    }
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+
+    // The browser tool ships switched off; staff switch it on.
+    let (_, _, tools) = h.send(get("/api/v1/admin/tools", &staff)).await;
+    let tool = tools
+        .as_array()
+        .and_then(|a| a.iter().find(|t| t["kind"] == "browser_read").cloned())
+        .unwrap_or_default();
+    assert_eq!(tool["enabled"], false, "{tools}");
+    let mut on = tool.clone();
+    on["enabled"] = json!(true);
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tools/{}", id(&tool)),
+            Some(on),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let settings = |domains: Value| {
+        admin(
+            "PUT",
+            "/api/v1/admin/tools/settings",
+            Some(
+                json!({ "allowed_domains": domains, "max_calls_per_answer": 5, "timeout_seconds": 10, "max_response_kb": 64 }),
+            ),
+        )
+    };
+    h.send(settings(json!(["example.com"]))).await;
+
+    let agents = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents");
+    let (s, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &agents,
+            Some(json!({ "name": "Reader", "instructions": "Be brief.", "tool_ids": [id(&tool)] })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{agent}");
+    let ask = || {
+        as_alice(
+            "POST",
+            &format!("{agents}/{}/chat", id(&agent)),
+            Some(json!({ "message": "WEATHER docs?" })),
+        )
+    };
+    let reply = |text: &str| {
+        text.split("event: done\ndata: ")
+            .nth(1)
+            .and_then(|d| d.lines().next())
+            .and_then(|d| serde_json::from_str::<Value>(d).ok())
+            .unwrap_or_default()
+    };
+    let (_, _, text) = h.send_text(ask()).await;
+    let done = reply(&text);
+    let content = done["message"]["content"].as_str().unwrap_or_default();
+    assert!(content.contains("Hello from the page"), "{text}");
+    assert!(content.contains("https://docs.example.com/start"), "{text}");
+    assert_eq!(done["message"]["tools_used"][0]["key"], "browser_read");
+    assert_eq!(done["message"]["tools_used"][0]["status"], "ok");
+
+    // A site that isn't allowed never reaches the browser.
+    h.send(settings(json!(["other.org"]))).await;
+    let (_, _, text) = h.send_text(ask()).await;
+    let done = reply(&text);
+    assert_eq!(
+        done["message"]["tools_used"][0]["status"], "error",
+        "{text}"
+    );
+    let codes: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT error_code FROM tool_calls WHERE tenant_id = $1::uuid ORDER BY created_at",
+    )
+    .bind(&tenant)
+    .fetch_all(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(codes, vec![None, Some("domain_not_allowed".to_owned())]);
 }

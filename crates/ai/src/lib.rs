@@ -9,6 +9,7 @@
 //! chat-completions shape, so other OpenAI-compatible providers can follow.
 
 pub mod azure;
+pub mod browser;
 pub mod endpoint;
 pub mod google;
 pub mod tools;

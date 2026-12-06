@@ -28,6 +28,8 @@ x-api-env: &api-env
   MAIL_FROM: ${MAIL_FROM}
   # Required. Encrypts secrets stored in the database (MFA secrets, later API keys).
   DHABOK_MASTER_KEY: ${DHABOK_MASTER_KEY:?set DHABOK_MASTER_KEY in .env (openssl rand -hex 32)}
+  BROWSER_WORKER_URL: http://browser:8090
+  BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:?set BROWSER_WORKER_TOKEN in .env (openssl rand -hex 24)}
   OTEL_SERVICE_NAME: dhabok-api
   OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTLP_ENDPOINT:-}
   # Authentication (ADR-002, ADR-011). The browser reaches the API through the
@@ -142,6 +144,7 @@ services:
     command: ["serve"]
     environment: *api-env
     ports: ["127.0.0.1:${DHABOK_API_PORT:-8110}:8080"]
+    networks: [default, browser]
     read_only: true
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -156,6 +159,7 @@ services:
     image: dhabok-api:local
     command: ["worker"]
     environment: *api-env
+    networks: [default, browser]
     read_only: true
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -198,6 +202,33 @@ services:
     cap_drop: [ALL]
     depends_on:
       api: { condition: service_healthy }
+
+  browser:
+    # The browser worker (apps/browser): reads web pages for the built-in
+    # "Web page reader" tool. It sits on its own network with the API and
+    # worker only, so it can't reach the database, cache or storage; it
+    # checks every request a page makes (allowed domains, public addresses).
+    image: dhabok-browser:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/browser.Dockerfile
+    environment:
+      BROWSER_WORKER_TOKEN: ${BROWSER_WORKER_TOKEN:?set BROWSER_WORKER_TOKEN in .env (openssl rand -hex 24)}
+      MAX_PAGES: "2"
+    networks: [browser]
+    expose: ["8090"]
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 1g
+    pids_limit: 512
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
 
   edge:
     # Nginx in front of everything (deploy/nginx/nginx.conf): the only entry
@@ -243,3 +274,6 @@ volumes:
 networks:
   default:
     name: dhabok-net
+  # The browser worker's network: the browser, the API and the worker only.
+  browser:
+    name: dhabok-browser-net

@@ -22,6 +22,7 @@ const LEASE_SECONDS: i32 = 300;
 pub struct ToolEnv {
     pub policy: ai::endpoint::EndpointPolicy,
     pub google: ai::google::Endpoints,
+    pub browser: Option<ai::browser::BrowserWorker>,
 }
 
 /// Runs up to `max` steps. Returns how many were run.
@@ -159,6 +160,7 @@ async fn run_step(
                 secrets,
                 http,
                 google: &env.google,
+                browser: env.browser.as_ref(),
                 actor,
                 tenant_id: claim.tenant_id,
             };

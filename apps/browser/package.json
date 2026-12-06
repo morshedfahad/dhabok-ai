@@ -1,0 +1,24 @@
+{
+  "name": "@dhabok/browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated browser worker: reads web pages for agents' browser tool.",
+  "scripts": {
+    "start": "node src/server.ts",
+    "lint": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "prettier": "3.10.1",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

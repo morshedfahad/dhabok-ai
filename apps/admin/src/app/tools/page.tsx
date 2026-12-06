@@ -82,7 +82,11 @@ export default async function ToolsPage() {
                       ? `${tool.key} · ${tool.method} ${tool.url_template}`
                       : tool.key}
                   </p>
-                  {tool.kind !== "http" ? <p className="text-sm">{t("builtinBadge")}</p> : null}
+                  {tool.kind === "browser_read" ? (
+                    <p className="text-sm">{t("browserBadge")}</p>
+                  ) : tool.kind !== "http" ? (
+                    <p className="text-sm">{t("builtinBadge")}</p>
+                  ) : null}
                   {pickText(tool.summary, locale) ? (
                     <p className="text-text-muted text-sm">{pickText(tool.summary, locale)}</p>
                   ) : null}
