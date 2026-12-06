@@ -52,6 +52,8 @@ pub struct AgentOptions {
     /// Switched-on models, default first.
     pub models: Vec<ModelChoice>,
     pub templates: Vec<TemplateChoice>,
+    /// The organization has the knowledge module, so agents may use it.
+    pub knowledge: bool,
 }
 
 /// An agent with its current setup.
@@ -71,6 +73,8 @@ pub struct AgentView {
     pub model_name: Option<String>,
     /// The chosen model is switched off (or its provider is); pick another.
     pub model_unavailable: bool,
+    /// Answers from the workspace's documents.
+    pub use_knowledge: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     /// The caller may change it.
@@ -93,6 +97,7 @@ pub struct AgentVersionView {
     pub instructions: String,
     pub model_id: Option<Uuid>,
     pub model_name: Option<String>,
+    pub use_knowledge: bool,
     /// Set when this version restored an older one.
     pub restored_from: Option<i32>,
     pub created_by_name: Option<String>,
@@ -110,12 +115,16 @@ pub struct AgentInput {
     /// Omit for the default model.
     #[serde(default)]
     pub model_id: Option<Uuid>,
+    /// Answer from the workspace's documents.
+    #[serde(default)]
+    pub use_knowledge: bool,
     /// The template it started from, if any.
     #[serde(default)]
     pub template_id: Option<Uuid>,
 }
 
-/// Changes to an agent. A different instructions or model adds a version.
+/// Changes to an agent. A different setup (instructions, model, knowledge)
+/// adds a version.
 #[derive(Clone, Debug, Default, Deserialize, ToSchema)]
 pub struct AgentUpdate {
     pub name: String,
@@ -124,6 +133,8 @@ pub struct AgentUpdate {
     pub instructions: String,
     #[serde(default)]
     pub model_id: Option<Uuid>,
+    #[serde(default)]
+    pub use_knowledge: bool,
     /// The version the form was loaded from. When given and the agent has
     /// moved on, the save is refused (`version_changed`) so nobody's work is
     /// overwritten unseen.
@@ -225,7 +236,7 @@ macro_rules! agent_select {
     ($tail:literal) => {
         concat!(
             "SELECT a.id, a.workspace_id, a.name, a.description, a.current_version, a.updated_at,
-                    v.instructions, v.model_id, ",
+                    v.instructions, v.model_id, v.use_knowledge, ",
             model_columns!(),
             " FROM agents a
               JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version ",
@@ -247,6 +258,7 @@ fn agent_view(r: &PgRow, can_manage: bool) -> Result<AgentView, sqlx::Error> {
         model_id: r.try_get("model_id")?,
         model_name: r.try_get("model_name")?,
         model_unavailable: r.try_get("model_unavailable")?,
+        use_knowledge: r.try_get("use_knowledge")?,
         updated_at: r.try_get("updated_at")?,
         // Every role that manages agents also chats with them.
         can_chat: can_manage,
@@ -315,8 +327,16 @@ pub async fn options(
         })
     })
     .collect::<Result<Vec<_>, sqlx::Error>>()?;
+    let knowledge = crate::modules::enabled(&mut tx, tenant_id)
+        .await?
+        .iter()
+        .any(|k| k == keys::KNOWLEDGE);
     tx.commit().await?;
-    Ok(AgentOptions { models, templates })
+    Ok(AgentOptions {
+        models,
+        templates,
+        knowledge,
+    })
 }
 
 /// A workspace's agents, by name.
@@ -379,14 +399,16 @@ async fn insert_version(
     version: i32,
     instructions: &str,
     model_id: Option<Uuid>,
+    use_knowledge: bool,
     template_id: Option<Uuid>,
     restored_from: Option<i32>,
     actor: Uuid,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO agent_versions
-             (id, tenant_id, agent_id, version, instructions, model_id, template_id, restored_from, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+             (id, tenant_id, agent_id, version, instructions, model_id, use_knowledge, template_id,
+              restored_from, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
@@ -394,6 +416,7 @@ async fn insert_version(
     .bind(version)
     .bind(instructions)
     .bind(model_id)
+    .bind(use_knowledge)
     .bind(template_id)
     .bind(restored_from)
     .bind(actor)
@@ -463,6 +486,7 @@ pub async fn create(
         1,
         &checked.instructions,
         input.model_id,
+        input.use_knowledge,
         input.template_id,
         None,
         actor,
@@ -479,6 +503,7 @@ pub async fn create(
             target_id: Some(id.to_string()),
             metadata: json!({
                 "name": checked.name, "model_id": input.model_id, "template_id": input.template_id,
+                "use_knowledge": input.use_knowledge,
             }),
         },
         meta,
@@ -495,9 +520,9 @@ async fn lock_current(
     tenant_id: Uuid,
     workspace_id: Uuid,
     agent_id: Uuid,
-) -> Result<(i32, String, Option<Uuid>), TenancyError> {
+) -> Result<(i32, String, Option<Uuid>, bool), TenancyError> {
     sqlx::query_as(
-        "SELECT a.current_version, v.instructions, v.model_id
+        "SELECT a.current_version, v.instructions, v.model_id, v.use_knowledge
            FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
           WHERE a.tenant_id = $1 AND a.workspace_id = $2 AND a.id = $3
           FOR UPDATE OF a",
@@ -526,13 +551,15 @@ pub async fn update(
 ) -> Result<AgentView, TenancyError> {
     let checked = check(&input.name, &input.description, &input.instructions)?;
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
-    let (current, instructions, model_id) =
+    let (current, instructions, model_id, use_knowledge) =
         lock_current(&mut tx, tenant_id, workspace_id, agent_id).await?;
     forbid_unless(&access, workspace_id)?;
     if input.base_version.is_some_and(|b| b != current) {
         return Err(TenancyError::Conflict("version_changed"));
     }
-    let setup_changed = instructions != checked.instructions || model_id != input.model_id;
+    let setup_changed = instructions != checked.instructions
+        || model_id != input.model_id
+        || use_knowledge != input.use_knowledge;
     // A model that was switched off may stay while it's unchanged.
     if model_id != input.model_id {
         check_model(&mut tx, input.model_id).await?;
@@ -559,6 +586,7 @@ pub async fn update(
             version,
             &checked.instructions,
             input.model_id,
+            input.use_knowledge,
             None,
             None,
             actor,
@@ -590,6 +618,7 @@ pub async fn update(
                 "name": checked.name,
                 "version": { "from": current, "to": version },
                 "model_id": { "from": model_id, "to": input.model_id },
+                "use_knowledge": { "from": use_knowledge, "to": input.use_knowledge },
             }),
         },
         meta,
@@ -624,7 +653,7 @@ pub async fn versions(
         return Err(TenancyError::NotFound);
     }
     let rows = sqlx::query(concat!(
-        "SELECT v.version, v.instructions, v.model_id, v.restored_from, v.created_at,
+        "SELECT v.version, v.instructions, v.model_id, v.use_knowledge, v.restored_from, v.created_at,
                 u.display_name AS created_by_name, ",
         model_columns!(),
         " FROM agent_versions v LEFT JOIN users u ON u.id = v.created_by ",
@@ -643,6 +672,7 @@ pub async fn versions(
                 instructions: r.try_get("instructions")?,
                 model_id: r.try_get("model_id")?,
                 model_name: r.try_get("model_name")?,
+                use_knowledge: r.try_get("use_knowledge")?,
                 restored_from: r.try_get("restored_from")?,
                 created_by_name: r.try_get("created_by_name")?,
                 created_at: r.try_get("created_at")?,
@@ -668,9 +698,9 @@ pub async fn restore(
     meta: &RequestMeta,
 ) -> Result<AgentView, TenancyError> {
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
-    let (current, _, _) = lock_current(&mut tx, tenant_id, workspace_id, agent_id).await?;
-    let old: (String, Option<Uuid>) = sqlx::query_as(
-        "SELECT instructions, model_id FROM agent_versions
+    let (current, _, _, _) = lock_current(&mut tx, tenant_id, workspace_id, agent_id).await?;
+    let old: (String, Option<Uuid>, bool) = sqlx::query_as(
+        "SELECT instructions, model_id, use_knowledge FROM agent_versions
           WHERE tenant_id = $1 AND agent_id = $2 AND version = $3",
     )
     .bind(tenant_id)
@@ -694,6 +724,7 @@ pub async fn restore(
         next,
         &old.0,
         old.1,
+        old.2,
         None,
         Some(version),
         actor,

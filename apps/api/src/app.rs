@@ -2,6 +2,7 @@
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
+use axum::handler::Handler as _;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware;
 use axum::response::Response;
@@ -16,7 +17,7 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
-    auth as auth_routes, credits, health, mfa, site, tenancy,
+    auth as auth_routes, credits, health, knowledge, mfa, site, tenancy,
 };
 use crate::state::AppState;
 
@@ -76,6 +77,10 @@ fn admin_router() -> Router<AppState> {
         .route(
             "/tenants/{tenant_id}/credits",
             get(credits::admin_tenant_credits).post(credits::adjust),
+        )
+        .route(
+            "/knowledge/settings",
+            get(knowledge::get_settings).put(knowledge::update_settings),
         )
         .route(
             "/billing/credits",
@@ -227,6 +232,21 @@ fn tenancy_router() -> Router<AppState> {
             post(agent_chat::send_message),
         )
         .route(&format!("{T}/credits"), get(credits::tenant_credits))
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/knowledge"),
+            get(knowledge::list_documents).post(
+                knowledge::upload_document
+                    .layer(DefaultBodyLimit::max(knowledge::UPLOAD_BODY_MAX)),
+            ),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/knowledge/{{document_id}}"),
+            delete(knowledge::remove_document),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/knowledge/{{document_id}}/file"),
+            get(knowledge::download_document),
+        )
 }
 
 async fn not_found() -> ApiError {

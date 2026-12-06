@@ -4,7 +4,8 @@
 //! with server-sent events while the model writes:
 //! - `start`: `{ "conversation_id", "message" }` (the stored message);
 //! - `delta`: `{ "text" }`, a piece of the reply;
-//! - `done`: `{ "message" }`, the stored reply;
+//! - `done`: `{ "message" }`, the stored reply (with its `sources` when the
+//!   agent answers from the workspace's documents);
 //! - `error`: `{ "code", "message" }`, the stored failed reply (`code` is
 //!   `no_model`, `rate_limited`, `unavailable`, …).
 //!
@@ -199,6 +200,12 @@ async fn answer(
                     role: ai::Role::System,
                     content: prepared.instructions.clone(),
                 }];
+                if let Some(passages) = &prepared.passages {
+                    messages.push(ai::Message {
+                        role: ai::Role::System,
+                        content: chat::knowledge_prompt(passages),
+                    });
+                }
                 messages.extend(prepared.history.iter().map(|(role, content)| ai::Message {
                     role: if role == "assistant" {
                         ai::Role::Assistant
@@ -236,6 +243,11 @@ async fn answer(
             }
         };
     let latency = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+    // Sources only for a reply that was written from them.
+    let sources = match (&prepared.passages, &error) {
+        (Some(passages), None) => chat::sources_of(passages),
+        _ => Vec::new(),
+    };
     let stored = chat::finish(
         &auth.pool,
         actor,
@@ -250,6 +262,7 @@ async fn answer(
             output_tokens: usage.output_tokens,
             latency_ms: latency,
             error: error.as_deref(),
+            sources: &sources,
         },
     )
     .await;

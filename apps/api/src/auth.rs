@@ -59,6 +59,8 @@ pub struct AuthState {
     /// Where AI provider endpoints may point.
     pub ai_endpoints: ai::endpoint::EndpointPolicy,
     pub limiter: Arc<dyn RateLimiter>,
+    /// Object storage (uploaded documents).
+    pub storage: Arc<dyn infrastructure::storage::ObjectStore>,
     pub cookies: CookieSettings,
     /// Origins allowed to make state-changing requests, e.g. `http://localhost:6080`.
     pub allowed_origins: Vec<String>,

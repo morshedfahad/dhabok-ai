@@ -244,6 +244,67 @@ impl ObjectStore for S3ObjectStore {
     }
 }
 
+/// An in-memory store for tests and local tools. Not for production: it
+/// keeps everything in the process and presigned URLs go nowhere.
+#[derive(Clone, Default)]
+pub struct MemoryObjectStore {
+    objects: Arc<std::sync::Mutex<std::collections::HashMap<String, Bytes>>>,
+}
+
+impl MemoryObjectStore {
+    fn objects(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Bytes>> {
+        self.objects
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// How many objects it holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.objects().len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+#[async_trait]
+impl ObjectStore for MemoryObjectStore {
+    async fn put(&self, key: &ObjectKey, body: Bytes, _: &str) -> Result<(), StorageError> {
+        self.objects().insert(key.0.clone(), body);
+        Ok(())
+    }
+
+    async fn get(&self, key: &ObjectKey) -> Result<Bytes, StorageError> {
+        self.objects()
+            .get(&key.0)
+            .cloned()
+            .ok_or(StorageError::NotFound)
+    }
+
+    async fn head(&self, key: &ObjectKey) -> Result<Option<ObjectInfo>, StorageError> {
+        Ok(self.objects().get(&key.0).map(|b| ObjectInfo {
+            size: b.len() as u64,
+            e_tag: None,
+        }))
+    }
+
+    async fn delete(&self, key: &ObjectKey) -> Result<(), StorageError> {
+        self.objects().remove(&key.0);
+        Ok(())
+    }
+
+    async fn presign_get(&self, key: &ObjectKey, _: Duration) -> Result<String, StorageError> {
+        Ok(format!("memory:///{}", key.0))
+    }
+
+    async fn presign_put(&self, key: &ObjectKey, _: Duration) -> Result<String, StorageError> {
+        Ok(format!("memory:///{}", key.0))
+    }
+}
+
 /// Readiness check: a HEAD on a key that never exists. "Not found" proves the
 /// bucket is reachable and the credentials work.
 pub struct StorageCheck {

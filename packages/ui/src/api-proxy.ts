@@ -37,6 +37,7 @@ const FORWARD_REQUEST_HEADERS = [
 // serves (such as an SVG logo) keeps its sandbox policy on this origin too.
 const FORWARD_RESPONSE_HEADERS = [
   "cache-control",
+  "content-disposition",
   "content-security-policy",
   "content-type",
   "etag",

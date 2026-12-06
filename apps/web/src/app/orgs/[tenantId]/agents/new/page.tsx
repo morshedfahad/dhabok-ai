@@ -69,6 +69,7 @@ export default async function NewAgentPage({
             tenantId={tenantId}
             workspaceId={workspaceId}
             models={options.data.models}
+            knowledge={options.data.knowledge}
             templates={templates}
           />
         </Card>

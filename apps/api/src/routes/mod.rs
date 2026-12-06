@@ -9,6 +9,7 @@ pub mod agents;
 pub mod auth;
 pub mod credits;
 pub mod health;
+pub mod knowledge;
 pub mod mfa;
 pub mod site;
 pub mod tenancy;

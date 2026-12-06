@@ -6,6 +6,15 @@ import type { FieldCodes } from "@dhabok/ui/api-error";
  */
 export const webFieldCodes: FieldCodes = {
   description: ["invalid"],
+  file: [
+    "required",
+    "type_not_allowed",
+    "too_large",
+    "storage_full",
+    "unreadable",
+    "no_text",
+    "too_much_text",
+  ],
   instructions: ["required", "too_long", "invalid"],
   message: ["required", "too_long", "invalid"],
   model_id: ["invalid"],

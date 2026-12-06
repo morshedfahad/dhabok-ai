@@ -134,6 +134,7 @@
     "sections": "Organization sections",
     "tabOverview": "Workspaces",
     "tabAgents": "Agents",
+    "tabKnowledge": "Knowledge",
     "tabMembers": "Members",
     "tabModules": "Modules",
     "tabAudit": "Audit log",
@@ -254,7 +255,12 @@
     "savedBy": "Saved by {name} on {date}",
     "formerMember": "a former member",
     "restoredFrom": "restored from version {version}",
-    "showInstructions": "Show instructions"
+    "showInstructions": "Show instructions",
+    "useKnowledge": "Answer from this workspace's documents",
+    "useKnowledgeHint": "The agent gets the passages that match each question from the Knowledge tab, and names its sources.",
+    "knowledge": "Documents",
+    "knowledgeOn": "Answers from the workspace's documents",
+    "knowledgeOff": "Doesn't use documents"
   },
   "roles": {
     "tenant_owner": "Owner",
@@ -332,6 +338,15 @@
       "required": "Write a message first.",
       "too_long": "Keep the message under 8,000 characters.",
       "invalid": "The message contains characters that can't be sent."
+    },
+    "file": {
+      "required": "Choose a file.",
+      "type_not_allowed": "This kind of file can't be uploaded.",
+      "too_large": "This file is larger than allowed.",
+      "storage_full": "Your organization's storage is full. Remove documents you no longer need.",
+      "unreadable": "This file couldn't be read. It may be damaged, password-protected, or not the kind its name says.",
+      "no_text": "This file has no text to read (for example, a scanned PDF).",
+      "too_much_text": "This file has too much text. Split it into smaller files."
     }
   },
   "chat": {
@@ -365,7 +380,8 @@
       "bad_response": "The AI service sent an answer that couldn't be read. Try again.",
       "empty_reply": "The agent gave an empty answer. Try asking differently.",
       "other": "The agent couldn't answer. Try again."
-    }
+    },
+    "sources": "{count, plural, one {# source} other {# sources}}"
   },
   "credits": {
     "title": "Credits",
@@ -391,5 +407,28 @@
       "usage": "Agent reply",
       "other": "Change"
     }
+  },
+  "knowledge": {
+    "title": "Knowledge",
+    "intro": "Upload documents to a workspace. Agents set to use them answer from the passages that match each question, and name their sources.",
+    "usage": "Your organization stores {used} of {total}.",
+    "kb": "{n} KB",
+    "mb": "{n} MB",
+    "notEnabled": "Your organization doesn't have Knowledge yet.",
+    "seeModules": "See your modules",
+    "noWorkspaces": "You don't have access to documents in any workspace.",
+    "empty": "No documents yet.",
+    "emptyCanUpload": "No documents yet. Upload one to get started.",
+    "upload": "Upload a document",
+    "uploadIn": "Upload a document to {workspace}",
+    "uploadHint": "{types}; up to {size} MB.",
+    "reading": "Reading the document…",
+    "added": "{name} was added.",
+    "passages": "{count, plural, one {# passage} other {# passages}}",
+    "addedBy": "Added by {name} on {date}",
+    "formerMember": "a former member",
+    "remove": "Remove",
+    "removeLabel": "Remove {name}",
+    "removeConfirm": "Remove {name}? Agents will no longer answer from it."
   }
 }

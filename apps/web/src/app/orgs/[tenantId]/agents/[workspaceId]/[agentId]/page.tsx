@@ -79,6 +79,7 @@ export default async function AgentPage({ params }: { params: Params }) {
             tenantId={tenantId}
             workspaceId={workspaceId}
             models={options.data.models}
+            knowledge={options.data.knowledge}
             agent={a}
           />
         ) : (
@@ -90,6 +91,12 @@ export default async function AgentPage({ params }: { params: Params }) {
             <div>
               <dt className="text-sm font-medium">{t("model")}</dt>
               <dd className="text-text-muted">{modelText(a)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm font-medium">{t("knowledge")}</dt>
+              <dd className="text-text-muted">
+                {a.use_knowledge ? t("knowledgeOn") : t("knowledgeOff")}
+              </dd>
             </div>
             <div>
               <dt className="text-sm font-medium">{t("instructions")}</dt>
@@ -137,6 +144,7 @@ export default async function AgentPage({ params }: { params: Params }) {
                       </p>
                       <p className="text-sm">
                         {t("model")}: {modelText(v)}
+                        {v.use_knowledge ? ` · ${t("knowledgeOn")}` : ""}
                       </p>
                     </div>
                     {a.can_manage && v.version !== a.version ? (

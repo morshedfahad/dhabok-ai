@@ -1,0 +1,16 @@
+[package]
+name = "knowledge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Knowledge documents: reading text out of uploaded files and cutting it into passages."
+
+[dependencies]
+pdf-extract = "0.12.1"
+quick-xml = "0.41.0"
+thiserror = "2.0.21"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[lints]
+workspace = true

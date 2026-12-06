@@ -2,6 +2,7 @@
 
 import { cn } from "@dhabok/ui/cn";
 import {
+  BookOpen,
   Building2,
   Languages,
   Blocks,
@@ -31,6 +32,7 @@ const icons = {
   bundles: Package,
   ai: BrainCircuit,
   agentTemplates: Bot,
+  knowledge: BookOpen,
   credits: Coins,
   settings: Settings,
   languages: Languages,

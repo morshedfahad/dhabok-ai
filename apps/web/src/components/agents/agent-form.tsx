@@ -33,20 +33,23 @@ export function conflictReason(details: Record<string, unknown> | undefined): Co
 const INSTRUCTIONS_MAX = 20_000;
 
 /**
- * Creates an agent (no `agent`) or saves changes to one. Changed instructions
- * or model become a new version on the server.
+ * Creates an agent (no `agent`) or saves changes to one. A changed setup
+ * (instructions, model, knowledge) becomes a new version on the server.
  */
 export function AgentForm({
   tenantId,
   workspaceId,
   models,
   templates = [],
+  knowledge = false,
   agent,
 }: {
   tenantId: string;
   workspaceId: string;
   models: ModelChoice[];
   templates?: TemplateOption[];
+  /** The organization has the knowledge module. */
+  knowledge?: boolean;
   agent?: AgentView;
 }) {
   const t = useTranslations("agents");
@@ -57,6 +60,7 @@ export function AgentForm({
   const [description, setDescription] = useState(agent?.description ?? "");
   const [instructions, setInstructions] = useState(agent?.instructions ?? "");
   const [modelId, setModelId] = useState(agent?.model_id ?? "");
+  const [useKnowledge, setUseKnowledge] = useState(agent?.use_knowledge ?? false);
   const [saved, setSaved] = useState(false);
 
   const fallback = models.find((m) => m.is_default);
@@ -84,6 +88,7 @@ export function AgentForm({
       description,
       instructions,
       model_id: modelId || null,
+      use_knowledge: useKnowledge,
     };
     const base = `/tenants/${tenantId}/workspaces/${workspaceId}/agents`;
     if (agent) {
@@ -178,6 +183,21 @@ export function AgentForm({
           </option>
         ))}
       </SelectField>
+      {knowledge || useKnowledge ? (
+        <label className="flex items-start gap-3">
+          <input
+            type="checkbox"
+            name="use_knowledge"
+            checked={useKnowledge}
+            onChange={(e) => setUseKnowledge(e.target.checked)}
+            className="mt-1 size-4 accent-[var(--color-primary)]"
+          />
+          <span className="flex flex-col">
+            <span className="font-medium">{t("useKnowledge")}</span>
+            <span className="text-text-muted text-sm">{t("useKnowledgeHint")}</span>
+          </span>
+        </label>
+      ) : null}
       <div>
         <Button type="submit" disabled={form.pending}>
           {agent ? t("save") : t("create")}
