@@ -52,6 +52,57 @@ pub fn connect_admin_lazy(database_url: &str, max_connections: u32) -> Result<Pg
     connect_as_lazy(database_url, max_connections, "SET ROLE dhabok_admin")
 }
 
+/// Checks that a connection's login is `role` itself and can't become more:
+/// not a superuser, no BYPASSRLS or CREATEROLE, and not a member of any role
+/// that is (including the database owner). Then no SQL run on the connection,
+/// even injected, can switch back to the owner.
+const LIMITED_LOGIN_CHECK: &str = "\
+SELECT session_user = $1
+   AND current_user = $1
+   AND NOT EXISTS (
+       SELECT 1 FROM pg_roles r
+        WHERE (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole
+               OR r.oid = (SELECT datdba FROM pg_database WHERE datname = current_database()))
+          AND pg_has_role(session_user, r.oid, 'MEMBER'))";
+
+/// Creates a lazy pool that logs in directly as `role` (staging and
+/// production: `APP_DATABASE_URL`, `ADMIN_DATABASE_URL`), so the process never
+/// holds the owner's password. Every new connection is checked with
+/// [`LIMITED_LOGIN_CHECK`]; a login that could become the owner or a
+/// superuser is refused.
+///
+/// # Errors
+/// Returns an error if the connection URL is malformed.
+pub fn connect_login_lazy(
+    database_url: &str,
+    max_connections: u32,
+    role: &'static str,
+) -> Result<PgPool, sqlx::Error> {
+    PgPoolOptions::new()
+        .max_connections(max_connections)
+        .acquire_timeout(Duration::from_secs(3))
+        .after_connect(move |conn, _meta| {
+            Box::pin(async move {
+                let limited: bool = sqlx::query_scalar(LIMITED_LOGIN_CHECK)
+                    .bind(role)
+                    .fetch_one(&mut *conn)
+                    .await?;
+                if limited {
+                    Ok(())
+                } else {
+                    tracing::error!(
+                        role,
+                        "database login is not limited to its role; refusing it"
+                    );
+                    Err(sqlx::Error::Configuration(
+                        format!("the database login for {role} is not limited to that role").into(),
+                    ))
+                }
+            })
+        })
+        .connect_lazy(database_url)
+}
+
 fn connect_as_lazy(
     database_url: &str,
     max_connections: u32,

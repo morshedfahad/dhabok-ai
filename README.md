@@ -67,6 +67,8 @@ Admin access is never hardcoded. Sign up on the site with the owner's email and 
 docker compose -p dhabok exec api dhabok-api create-platform-owner --email owner@example.com
 ```
 
+In staging and production the API container has no owner login (see `APP_DATABASE_URL` in `.env.example`), so run the command in the migrate job instead: `docker compose -p dhabok run --rm migrate create-platform-owner --email owner@example.com`.
+
 Then sign in to the Admin Portal (http://admin.localhost:6080 locally, or the address in `DHABOK_ADMIN_URL`). The owner sets up two-step verification with an authenticator app on first sign-in; no admin page or endpoint answers before that. The command is recorded in the platform audit log.
 
 The Admin Portal has its own host name, so its session cookie is separate from the customer site's, and the customer site never forwards `/api/v1/admin/*`.

@@ -99,7 +99,7 @@ async fn healthcheck() -> ExitCode {
 }
 
 async fn migrate(config: &AppConfig) -> Result<(), String> {
-    let pool = db::connect_lazy(config.database_url.expose(), 2)
+    let pool = db::connect_lazy(config.database.owner()?, 2)
         .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
     db::run_migrations(&pool)
         .await
@@ -117,7 +117,7 @@ async fn create_platform_owner(config: &AppConfig) -> Result<(), String> {
         [flag, email] if flag == "--email" && email.contains('@') => email.clone(),
         _ => return Err("usage: dhabok-api create-platform-owner --email <address>".to_owned()),
     };
-    let pool = db::connect_lazy(config.database_url.expose(), 2)
+    let pool = db::connect_lazy(config.database.owner()?, 2)
         .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
     match admin::bootstrap::grant_platform_owner(&pool, &email).await {
         Ok(admin::bootstrap::OwnerGrant::Granted(id)) => {
@@ -139,16 +139,34 @@ async fn create_platform_owner(config: &AppConfig) -> Result<(), String> {
     }
 }
 
+/// The `dhabok_app` and `dhabok_admin` pools: separate logins (staging and
+/// production, checked on every connection), or the owner login switching
+/// role (development and tests).
+fn role_pools(
+    config: &AppConfig,
+    app_connections: u32,
+    admin_connections: u32,
+) -> Result<(sqlx::PgPool, sqlx::PgPool), String> {
+    let invalid = |name: &str| format!("{name} is not a valid PostgreSQL URL");
+    match config.database.serving(config.environment)? {
+        dhabok_api::config::ServingLogins::Separate { app, admin } => Ok((
+            db::connect_login_lazy(app, app_connections, db::APP_ROLE)
+                .map_err(|_| invalid("APP_DATABASE_URL"))?,
+            db::connect_login_lazy(admin, admin_connections, db::ADMIN_ROLE)
+                .map_err(|_| invalid("ADMIN_DATABASE_URL"))?,
+        )),
+        dhabok_api::config::ServingLogins::Owner(owner) => Ok((
+            db::connect_app_lazy(owner, app_connections).map_err(|_| invalid("DATABASE_URL"))?,
+            db::connect_admin_lazy(owner, admin_connections)
+                .map_err(|_| invalid("DATABASE_URL"))?,
+        )),
+    }
+}
+
 async fn serve(config: AppConfig) -> Result<(), String> {
     // Runs as the restricted `dhabok_app` role, so row-level security applies.
-    let pool = db::connect_app_lazy(
-        config.database_url.expose(),
-        config.database_max_connections,
-    )
-    .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
     // The admin module gets its own small pool on the `dhabok_admin` role.
-    let admin_pool = db::connect_admin_lazy(config.database_url.expose(), 4)
-        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
+    let (pool, admin_pool) = role_pools(&config, config.database_max_connections, 4)?;
     let secrets = infrastructure::crypto::SecretBox::from_key_text(config.master_key.expose())
         .map_err(|_| "DHABOK_MASTER_KEY is invalid".to_owned())?;
     let browser = config
@@ -241,8 +259,8 @@ async fn serve(config: AppConfig) -> Result<(), String> {
 /// Sends queued email until shut down. Several workers can run at once:
 /// rows are claimed with `SKIP LOCKED`, so each mail goes to one worker.
 async fn worker(config: &AppConfig) -> Result<(), String> {
-    let pool = db::connect_app_lazy(config.database_url.expose(), 4)
-        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
+    // Knowledge vectors (step 6B) read the embedding model with the admin role.
+    let (pool, admin_pool) = role_pools(config, 4, 2)?;
     let secrets = infrastructure::crypto::SecretBox::from_key_text(config.master_key.expose())
         .map_err(|_| "DHABOK_MASTER_KEY is invalid".to_owned())?;
     let browser = config
@@ -255,9 +273,6 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
     SmtpMailSender::new(&config.smtp).map_err(|_| "SMTP configuration is invalid".to_owned())?;
     // Follows the email settings saved in the Admin Portal, else the environment.
     let mailer = settings::DynamicMailer::new(pool.clone(), secrets.clone(), config.smtp.clone());
-    // Knowledge vectors (step 6B) read the embedding model with the admin role.
-    let admin_pool = db::connect_admin_lazy(config.database_url.expose(), 2)
-        .map_err(|_| "DATABASE_URL is not a valid PostgreSQL URL".to_owned())?;
     let ai_http = ai::azure::http_client(Duration::from_secs(60))
         .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?;
     let mut next_vectors = tokio::time::Instant::now();

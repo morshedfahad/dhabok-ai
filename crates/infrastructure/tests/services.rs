@@ -147,6 +147,63 @@ async fn postgres_check_reports_down_without_leaking_the_url() {
     assert!(!msg.contains("pw-secret"));
 }
 
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn role_logins_are_checked_on_every_connection() {
+    let owner_url = var("DATABASE_URL");
+    let owner = db::connect_lazy(&owner_url, 2).unwrap_or_else(|e| panic!("{e}"));
+
+    // A plain login role passes the check.
+    let role: &'static str = format!("dhabok_login_check_{}", Uuid::now_v7().simple()).leak();
+    let password = Uuid::now_v7().simple().to_string();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE ROLE {role} LOGIN PASSWORD '{password}'"
+    )))
+    .execute(&owner)
+    .await
+    .unwrap_or_else(|e| panic!("create role: {e}"));
+    let (scheme, rest) = owner_url.split_once("://").unwrap_or_else(|| panic!("url"));
+    let (_, host) = rest.split_once('@').unwrap_or_else(|| panic!("url"));
+    let limited_url = format!("{scheme}://{role}:{password}@{host}");
+    let limited = db::connect_login_lazy(&limited_url, 1, role).unwrap_or_else(|e| panic!("{e}"));
+    let ok = sqlx::query_scalar::<_, String>("SELECT current_user::text")
+        .fetch_one(&limited)
+        .await;
+    limited.close().await;
+
+    // The owner login posing as the app role is refused: it could switch back.
+    let posing =
+        db::connect_login_lazy(&owner_url, 1, db::APP_ROLE).unwrap_or_else(|e| panic!("{e}"));
+    let refused = sqlx::query("SELECT 1").execute(&posing).await;
+
+    // So is a login that is a member of the owner (a superuser here).
+    let owner_name: String = sqlx::query_scalar("SELECT session_user::text")
+        .fetch_one(&owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "GRANT \"{owner_name}\" TO {role}"
+    )))
+    .execute(&owner)
+    .await
+    .unwrap_or_else(|e| panic!("grant: {e}"));
+    let member = db::connect_login_lazy(&limited_url, 1, role).unwrap_or_else(|e| panic!("{e}"));
+    let escalating = sqlx::query("SELECT 1").execute(&member).await;
+    member.close().await;
+
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP ROLE {role}")))
+        .execute(&owner)
+        .await
+        .unwrap_or_else(|e| panic!("drop role: {e}"));
+
+    assert_eq!(ok.unwrap_or_else(|e| panic!("limited login: {e}")), role);
+    assert!(refused.is_err(), "the owner login must be refused");
+    assert!(
+        escalating.is_err(),
+        "a login that can become the owner must be refused"
+    );
+}
+
 // ---------- Redis ----------
 
 #[tokio::test]
