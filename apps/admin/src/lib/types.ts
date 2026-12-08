@@ -370,6 +370,8 @@ export interface ToolView {
   secret_header: string | null;
   has_secret: boolean;
   enabled: boolean;
+  /** A goal's task asks a person before each call. */
+  requires_approval: boolean;
   sort_order: number;
   updated_at: string;
 }

@@ -840,6 +840,21 @@
     "deliverables": "Deliverables",
     "risks": "Risks",
     "result": "Result",
+    "approvals": "Approvals",
+    "approvalsNote": "An agent wants to use a tool that needs your approval. Check exactly what it will send.",
+    "approvalAsk": "{task} wants to use {tool}",
+    "approvalSends": "It will send:",
+    "approve": "Approve",
+    "decline": "Decline",
+    "approvalExpires": "Expires {date}",
+    "approvalDecided": "{decision} by {name}",
+    "approvalStatus": {
+      "pending": "Waiting for you",
+      "approved": "Approved",
+      "rejected": "Declined",
+      "expired": "Expired",
+      "cancelled": "Cancelled"
+    },
     "tasks": "Tasks",
     "agentUse": "Agent: {name}",
     "agentCreate": "New agent: {name} (an existing agent with the same capabilities is used instead, if there is one)",
@@ -891,6 +906,7 @@
       "tasks_failed": "A task couldn't be finished, so the tasks after it were cancelled.",
       "agent_missing": "The task's agent was removed.",
       "timeout": "The task took too long.",
+      "approval_expired": "Nobody approved the tool call in time.",
       "other": "Planning failed."
     },
     "conflict": {
@@ -902,7 +918,8 @@
       "objective_finished": "This goal has already finished.",
       "cannot_replan": "This goal can't be planned again now.",
       "idempotency_key_used": "That request was already used in another workspace.",
-      "agent_exists": "An agent with that name already exists."
+      "agent_exists": "An agent with that name already exists.",
+      "approval_decided": "Someone already decided this."
     }
   }
 }

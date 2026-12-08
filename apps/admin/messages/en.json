@@ -1015,6 +1015,8 @@
     "orderHint": "Lower numbers come first.",
     "enabled": "Switched on",
     "enabledHint": "Agents can only use tools that are switched on.",
+    "requiresApproval": "Needs approval in goals",
+    "requiresApprovalHint": "When an agent working on a goal wants to use this tool, a person must approve each call first. Use it for tools that send, buy or change things.",
     "add": "Add tool",
     "save": "Save",
     "saving": "Saving…",

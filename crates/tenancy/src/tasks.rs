@@ -10,7 +10,9 @@
 //! session and moves the task on: `completed`, back to `queued` for a later
 //! try, or `failed`. The objective then moves on in the database
 //! (`settle_objective`). Every state change is logged in `task_events` and
-//! illegal ones are refused there.
+//! illegal ones are refused there. A call to a tool that needs approval
+//! stops the task (`waiting`) with its conversation saved as a checkpoint;
+//! once a person decides, the task runs again from that checkpoint.
 //!
 //! Tasks run as the person who confirmed the plan, so row-level security and
 //! module checks apply as they would to that person.
@@ -81,14 +83,18 @@ pub async fn claim(
 }
 
 /// Tasks whose worker went away are tried again or stopped; sessions left
-/// open end. Returns how many tasks were affected.
+/// open end; approvals nobody decided in time expire (their tasks fail). Returns how many tasks were affected.
 ///
 /// # Errors
 /// Database errors.
 pub async fn expire(pool: &PgPool) -> Result<i32, TenancyError> {
-    Ok(sqlx::query_scalar("SELECT expire_tasks()")
+    let tasks: i32 = sqlx::query_scalar("SELECT expire_tasks()")
         .fetch_one(pool)
-        .await?)
+        .await?;
+    let approvals: i32 = sqlx::query_scalar("SELECT expire_approvals()")
+        .fetch_one(pool)
+        .await?;
+    Ok(tasks + approvals)
 }
 
 /// A started task, ready to call its agent's model.
@@ -110,6 +116,11 @@ pub struct TaskJob {
     /// Longest the model call may take.
     pub timeout_seconds: u64,
     pub max_attempts: i32,
+    /// The conversation saved when the task last stopped for approval: the
+    /// run goes on from there.
+    pub resume: Option<serde_json::Value>,
+    /// Decisions on its approvals so far: tool key, arguments, approved.
+    pub decisions: Vec<(String, serde_json::Value, bool)>,
 }
 
 fn cut(text: &str, max: usize) -> String {
@@ -307,6 +318,23 @@ pub async fn start(pool: &PgPool, claim: &Claim) -> Result<Option<TaskJob>, Tena
     } else {
         None
     };
+    let resume: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT messages FROM task_checkpoints WHERE tenant_id = $1 AND task_id = $2
+          ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(claim.tenant_id)
+    .bind(claim.task_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let decisions: Vec<(String, serde_json::Value, bool)> = sqlx::query_as(
+        "SELECT tool_key, arguments, status = 'approved' FROM approvals
+          WHERE tenant_id = $1 AND task_id = $2 AND status IN ('approved', 'rejected')
+          ORDER BY requested_at",
+    )
+    .bind(claim.tenant_id)
+    .bind(claim.task_id)
+    .fetch_all(&mut *tx)
+    .await?;
     let session_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO agent_sessions (id, tenant_id, objective_id, task_id, agent_id, agent_version,
@@ -345,6 +373,8 @@ pub async fn start(pool: &PgPool, claim: &Claim) -> Result<Option<TaskJob>, Tena
         tool_ids,
         timeout_seconds: u64::try_from(timeout).unwrap_or(600),
         max_attempts,
+        resume,
+        decisions,
     }))
 }
 
@@ -364,6 +394,18 @@ pub struct TaskOutcome<'a> {
     /// The error may pass (provider busy or down, too slow): try again later.
     pub retryable: bool,
     pub tool_calls: &'a [crate::tool_use::ToolCallRecord],
+    /// The agent stopped to ask a person before a call.
+    pub paused: Option<PauseRequest>,
+}
+
+/// A call waiting for a person's approval, and where the conversation stood.
+#[derive(Clone, Debug)]
+pub struct PauseRequest {
+    pub messages: serde_json::Value,
+    pub tool_id: Uuid,
+    pub tool_key: String,
+    pub tool_name: serde_json::Value,
+    pub arguments: serde_json::Value,
 }
 
 /// What happened to the task.
@@ -373,6 +415,8 @@ pub enum TaskResult {
     /// Tried again later.
     Retrying,
     Failed,
+    /// Waiting for a person's approval.
+    Waiting,
     /// Cancelled or taken over meanwhile; only the usage was kept.
     Dropped,
 }
@@ -454,6 +498,56 @@ pub async fn finish(
         .is_some_and(|(s, t)| s == "running" && *t == Some(claim.lease_token));
     let result = if !current {
         TaskResult::Dropped
+    } else if let Some(pause) = &outcome.paused {
+        let seq: i32 = sqlx::query_scalar(
+            "SELECT coalesce(max(seq), 0) + 1 FROM task_checkpoints
+              WHERE tenant_id = $1 AND task_id = $2",
+        )
+        .bind(claim.tenant_id)
+        .bind(claim.task_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO task_checkpoints (id, tenant_id, objective_id, task_id, session_id, seq,
+                                           kind, messages)
+             VALUES ($1, $2, $3, $4, $5, $6, 'waiting', $7)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(claim.tenant_id)
+        .bind(claim.objective_id)
+        .bind(claim.task_id)
+        .bind(job.session_id)
+        .bind(seq)
+        .bind(&pause.messages)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO approvals (id, tenant_id, objective_id, task_id, tool_id, tool_key,
+                                    tool_name, arguments)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+             ON CONFLICT (task_id) WHERE status = 'pending' DO NOTHING",
+        )
+        .bind(Uuid::now_v7())
+        .bind(claim.tenant_id)
+        .bind(claim.objective_id)
+        .bind(claim.task_id)
+        .bind(pause.tool_id)
+        .bind(&pause.tool_key)
+        .bind(&pause.tool_name)
+        .bind(&pause.arguments)
+        .execute(&mut *tx)
+        .await?;
+        // Asking isn't a failed try.
+        sqlx::query(
+            "UPDATE tasks SET state = 'waiting', attempts = greatest(attempts - 1, 0),
+                    updated_at = now(), lease_until = NULL, lease_token = NULL
+              WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(claim.tenant_id)
+        .bind(claim.task_id)
+        .execute(&mut *tx)
+        .await?;
+        TaskResult::Waiting
     } else if outcome.error.is_none() {
         sqlx::query(
             "UPDATE tasks SET state = 'completed', output = $3, finished_at = now(),
@@ -492,6 +586,7 @@ pub async fn finish(
         TaskResult::Retrying => ("failed", "retry"),
         TaskResult::Failed => ("failed", "failed"),
         TaskResult::Dropped => ("terminated", "dropped"),
+        TaskResult::Waiting => ("paused", "approval"),
     };
     sqlx::query(
         "UPDATE agent_sessions

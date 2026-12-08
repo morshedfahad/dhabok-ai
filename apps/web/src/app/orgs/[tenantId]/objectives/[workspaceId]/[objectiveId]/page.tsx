@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
-import { ObjectiveActions } from "@/components/objectives/objective-actions";
+import { ApprovalActions, ObjectiveActions } from "@/components/objectives/objective-actions";
 import { RefreshWhileActive } from "@/components/workflows/run-actions";
 import { loadForPage } from "@/lib/server-api";
-import type { ObjectiveDetail, PlanTask } from "@/lib/types";
+import type { ApprovalView, ObjectiveDetail, PlanTask } from "@/lib/types";
 
 import { ObjectiveStatusLabel, objectiveErrorKey, taskStateKey } from "../../status";
 
@@ -55,6 +55,11 @@ export default async function ObjectivePage({ params }: { params: Params }) {
       ? t("agentUse", { name: agentName(task.agent.use) })
       : t("agentCreate", { name: task.agent.create.name });
   const credits = (n: number) => format.number(n, { maximumFractionDigits: 2 });
+  const locale = await getLocale();
+  const toolName = (a: ApprovalView) => a.tool_name[locale] ?? a.tool_name.en ?? a.tool_key;
+  const taskTitle = (id: string) => d.tasks.find((x) => x.id === id)?.title ?? "";
+  const when = (iso: string) =>
+    format.dateTime(new Date(iso), { dateStyle: "medium", timeStyle: "short" });
 
   return (
     <div className="flex flex-col gap-6">
@@ -117,6 +122,57 @@ export default async function ObjectivePage({ params }: { params: Params }) {
       {o.status === "confirmed" ? <Alert tone="success">{t("confirmedNote")}</Alert> : null}
       {o.status === "running" ? <Alert tone="info">{t("runningNote")}</Alert> : null}
       {o.status === "waiting" ? <Alert tone="info">{t("waitingNote")}</Alert> : null}
+
+      {d.approvals.length > 0 ? (
+        <section aria-labelledby="approvals-title" className="flex flex-col gap-3">
+          <h2 id="approvals-title" className="text-lg font-semibold">
+            {t("approvals")}
+          </h2>
+          {d.can_decide ? <Alert tone="info">{t("approvalsNote")}</Alert> : null}
+          <ul className="flex flex-col gap-3">
+            {d.approvals.map((a) => (
+              <li key={a.id}>
+                <Card className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="font-semibold break-words">
+                      {t("approvalAsk", { task: taskTitle(a.task_id), tool: toolName(a) })}
+                    </h3>
+                    <span className="text-text-muted text-sm">
+                      {t(`approvalStatus.${a.status}`)}
+                    </span>
+                  </div>
+                  <p className="text-sm">{t("approvalSends")}</p>
+                  <pre className="bg-surface-muted overflow-x-auto rounded p-2 text-xs break-words whitespace-pre-wrap">
+                    {JSON.stringify(a.arguments, null, 2)}
+                  </pre>
+                  {a.status === "pending" ? (
+                    <>
+                      <p className="text-text-muted text-xs">
+                        {t("approvalExpires", { date: when(a.expires_at) })}
+                      </p>
+                      {d.can_decide ? (
+                        <ApprovalActions
+                          tenantId={tenantId}
+                          workspaceId={workspaceId}
+                          objectiveId={o.id}
+                          approval={a}
+                        />
+                      ) : null}
+                    </>
+                  ) : a.decided_by_name ? (
+                    <p className="text-text-muted text-xs">
+                      {t("approvalDecided", {
+                        decision: t(`approvalStatus.${a.status}`),
+                        name: a.decided_by_name,
+                      })}
+                    </p>
+                  ) : null}
+                </Card>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {d.plan ? (
         <section aria-labelledby="plan-title" className="flex flex-col gap-3">

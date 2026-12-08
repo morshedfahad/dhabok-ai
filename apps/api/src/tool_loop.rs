@@ -5,7 +5,8 @@
 //! With tools the model is offered them; each round it may ask for calls,
 //! the server makes them (see `ai::tools::call`) and gives back the results,
 //! until it answers — at most the platform's calls per answer. Usage is
-//! added up over the rounds; every call is kept for the organization.
+//! added up over the rounds; every call is kept for the organization. In a
+//! goal's task, calls to tools that need approval wait for a person.
 
 use admin::ai::ModelTarget;
 use admin::tools::RuntimeTools;
@@ -40,6 +41,33 @@ pub struct Answer {
     pub error: Option<String>,
     pub tools_used: Vec<ToolUsed>,
     pub calls: Vec<ToolCallRecord>,
+}
+
+/// Approvals for a goal's task: tools marked `requires_approval` are only
+/// called once a person approved that exact call.
+#[derive(Debug, Default)]
+pub struct Gate {
+    /// Decisions on earlier requests: tool key, arguments, approved.
+    pub decisions: Vec<(String, Value, bool)>,
+    /// Set when the answer stopped to ask a person.
+    pub paused: Option<Paused>,
+}
+
+/// Where an answer stopped for approval.
+#[derive(Clone, Debug)]
+pub struct Paused {
+    /// The conversation before the round that asked for the call.
+    pub messages: Vec<ai::Message>,
+    pub tool_id: Uuid,
+    pub tool_key: String,
+    pub tool_name: tenancy::modules::Localized,
+    pub arguments: Value,
+}
+
+fn arguments_of(call: &ai::ToolCall) -> Value {
+    serde_json::from_str(&call.function.arguments).unwrap_or_else(
+        |_| json!({ "raw": call.function.arguments.chars().take(2000).collect::<String>() }),
+    )
 }
 
 /// The agent's switched-on tools, ready to call (`None` when it has none).
@@ -94,10 +122,26 @@ fn note_use(used: &mut Vec<ToolUsed>, key: &str, name: &tenancy::modules::Locali
 pub async fn answer(
     ctx: &Context<'_>,
     target: &ModelTarget,
+    request: ai::ChatRequest,
+    tools: Option<&RuntimeTools>,
+    stream: bool,
+    on_text: impl FnMut(&str),
+) -> Answer {
+    answer_gated(ctx, target, request, tools, stream, on_text, None).await
+}
+
+/// [`answer`], where calls to tools that need approval wait for a person:
+/// with a `gate`, such a call is made only when approved; declined, the
+/// model is told so; undecided, the answer stops (error
+/// `approval_needed`) and `gate.paused` says where.
+pub async fn answer_gated(
+    ctx: &Context<'_>,
+    target: &ModelTarget,
     mut request: ai::ChatRequest,
     tools: Option<&RuntimeTools>,
     stream: bool,
     mut on_text: impl FnMut(&str),
+    mut gate: Option<&mut Gate>,
 ) -> Answer {
     let http = ctx.http;
     let mut out = Answer::default();
@@ -162,11 +206,63 @@ pub async fn answer(
             }
             return out;
         }
+        // Nothing in this round is called until every call that needs a
+        // person's approval has it.
+        if let Some(gate) = gate.as_deref_mut() {
+            for call in &c.tool_calls {
+                let Some(tool) = tools
+                    .tools
+                    .iter()
+                    .find(|t| t.def.key == call.function.name && t.requires_approval)
+                else {
+                    continue;
+                };
+                let arguments = arguments_of(call);
+                let decided = gate
+                    .decisions
+                    .iter()
+                    .any(|(k, a, _)| *k == tool.def.key && *a == arguments);
+                if !decided {
+                    gate.paused = Some(Paused {
+                        messages: request.messages.clone(),
+                        tool_id: tool.id,
+                        tool_key: tool.def.key.clone(),
+                        tool_name: tool.name.clone(),
+                        arguments,
+                    });
+                    out.error = Some("approval_needed".into());
+                    return out;
+                }
+            }
+        }
         request
             .messages
             .push(ai::Message::assistant_calls(c.text, c.tool_calls.clone()));
         for call in &c.tool_calls {
-            let result = if made >= tools.max_calls {
+            let declined = gate.as_deref().is_some_and(|g| {
+                let arguments = arguments_of(call);
+                g.decisions
+                    .iter()
+                    .any(|(k, a, ok)| *k == call.function.name && *a == arguments && !ok)
+            });
+            let result = if declined {
+                out.calls.push(ToolCallRecord {
+                    tool_id: tools
+                        .tools
+                        .iter()
+                        .find(|t| t.def.key == call.function.name)
+                        .map(|t| t.id),
+                    tool_key: call.function.name.chars().take(64).collect(),
+                    arguments: arguments_of(call),
+                    error: Some("declined".into()),
+                    http_status: None,
+                    latency_ms: 0,
+                    response_bytes: 0,
+                });
+                "A person declined this call, so it was not made. Go on without it and say \
+                 what could not be done."
+                    .to_owned()
+            } else if made >= tools.max_calls {
                 "No more tool calls are allowed for this answer. Answer with what you have."
                     .to_owned()
             } else {
@@ -190,9 +286,7 @@ async fn run_call(
     google_token: &mut Option<Result<String, &'static str>>,
     out: &mut Answer,
 ) -> String {
-    let arguments: Value = serde_json::from_str(&call.function.arguments).unwrap_or_else(
-        |_| json!({ "raw": call.function.arguments.chars().take(2000).collect::<String>() }),
-    );
+    let arguments = arguments_of(call);
     let Some(tool) = tools.tools.iter().find(|t| t.def.key == call.function.name) else {
         out.calls.push(ToolCallRecord {
             tool_id: None,

@@ -47,6 +47,7 @@ export function ToolForm({ tool, languages }: { tool?: ToolView; languages: Lang
           summary: readLocalized(data, `${p}-summary`, languages),
           description: text("description"),
           enabled: data.get(`${p}-enabled`) === "on",
+          requires_approval: data.get(`${p}-approval`) === "on",
           sort_order: Number(data.get(`${p}-sort`) ?? 0) || 0,
         }
       : {
@@ -64,6 +65,7 @@ export function ToolForm({ tool, languages }: { tool?: ToolView; languages: Lang
           secret_header: header || null,
           secret_value: text("secret") || null,
           enabled: data.get(`${p}-enabled`) === "on",
+          requires_approval: data.get(`${p}-approval`) === "on",
           sort_order: Number(data.get(`${p}-sort`) ?? 0) || 0,
         };
     const ok = await form.submit(() =>
@@ -264,6 +266,18 @@ export function ToolForm({ tool, languages }: { tool?: ToolView; languages: Lang
         <span className="flex flex-col">
           <span className="font-medium">{t("enabled")}</span>
           <span className="text-text-muted text-sm">{t("enabledHint")}</span>
+        </span>
+      </label>
+      <label className="flex items-start gap-3">
+        <input
+          type="checkbox"
+          name={`${p}-approval`}
+          defaultChecked={tool?.requires_approval ?? false}
+          className="mt-1 size-4 accent-[var(--color-primary)]"
+        />
+        <span className="flex flex-col">
+          <span className="font-medium">{t("requiresApproval")}</span>
+          <span className="text-text-muted text-sm">{t("requiresApprovalHint")}</span>
         </span>
       </label>
       <div>

@@ -6907,6 +6907,157 @@ async fn objectives_are_planned_confirmed_and_staffed() {
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(automatic, Some(true));
 
+    // A tool that needs approval: the task stops before the call and saves
+    // where it was; approved, it goes on from there and the call is made;
+    // declined, the agent is told and goes on without it.
+    let site = fake_tool_site().await;
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/tools"),
+            None,
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/tools/settings",
+            Some(json!({ "allowed_domains": ["127.0.0.1"], "max_calls_per_answer": 5, "timeout_seconds": 10, "max_response_kb": 64 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (s, _, weather) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools",
+            Some(json!({
+                "key": "weather", "name": { "en": "Weather" }, "summary": { "en": "Today's weather" },
+                "description": "The weather in a city now.", "method": "GET",
+                "url_template": format!("{site}/weather/{{city}}"),
+                "parameters": [{ "name": "city", "type": "string", "description": "City name", "required": true }],
+                "secret_header": "X-Api-Key", "secret_value": "tool-secret-1", "enabled": true,
+                "requires_approval": true,
+            })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{weather}");
+    assert_eq!(weather["requires_approval"], true);
+    let (s, _, b) = h
+        .send(as_alice(
+            "PUT",
+            &format!("{base}/agents/{researcher}"),
+            Some(
+                json!({ "name": "Researcher", "instructions": "Research.", "role": "Researcher",
+                         "capability_keys": ["research.web"], "tool_ids": [id(&weather)] }),
+            ),
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (_, _, gated) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "WEATHER check for the open day" })),
+        ))
+        .await;
+    let gated_id = gated["objective"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(pass().await, 1);
+    let (s, _, d) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{gated_id}/confirm"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(run().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{gated_id}"), &alice))
+        .await;
+    assert_eq!(d["tasks"][0]["state"], "waiting", "{d}");
+    assert_eq!(d["objective"]["status"], "running");
+    assert_eq!(d["can_decide"], true);
+    let first = d["approvals"][0].clone();
+    assert_eq!(first["status"], "pending", "{d}");
+    assert_eq!(first["tool_key"], "weather");
+    assert_eq!(first["arguments"]["city"], "Dhaka");
+    let gated_count = |sql: &'static str| {
+        let gated_id = gated_id.clone();
+        let owner = h.owner.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(sql)
+                .bind(gated_id)
+                .fetch_one(&owner)
+                .await
+                .unwrap_or_else(|e| panic!("{e}"))
+        }
+    };
+    assert_eq!(
+        gated_count("SELECT count(*) FROM task_checkpoints WHERE objective_id = $1::uuid").await,
+        1
+    );
+    assert_eq!(
+        gated_count("SELECT count(*) FROM tool_calls c JOIN tasks t ON t.id = c.source_id WHERE c.source = 'task' AND t.objective_id = $1::uuid").await,
+        0,
+        "nothing called before approval"
+    );
+    assert_eq!(
+        gated_count("SELECT count(*) FROM agent_sessions WHERE objective_id = $1::uuid AND state = 'paused' AND end_reason = 'approval'").await,
+        1
+    );
+    assert_eq!(run().await, 0, "waits for a person");
+    let decide = |approval: &str, approve: bool| {
+        as_alice(
+            "POST",
+            &format!("{base}/objectives/{gated_id}/approvals/{approval}"),
+            Some(json!({ "approve": approve })),
+        )
+    };
+    let first_id = first["id"].as_str().unwrap_or_default().to_owned();
+    let (s, _, d) = h.send(decide(&first_id, true)).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["tasks"][0]["state"], "queued");
+    let (s, _, b) = h.send(decide(&first_id, false)).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    // Research goes on and calls the tool; the fact check (the same agent)
+    // then asks too.
+    let ran = run().await;
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{gated_id}"), &alice))
+        .await;
+    assert_eq!(ran, 2, "{d}");
+    assert_eq!(d["tasks"][0]["state"], "completed", "{d}");
+    let research = d["tasks"][0]["output"].as_str().unwrap_or_default();
+    assert!(research.contains("temp_c"), "{research}");
+    assert_eq!(d["tasks"][1]["state"], "waiting", "{d}");
+    assert_eq!(
+        gated_count("SELECT count(*) FROM tool_calls c JOIN tasks t ON t.id = c.source_id WHERE c.source = 'task' AND c.status = 'ok' AND t.objective_id = $1::uuid").await,
+        1
+    );
+    let second_id = d["approvals"][1]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let (s, _, _) = h.send(decide(&second_id, false)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(run().await, 2);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{gated_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "completed", "{d}");
+    let check = d["tasks"][1]["output"].as_str().unwrap_or_default();
+    assert!(check.contains("declined"), "{check}");
+    assert_eq!(d["approvals"][1]["status"], "rejected");
+    assert_eq!(
+        d["approvals"][0]["decided_by_name"],
+        d["objective"]["started_by_name"]
+    );
+    assert_eq!(d["can_decide"], false);
+
     // Another organization sees nothing.
     let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
     let (_, _, other) = h

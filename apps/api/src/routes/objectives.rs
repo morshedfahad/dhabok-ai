@@ -8,7 +8,9 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
-use tenancy::objectives::{self, BudgetInput, ObjectiveDetail, ObjectiveInput, ObjectiveList};
+use tenancy::objectives::{
+    self, BudgetInput, DecisionInput, ObjectiveDetail, ObjectiveInput, ObjectiveList,
+};
 use uuid::Uuid;
 
 use crate::auth::{ClientMeta, Limit, RequireSession, auth_state, enforce};
@@ -197,6 +199,36 @@ pub async fn raise_budget(
             tenant_id,
             workspace_id,
             objective_id,
+            &body,
+            &meta.request_meta(),
+        )
+        .await?,
+    ))
+}
+
+/// Approve or decline a call an agent is waiting on; its task goes on.
+#[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/approvals/{approval_id}", tag = "workforce",
+    params(("tenant_id" = Uuid, Path), ("workspace_id" = Uuid, Path), ("objective_id" = Uuid, Path),
+           ("approval_id" = Uuid, Path)),
+    request_body = DecisionInput,
+    responses((status = 200, body = ObjectiveDetail), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope), (status = 409, body = platform_core::ErrorEnvelope)))]
+pub async fn decide(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, workspace_id, objective_id, approval_id)): Path<(Uuid, Uuid, Uuid, Uuid)>,
+    Json(body): Json<DecisionInput>,
+) -> Result<Json<ObjectiveDetail>, ApiError> {
+    let auth = auth_state(&state)?;
+    Ok(Json(
+        objectives::decide(
+            &auth.pool,
+            s.user.id,
+            tenant_id,
+            workspace_id,
+            objective_id,
+            approval_id,
             &body,
             &meta.request_meta(),
         )
