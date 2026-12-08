@@ -23,6 +23,7 @@ const CONFLICTS = [
   "idempotency_key_used",
   "agent_exists",
   "approval_decided",
+  "schedule_limit",
 ] as const;
 export type ObjectiveConflict = (typeof CONFLICTS)[number];
 
@@ -140,6 +141,12 @@ export function ObjectiveActions({
     if (res) router.refresh();
   }
 
+  async function runAgain() {
+    const res = await form.submit(() => apiCall<ObjectiveDetail>("POST", `${base}/again`));
+    if (res?.data)
+      router.push(`/orgs/${tenantId}/objectives/${workspaceId}/${res.data.objective.id}`);
+  }
+
   async function raise(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const res = await budgetForm.submit(() =>
@@ -153,7 +160,8 @@ export function ObjectiveActions({
 
   const conflict = form.error?.code === "conflict" ? objectiveConflict(form.error.details) : null;
   const message = conflict ? t(`conflict.${conflict}`) : form.message;
-  if (!detail.can_confirm && !detail.can_replan && !detail.can_cancel) return null;
+  if (!detail.can_confirm && !detail.can_replan && !detail.can_cancel && !detail.can_run_again)
+    return null;
 
   return (
     <div className="flex flex-col items-start gap-2">
@@ -171,6 +179,11 @@ export function ObjectiveActions({
         {detail.can_cancel ? (
           <Button variant="outline" onClick={() => act("cancel")} disabled={form.pending}>
             {t("cancel")}
+          </Button>
+        ) : null}
+        {detail.can_run_again ? (
+          <Button variant="outline" onClick={runAgain} disabled={form.pending}>
+            {t("runAgain")}
           </Button>
         ) : null}
       </div>

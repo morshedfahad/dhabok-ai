@@ -203,3 +203,28 @@ async fn plan_one(
     out.latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
     out
 }
+
+/// Starts goals for due schedules (up to `max`). Returns how many were due.
+pub async fn schedule_pass(pool: &PgPool, max: i32) -> usize {
+    let claims = match tenancy::objective_schedules::claim(pool, max).await {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!(error = %e, "claiming goal schedules failed");
+            return 0;
+        }
+    };
+    for claim in &claims {
+        match tenancy::objective_schedules::fire(pool, claim).await {
+            Ok(Ok(objective)) => {
+                tracing::info!(schedule = %claim.schedule_id, %objective, "scheduled goal started");
+            }
+            Ok(Err(reason)) => {
+                tracing::info!(schedule = %claim.schedule_id, reason, "scheduled goal not started");
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, schedule = %claim.schedule_id, "goal schedule failed")
+            }
+        }
+    }
+    claims.len()
+}

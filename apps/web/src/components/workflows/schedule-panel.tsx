@@ -53,7 +53,7 @@ export function weekdayName(day: number, locale: string): string {
   return new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(date);
 }
 
-function browserTimeZone(): string {
+export function browserTimeZone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   } catch {
@@ -61,7 +61,7 @@ function browserTimeZone(): string {
   }
 }
 
-function timeZones(current: string): string[] {
+export function timeZones(current: string): string[] {
   let all: string[] = [];
   try {
     all =

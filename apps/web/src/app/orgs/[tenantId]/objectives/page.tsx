@@ -5,9 +5,10 @@ import { getFormatter, getTranslations } from "next-intl/server";
 
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
+import { GoalSchedules } from "@/components/objectives/goal-schedules";
 import { NewObjective } from "@/components/objectives/objective-actions";
 import { apiGet, loadForPage } from "@/lib/server-api";
-import type { ObjectiveList, WorkspaceView } from "@/lib/types";
+import type { GoalScheduleList, ObjectiveList, WorkspaceView } from "@/lib/types";
 
 import { ObjectiveStatusLabel } from "./status";
 
@@ -34,6 +35,9 @@ export default async function ObjectivesPage({
         workspaces.data.map(async (w) => ({
           workspace: w,
           res: await apiGet<ObjectiveList>(`/tenants/${tenantId}/workspaces/${w.id}/objectives`),
+          schedules: await apiGet<GoalScheduleList>(
+            `/tenants/${tenantId}/workspaces/${w.id}/objective-schedules`,
+          ),
         })),
       )
     : [];
@@ -58,7 +62,7 @@ export default async function ObjectivesPage({
       ) : visible.length === 0 ? (
         <p className="text-text-muted">{t("noWorkspaces")}</p>
       ) : (
-        visible.map(({ workspace, res }) => (
+        visible.map(({ workspace, res, schedules }) => (
           <section
             key={workspace.id}
             aria-labelledby={`ws-${workspace.id}`}
@@ -80,6 +84,13 @@ export default async function ObjectivesPage({
                       <NewObjective tenantId={tenantId} workspaceId={workspace.id} />
                     </Card>
                   </details>
+                ) : null}
+                {schedules.ok ? (
+                  <GoalSchedules
+                    tenantId={tenantId}
+                    workspaceId={workspace.id}
+                    list={schedules.data}
+                  />
                 ) : null}
                 {res.data.objectives.length === 0 ? (
                   <p className="text-text-muted">

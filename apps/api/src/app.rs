@@ -368,6 +368,18 @@ fn tenancy_router() -> Router<AppState> {
             post(objectives::decide),
         )
         .route(
+            &format!("{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/again"),
+            post(objectives::again),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/objective-schedules"),
+            get(objectives::list_schedules).post(objectives::create_schedule),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/objective-schedules/{{schedule_id}}"),
+            put(objectives::update_schedule).delete(objectives::remove_schedule),
+        )
+        .route(
             &format!("{T}/workspaces/{{workspace_id}}/workflows"),
             get(workflows::list_workflows).post(workflows::create_workflow),
         )

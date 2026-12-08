@@ -157,6 +157,8 @@ pub struct ObjectiveDetail {
     pub approvals: Vec<ApprovalView>,
     /// The caller may approve or decline pending calls.
     pub can_decide: bool,
+    /// The caller may give the same goal again (it has finished).
+    pub can_run_again: bool,
     /// The caller may confirm the plan now.
     pub can_confirm: bool,
     /// Confirming sets up new agents, which the caller may not do.
@@ -185,14 +187,14 @@ fn invalid(field: &'static str) -> TenancyError {
     TenancyError::field(field, "invalid")
 }
 
-struct Checked {
-    goal: String,
-    autonomy: i16,
-    budget: Option<f64>,
+pub(crate) struct Checked {
+    pub(crate) goal: String,
+    pub(crate) autonomy: i16,
+    pub(crate) budget: Option<f64>,
     idempotency_key: Option<String>,
 }
 
-fn check(input: &ObjectiveInput) -> Result<Checked, TenancyError> {
+pub(crate) fn check(input: &ObjectiveInput) -> Result<Checked, TenancyError> {
     let goal = crate::workflows::plain(&input.goal, GOAL_MAX, "goal")?;
     if goal.is_empty() {
         return Err(TenancyError::field("goal", "required"));
@@ -224,7 +226,7 @@ fn check(input: &ObjectiveInput) -> Result<Checked, TenancyError> {
     })
 }
 
-async fn open(
+pub(crate) async fn open(
     pool: &PgPool,
     actor: Uuid,
     tenant_id: Uuid,
@@ -362,7 +364,7 @@ async fn tasks(
     .collect()
 }
 
-fn own_or_manage(access: &Access, workspace_id: Uuid, started_by: Option<Uuid>) -> bool {
+pub(crate) fn own_or_manage(access: &Access, workspace_id: Uuid, started_by: Option<Uuid>) -> bool {
     access.can_in(Permission::ObjectiveManage, workspace_id)
         || (access.can_in(Permission::ObjectiveRun, workspace_id)
             && started_by == Some(access.user_id))
@@ -453,6 +455,11 @@ async fn detail(
         && plan.as_ref().is_some_and(creates_agents)
         && !access.can_in(Permission::AgentManage, workspace_id);
     Ok(ObjectiveDetail {
+        can_run_again: access.can_in(Permission::ObjectiveRun, workspace_id)
+            && matches!(
+                objective.status.as_str(),
+                "completed" | "failed" | "cancelled"
+            ),
         can_decide: mine
             && matches!(objective.status.as_str(), "running" | "waiting")
             && approvals.iter().any(|a| a.status == "pending"),
@@ -1058,6 +1065,47 @@ pub async fn decide(
     let d = detail(&mut tx, &access, workspace_id, objective_id).await?;
     tx.commit().await?;
     Ok(d)
+}
+
+/// Gives the same goal again, with the same autonomy and budget: a new
+/// objective, planned afresh. The old one and its history stay.
+///
+/// # Errors
+/// As [`create`].
+pub async fn again(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+    objective_id: Uuid,
+    meta: &RequestMeta,
+) -> Result<ObjectiveDetail, TenancyError> {
+    let (mut tx, _) = open(pool, actor, tenant_id, workspace_id).await?;
+    let row: Option<(String, i16, Option<f64>)> = sqlx::query_as(
+        "SELECT goal, autonomy, budget::float8 FROM objectives
+          WHERE tenant_id = $1 AND workspace_id = $2 AND id = $3",
+    )
+    .bind(tenant_id)
+    .bind(workspace_id)
+    .bind(objective_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let (goal, autonomy, budget) = row.ok_or(TenancyError::NotFound)?;
+    create(
+        pool,
+        actor,
+        tenant_id,
+        workspace_id,
+        &ObjectiveInput {
+            goal,
+            autonomy: Some(autonomy),
+            budget,
+            idempotency_key: None,
+        },
+        meta,
+    )
+    .await
 }
 
 /// A new budget for an objective.

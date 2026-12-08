@@ -472,6 +472,7 @@ fn workflows_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Sen
 
 fn planner_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
     Box::pin(async move {
+        dhabok_api::objective_runner::schedule_pass(&s.pool, 20).await;
         next(
             dhabok_api::objective_runner::run_pass(
                 &s.pool,

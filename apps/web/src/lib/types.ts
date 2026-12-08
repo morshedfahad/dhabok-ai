@@ -658,8 +658,35 @@ export interface ObjectiveDetail {
   tasks: TaskView[];
   approvals: ApprovalView[];
   can_decide: boolean;
+  can_run_again: boolean;
   can_confirm: boolean;
   needs_agent_manage: boolean;
   can_cancel: boolean;
   can_replan: boolean;
+}
+
+export interface GoalScheduleView {
+  id: string;
+  goal: string;
+  autonomy: number;
+  budget: number | null;
+  frequency: "hourly" | "daily" | "weekly";
+  minute: number;
+  hour: number;
+  weekday: number;
+  timezone: string;
+  enabled: boolean;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  last_objective_id: string | null;
+  last_objective_status: ObjectiveStatus | null;
+  last_error: string | null;
+  run_as_name: string | null;
+  can_change: boolean;
+}
+
+export interface GoalScheduleList {
+  schedules: GoalScheduleView[];
+  can_add: boolean;
+  max_per_org: number;
 }

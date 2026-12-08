@@ -7366,6 +7366,291 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objective-schedules": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "A workspace's scheduled goals (needs `objective.read`).",
+        "operationId": "list_schedules",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalScheduleList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Schedule a goal: given to the Master AI CEO by itself every hour, day or\nweek, as the caller (needs `objective.run`).",
+        "operationId": "create_schedule",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalScheduleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalScheduleView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objective-schedules/{schedule_id}": {
+      "put": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Change a scheduled goal; from now on it starts as the caller.",
+        "operationId": "update_schedule",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalScheduleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalScheduleView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Remove a scheduled goal. Goals it started stay.",
+        "operationId": "remove_schedule",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives": {
       "get": {
         "tags": [
@@ -7582,6 +7867,100 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/again": {
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Give the same goal again (same autonomy and budget): a new objective,\nplanned afresh (needs `objective.run` and credits).",
+        "operationId": "again",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "objective_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveDetail"
+                }
+              }
+            }
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -11215,6 +11594,191 @@
           }
         }
       },
+      "GoalScheduleInput": {
+        "type": "object",
+        "description": "A scheduled goal, as saved.",
+        "required": [
+          "goal",
+          "frequency",
+          "minute",
+          "timezone"
+        ],
+        "properties": {
+          "autonomy": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 suggest only · 2 plan, then confirm (default) · 3 plan and run\nwithin the budget (which is then required)."
+          },
+          "budget": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "frequency": {
+            "type": "string",
+            "description": "`hourly`, `daily` or `weekly`."
+          },
+          "goal": {
+            "type": "string"
+          },
+          "hour": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0–23 (daily and weekly)."
+          },
+          "minute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0–59."
+          },
+          "timezone": {
+            "type": "string",
+            "description": "An IANA time zone, such as `Asia/Dhaka`."
+          },
+          "weekday": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 Monday … 7 Sunday (weekly)."
+          }
+        }
+      },
+      "GoalScheduleList": {
+        "type": "object",
+        "description": "A workspace's scheduled goals.",
+        "required": [
+          "schedules",
+          "can_add",
+          "max_per_org"
+        ],
+        "properties": {
+          "can_add": {
+            "type": "boolean",
+            "description": "The caller may add one."
+          },
+          "max_per_org": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "schedules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoalScheduleView"
+            }
+          }
+        }
+      },
+      "GoalScheduleView": {
+        "type": "object",
+        "description": "A scheduled goal, as shown.",
+        "required": [
+          "id",
+          "goal",
+          "autonomy",
+          "frequency",
+          "minute",
+          "hour",
+          "weekday",
+          "timezone",
+          "enabled",
+          "can_change"
+        ],
+        "properties": {
+          "autonomy": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "budget": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "can_change": {
+            "type": "boolean",
+            "description": "The caller may change or remove it."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "frequency": {
+            "type": "string"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "hour": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last time didn't start a goal, such as `daily_objective_limit`,\n`insufficient_credits` or `not_allowed`."
+          },
+          "last_objective_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The goal it last started, while it exists."
+          },
+          "last_objective_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_run_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "minute": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "next_run_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it starts next (`None` while switched off)."
+          },
+          "run_as_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Whose access the goals use."
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "weekday": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "GoogleClientInput": {
         "type": "object",
         "description": "Changes to the Google client.",
@@ -12103,6 +12667,7 @@
           "tasks",
           "approvals",
           "can_decide",
+          "can_run_again",
           "can_confirm",
           "needs_agent_manage",
           "can_cancel",
@@ -12136,6 +12701,10 @@
           },
           "can_replan": {
             "type": "boolean"
+          },
+          "can_run_again": {
+            "type": "boolean",
+            "description": "The caller may give the same goal again (it has finished)."
           },
           "issues": {
             "type": "array",
