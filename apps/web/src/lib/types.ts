@@ -553,3 +553,98 @@ export interface AlertsView {
   rules: AlertRule[];
   events: AlertEvent[];
 }
+
+// ---------- AI workforce: objectives ----------
+
+export type ObjectiveStatus =
+  | "planning"
+  | "awaiting_confirmation"
+  | "confirmed"
+  | "running"
+  | "waiting"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface ObjectiveView {
+  id: string;
+  workspace_id: string;
+  goal: string;
+  /** 1 suggest only · 2 plan, then confirm. */
+  autonomy: number;
+  status: ObjectiveStatus;
+  plan_version: number;
+  budget: number | null;
+  spent: number;
+  error_code: string | null;
+  started_by: string | null;
+  started_by_name: string | null;
+  created_at: string;
+  planned_at: string | null;
+  confirmed_at: string | null;
+  finished_at: string | null;
+}
+
+export interface ObjectiveList {
+  objectives: ObjectiveView[];
+  can_run: boolean;
+}
+
+export interface PlanNewAgent {
+  name: string;
+  role: string;
+  goal: string;
+  background: string;
+  capabilities: string[];
+}
+
+export type PlanAgentChoice = { use: string } | { create: PlanNewAgent };
+
+export interface PlanTask {
+  key: string;
+  title: string;
+  instruction: string;
+  agent: PlanAgentChoice;
+  depends_on: string[];
+  capabilities: string[];
+  estimated_credits: number | null;
+}
+
+export interface PlanV1 {
+  version: number;
+  understanding: string;
+  requirements: string[];
+  tasks: PlanTask[];
+  deliverables: string[];
+  risks: string[];
+}
+
+export interface TaskView {
+  id: string;
+  plan_key: string;
+  position: number;
+  title: string;
+  instruction: string;
+  agent_id: string | null;
+  agent_name: string | null;
+  agent_version: number | null;
+  agent_created: boolean;
+  capability_keys: string[];
+  estimated_credits: number | null;
+  state: string;
+  depends_on: string[];
+  output: string | null;
+  error_code: string | null;
+}
+
+export interface ObjectiveDetail {
+  objective: ObjectiveView;
+  plan: PlanV1 | null;
+  issues: { at: string; problem: string }[];
+  agents: { id: string; name: string }[];
+  tasks: TaskView[];
+  can_confirm: boolean;
+  needs_agent_manage: boolean;
+  can_cancel: boolean;
+  can_replan: boolean;
+}

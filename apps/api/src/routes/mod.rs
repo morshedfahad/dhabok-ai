@@ -14,6 +14,7 @@ pub mod health;
 pub mod knowledge;
 pub mod mfa;
 pub mod monitoring;
+pub mod objectives;
 pub mod payments;
 pub mod site;
 pub mod tenancy;

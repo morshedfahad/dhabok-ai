@@ -352,6 +352,10 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
                 10,
             )
             .await;
+            let planned =
+                dhabok_api::objective_runner::run_pass(&pool, &admin_pool, &secrets, &ai_http, 2)
+                    .await;
+            let steps = steps + planned;
             // Busy: straight on; idle: look again in a few seconds.
             next_workflows =
                 tokio::time::Instant::now() + Duration::from_secs(if steps > 0 { 0 } else { 3 });

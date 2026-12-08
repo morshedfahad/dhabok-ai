@@ -327,7 +327,10 @@
     "isDefaultHintEmbedding": "Used to find knowledge by meaning. Changing it makes every document's search data again.",
     "embeddingBadge": "Embedding",
     "priceLineEmbedding": "${input} per million tokens",
-    "noEmbedding": "No embedding model yet: knowledge is found by matching words only."
+    "noEmbedding": "No embedding model yet: knowledge is found by matching words only.",
+    "fallback": "Fallback model",
+    "fallbackHint": "Answers instead when this model is busy or unreachable. Another chat model.",
+    "fallbackNone": "None"
   },
   "agentTemplates": {
     "title": "Agent templates",
@@ -784,6 +787,9 @@
     },
     "tool_ids": {
       "invalid": "Choose up to 10 tools that exist."
+    },
+    "fallback_model_id": {
+      "invalid": "Choose another chat model."
     }
   },
   "credits": {

@@ -17,6 +17,7 @@ describe("orgTabs", () => {
     ]);
     expect(orgTabs("t1", ["module:tools"]).map((t) => t.href)).toEqual(["/orgs/t1/connections"]);
     expect(orgTabs("t1", ["module:workflows"]).map((t) => t.href)).toEqual(["/orgs/t1/workflows"]);
+    expect(orgTabs("t1", ["module:workforce"]).map((t) => t.href)).toEqual(["/orgs/t1/objectives"]);
     expect(orgTabs("t1", ["module:knowledge"]).map((t) => t.href)).toEqual(["/orgs/t1/knowledge"]);
   });
 

@@ -180,7 +180,7 @@ export default async function AiPage() {
                           {t("editModel", { name: m.name })}
                         </summary>
                         <div className="mt-4">
-                          <ModelForm model={m} providers={providers.data} />
+                          <ModelForm model={m} providers={providers.data} models={models.data} />
                         </div>
                       </details>
                     </>
@@ -197,7 +197,7 @@ export default async function AiPage() {
             </summary>
             <Card className="mt-4 flex flex-col gap-4">
               <p className="text-text-muted text-sm">{t("addModelIntro")}</p>
-              <ModelForm providers={providers.data} />
+              <ModelForm providers={providers.data} models={models.data} />
             </Card>
           </details>
         ) : null}

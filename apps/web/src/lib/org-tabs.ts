@@ -6,6 +6,7 @@ const KNOWN = {
   "module:workflows": { path: "/workflows", label: "tabWorkflows" },
   "module:tools": { path: "/connections", label: "tabConnections" },
   "module:monitoring": { path: "/monitoring", label: "tabMonitoring" },
+  "module:workforce": { path: "/objectives", label: "tabWorkforce" },
   members: { path: "/members", label: "tabMembers" },
   modules: { path: "/modules", label: "tabModules" },
   credits: { path: "/credits", label: "tabCredits" },

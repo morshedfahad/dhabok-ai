@@ -24,6 +24,7 @@ pub mod keys {
     pub const WORKFLOWS: &str = "workflows";
     pub const TOOLS: &str = "tools";
     pub const MONITORING: &str = "monitoring";
+    pub const WORKFORCE: &str = "workforce";
 }
 
 /// Text in several languages: language code to text. Readers fall back to

@@ -6,8 +6,8 @@ use utoipa::OpenApi;
 
 use crate::routes::{
     admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, capabilities,
-    connections, credits, health, knowledge, mfa, monitoring, payments, site, tenancy, tools,
-    workflows,
+    connections, credits, health, knowledge, mfa, monitoring, objectives, payments, site, tenancy,
+    tools, workflows,
 };
 
 #[derive(OpenApi)]
@@ -55,6 +55,12 @@ use crate::routes::{
         agents::list_agents,
         agents::create_agent,
         agents::match_agents,
+        objectives::list,
+        objectives::create,
+        objectives::get,
+        objectives::confirm,
+        objectives::cancel,
+        objectives::replan,
         agents::get_agent,
         agents::update_agent,
         agents::agent_versions,
@@ -182,7 +188,7 @@ use crate::routes::{
         (name = "agents", description = "Agents in a workspace, with versioned setups. Needs the organization's agents module."),
         (name = "knowledge", description = "Documents a workspace's agents answer from, with sources."),
         (name = "workflows", description = "A workspace's agents chained into steps; runs are done in the background, step by step."),
-        (name = "workforce", description = "The AI workforce: capabilities agents offer, and matching work to agents."),
+        (name = "workforce", description = "The AI workforce: capabilities agents offer, matching work to agents, and objectives planned by the Master AI CEO."),
         (name = "tools", description = "Web tools agents may call, set up by staff: approved domains only, every call recorded."),
         (name = "monitoring", description = "An organization's runs, their cost and traces, and alerts (never message text)."),
         (name = "credits", description = "Credits pay for AI use: the organization's balance and history, and (staff) the price and adjustments."),

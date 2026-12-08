@@ -1063,34 +1063,158 @@ pub async fn match_agents(
     }
     let limit = input.limit.unwrap_or(5).clamp(1, 20);
     let (mut tx, _) = open(pool, actor, tenant_id, workspace_id).await?;
-    let rows = sqlx::query(
-        "SELECT a.id, a.name, v.role, v.capability_keys, v.kind
-           FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
-          WHERE a.tenant_id = $1 AND a.workspace_id = $2",
-    )
-    .bind(tenant_id)
-    .bind(workspace_id)
-    .fetch_all(&mut *tx)
-    .await?;
+    let candidates = candidates(&mut tx, tenant_id, workspace_id).await?;
     tx.commit().await?;
-    let candidates = rows
-        .iter()
-        .map(|r| {
-            Ok(workforce::matching::Candidate {
-                id: r.try_get("id")?,
-                name: r.try_get("name")?,
-                role: r.try_get("role")?,
-                capability_keys: r.try_get("capability_keys")?,
-                permanent: r.try_get::<String, _>("kind")? == "permanent",
-            })
-        })
-        .collect::<Result<Vec<_>, sqlx::Error>>()?;
     Ok(workforce::matching::rank(
         &needed,
         role.as_deref(),
         &candidates,
         limit,
     ))
+}
+
+/// A workspace's agents as the workforce sees them: current role and
+/// capabilities. Inside the caller's transaction.
+pub(crate) async fn candidates(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+) -> Result<Vec<workforce::matching::Candidate>, sqlx::Error> {
+    sqlx::query(
+        "SELECT a.id, a.name, v.role, v.capability_keys, v.kind
+           FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
+          WHERE a.tenant_id = $1 AND a.workspace_id = $2
+          ORDER BY a.name",
+    )
+    .bind(tenant_id)
+    .bind(workspace_id)
+    .fetch_all(conn)
+    .await?
+    .iter()
+    .map(|r| {
+        Ok(workforce::matching::Candidate {
+            id: r.try_get("id")?,
+            name: r.try_get("name")?,
+            role: r.try_get("role")?,
+            capability_keys: r.try_get("capability_keys")?,
+            permanent: r.try_get::<String, _>("kind")? == "permanent",
+        })
+    })
+    .collect()
+}
+
+/// The instructions the Agent Factory gives an agent it sets up: who it is,
+/// what it is for and what it knows, from the plan's description.
+#[must_use]
+pub fn factory_instructions(new: &workforce::plan::NewAgent) -> String {
+    let mut out = format!("You are {}", new.name.trim());
+    if !new.role.trim().is_empty() {
+        out.push_str(&format!(", {}", new.role.trim()));
+    }
+    out.push('.');
+    if !new.goal.trim().is_empty() {
+        out.push_str(&format!("\n\nYour goal: {}", new.goal.trim()));
+    }
+    if !new.background.trim().is_empty() {
+        out.push_str(&format!("\n\nBackground: {}", new.background.trim()));
+    }
+    out.push_str(
+        "\n\nDo the task you are given carefully and completely. Say clearly what you could not do.",
+    );
+    out
+}
+
+/// The Agent Factory: sets up a new agent for an objective's task, inside
+/// the caller's transaction (the caller has checked `agent.manage` and the
+/// agents module). A name already used gets " 2", " 3", … Returns the id.
+///
+/// # Errors
+/// Validation errors; `Conflict("agent_exists")` when no free name is
+/// found; database errors.
+pub(crate) async fn create_for_objective(
+    tx: &mut Transaction<'static, Postgres>,
+    actor: Uuid,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+    objective_id: Uuid,
+    new: &workforce::plan::NewAgent,
+    meta: &RequestMeta,
+) -> Result<Uuid, TenancyError> {
+    let instructions = factory_instructions(new);
+    let checked = check(&new.name, &new.role, &instructions)?;
+    let prof = check_profile(&Profile {
+        role: new.role.clone(),
+        goal: new.goal.clone(),
+        background: new.background.clone(),
+        capability_keys: new.capabilities.clone(),
+    })?;
+    check_capabilities(&mut *tx, &prof.capability_keys, &[]).await?;
+    let id = Uuid::now_v7();
+    let mut name = checked.name.clone();
+    for n in 2..=20 {
+        let inserted = sqlx::query(
+            "INSERT INTO agents (id, tenant_id, workspace_id, name, description, created_by,
+                                 created_for_objective)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (tenant_id, workspace_id, name) DO NOTHING",
+        )
+        .bind(id)
+        .bind(tenant_id)
+        .bind(workspace_id)
+        .bind(&name)
+        .bind(&checked.description)
+        .bind(actor)
+        .bind(objective_id)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+        if inserted == 1 {
+            insert_version(
+                tx,
+                tenant_id,
+                id,
+                1,
+                &checked.instructions,
+                None,
+                false,
+                &[],
+                &prof,
+                None,
+                None,
+                actor,
+            )
+            .await?;
+            audit::record(
+                tx,
+                Event {
+                    tenant_id,
+                    workspace_id: Some(workspace_id),
+                    actor_user_id: Some(actor),
+                    action: "agent.created",
+                    target_type: "agent",
+                    target_id: Some(id.to_string()),
+                    metadata: json!({
+                        "name": name, "source": "factory", "objective_id": objective_id,
+                        "role": prof.role, "capability_keys": prof.capability_keys,
+                    }),
+                },
+                meta,
+            )
+            .await?;
+            return Ok(id);
+        }
+        let suffix = format!(" {n}");
+        let keep = 100usize.saturating_sub(suffix.chars().count());
+        name = checked
+            .name
+            .chars()
+            .take(keep)
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+            + &suffix;
+    }
+    Err(TenancyError::Conflict("agent_exists"))
 }
 
 #[cfg(test)]

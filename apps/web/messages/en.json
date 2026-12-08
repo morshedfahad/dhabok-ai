@@ -200,7 +200,8 @@
     },
     "viaBundle": "Included in {names}",
     "viaDirect": "Added for your organization",
-    "tabCredits": "Credits"
+    "tabCredits": "Credits",
+    "tabWorkforce": "AI Workforce"
   },
   "agents": {
     "title": "Agents",
@@ -397,13 +398,21 @@
       "too_many": "Choose fewer tools."
     },
     "goal": {
-      "invalid_text": "Use at most 1,000 characters."
+      "invalid_text": "Use at most 1,000 characters.",
+      "invalid": "Keep the goal under 20,000 characters, without unusual hidden characters.",
+      "required": "Describe the goal."
     },
     "background": {
       "invalid_text": "Use at most 2,000 characters."
     },
     "capability_keys": {
       "invalid": "Choose up to 20 capabilities from the list."
+    },
+    "autonomy": {
+      "invalid": "Choose one of the options."
+    },
+    "budget": {
+      "invalid": "Enter a number of credits above 0, or leave it empty."
     }
   },
   "chat": {
@@ -789,5 +798,100 @@
       "http": "HTTP"
     },
     "statusColumn": "Status"
+  },
+  "objectives": {
+    "title": "AI Workforce",
+    "intro": "Give the Master AI CEO a goal. It plans the work from your organization's capabilities and agents, reuses the agents you have, and suggests new ones only where needed. Nothing runs until you confirm the plan.",
+    "notEnabled": "Your organization doesn't have the AI Workforce module yet.",
+    "seeModules": "See modules",
+    "noWorkspaces": "You don't have access to any workspace here.",
+    "newInWorkspace": "New goal in {workspace}",
+    "empty": "No goals yet.",
+    "emptyCanRun": "No goals yet. Describe what you want done, and the Master AI CEO plans it.",
+    "goal": "Goal",
+    "goalHint": "What you want done, in your own words. For example: launch an IELTS writing course for beginners.",
+    "autonomy": "How far it goes",
+    "autonomyHint": "The plan always waits for you first.",
+    "autonomy1": "Suggest a plan only",
+    "autonomy2": "Plan, then I confirm",
+    "budget": "Budget (credits)",
+    "budgetHint": "Optional. Plans over the budget are refused.",
+    "start": "Plan it",
+    "starting": "Starting…",
+    "back": "All goals",
+    "detailTitle": "Goal",
+    "planVersion": "plan {version}",
+    "spentNoBudget": "{spent} credits used",
+    "spentOfBudget": "{spent} of {budget} credits used",
+    "startedBy": "Started by {name}, {date}",
+    "formerMember": "a former member",
+    "planningNow": "The Master AI CEO is planning. This page updates by itself.",
+    "reviewPlan": "Read the plan. Confirming sets up any new agents and registers the tasks.",
+    "suggestOnly": "This goal was for a suggestion only. Start a new goal to carry it out.",
+    "needsAgentManage": "The plan sets up new agents, which needs someone who can manage agents.",
+    "confirmedNote": "Plan confirmed. The agents are ready and the tasks are registered. Running tasks comes in a later update.",
+    "plan": "Plan",
+    "requirements": "Requirements",
+    "deliverables": "Deliverables",
+    "risks": "Risks",
+    "tasks": "Tasks",
+    "agentUse": "Agent: {name}",
+    "agentCreate": "New agent: {name} (an existing agent with the same capabilities is used instead, if there is one)",
+    "agentGone": "Agent removed",
+    "agentCreated": "set up for this goal",
+    "agentReused": "existing agent",
+    "after": "After: {tasks}",
+    "noDependencies": "Can start first",
+    "estimate": "about {credits} credits",
+    "confirm": "Confirm plan",
+    "replan": "Plan again",
+    "cancel": "Cancel goal",
+    "cancelConfirm": "Cancel this goal and its open tasks?",
+    "status": {
+      "planning": "Planning",
+      "awaiting_confirmation": "Waiting for you",
+      "confirmed": "Confirmed",
+      "running": "Running",
+      "waiting": "Waiting",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "taskState": {
+      "registered": "Registered",
+      "queued": "Queued",
+      "starting": "Starting",
+      "running": "Running",
+      "waiting": "Waiting",
+      "suspended": "Paused",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "terminated": "Stopped"
+    },
+    "error": {
+      "plan_rejected": "The Master AI CEO couldn't make a usable plan. Try rewording the goal, or plan again.",
+      "no_model": "No AI model is set up yet. Ask the platform team.",
+      "insufficient_credits": "Your organization ran out of credits.",
+      "module_not_enabled": "The AI Workforce module was switched off.",
+      "rate_limited": "The AI provider was busy. Plan again in a few minutes.",
+      "unavailable": "The AI provider couldn't be reached. Plan again in a few minutes.",
+      "key_rejected": "The AI provider refused the platform's key. Ask the platform team.",
+      "deployment_not_found": "The AI model isn't available. Ask the platform team.",
+      "rejected": "The AI provider refused the request.",
+      "bad_response": "The AI provider's answer couldn't be read. Plan again.",
+      "other": "Planning failed."
+    },
+    "conflict": {
+      "too_many_planning": "Three goals are being planned already. Wait for one to finish.",
+      "daily_objective_limit": "Your organization reached today's limit of goals.",
+      "not_awaiting_confirmation": "This plan isn't waiting for confirmation any more.",
+      "suggest_only": "This goal was for a suggestion only.",
+      "plan_outdated": "Agents or capabilities in this plan changed. Plan again.",
+      "objective_finished": "This goal has already finished.",
+      "cannot_replan": "This goal can't be planned again now.",
+      "idempotency_key_used": "That request was already used in another workspace.",
+      "agent_exists": "An agent with that name already exists."
+    }
   }
 }

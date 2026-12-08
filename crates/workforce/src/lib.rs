@@ -1,10 +1,13 @@
 //! The AI workforce (docs/workforce).
 //!
-//! Phase 3: capability keys and matching agents to the capabilities a piece of
-//! work needs. No business type, department or role is known here: they are
-//! data. Later phases add planning and the task runtime.
+//! Capability keys and matching agents to the capabilities a piece of work
+//! needs (Phase 3); the Master AI CEO's plan format, its checks and what the
+//! planner model is told (Phase 4). No business type, department or role is
+//! known here: they are data. Later phases add the task runtime.
 
 pub mod matching;
+pub mod plan;
+pub mod planner;
 
 /// Most capabilities on one agent version (matches the database check).
 pub const MAX_AGENT_CAPABILITIES: usize = 20;
