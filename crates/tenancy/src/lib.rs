@@ -23,6 +23,7 @@ pub mod knowledge;
 pub mod members;
 pub mod modules;
 pub mod monitoring;
+pub mod objective_schedules;
 pub mod objectives;
 pub mod payments;
 pub mod slug;

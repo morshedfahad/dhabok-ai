@@ -8,6 +8,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
+use tenancy::objective_schedules::{self, GoalScheduleInput, GoalScheduleList, GoalScheduleView};
 use tenancy::objectives::{
     self, BudgetInput, DecisionInput, ObjectiveDetail, ObjectiveInput, ObjectiveList,
 };
@@ -234,4 +235,134 @@ pub async fn decide(
         )
         .await?,
     ))
+}
+
+/// Give the same goal again (same autonomy and budget): a new objective,
+/// planned afresh (needs `objective.run` and credits).
+#[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/again", tag = "workforce",
+    params(("tenant_id" = Uuid, Path), ("workspace_id" = Uuid, Path), ("objective_id" = Uuid, Path)),
+    responses((status = 201, body = ObjectiveDetail), (status = 402, body = platform_core::ErrorEnvelope),
+              (status = 403, body = platform_core::ErrorEnvelope), (status = 404, body = platform_core::ErrorEnvelope),
+              (status = 409, body = platform_core::ErrorEnvelope), (status = 429, body = platform_core::ErrorEnvelope)))]
+pub async fn again(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, workspace_id, objective_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    enforce(
+        auth,
+        &[Limit {
+            key: format!("objective:{}", s.user.id),
+            max: 30,
+            window: HOUR,
+        }],
+    )
+    .await?;
+    let d = objectives::again(
+        &auth.pool,
+        s.user.id,
+        tenant_id,
+        workspace_id,
+        objective_id,
+        &meta.request_meta(),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(d)).into_response())
+}
+
+/// A workspace's scheduled goals (needs `objective.read`).
+#[utoipa::path(get, path = "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objective-schedules", tag = "workforce",
+    params(("tenant_id" = Uuid, Path), ("workspace_id" = Uuid, Path)),
+    responses((status = 200, body = GoalScheduleList), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope)))]
+pub async fn list_schedules(
+    State(state): State<AppState>,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, workspace_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<GoalScheduleList>, ApiError> {
+    let auth = auth_state(&state)?;
+    Ok(Json(
+        objective_schedules::list(&auth.pool, s.user.id, tenant_id, workspace_id).await?,
+    ))
+}
+
+/// Schedule a goal: given to the Master AI CEO by itself every hour, day or
+/// week, as the caller (needs `objective.run`).
+#[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objective-schedules", tag = "workforce",
+    params(("tenant_id" = Uuid, Path), ("workspace_id" = Uuid, Path)), request_body = GoalScheduleInput,
+    responses((status = 201, body = GoalScheduleView), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope), (status = 409, body = platform_core::ErrorEnvelope),
+              (status = 422, body = platform_core::ErrorEnvelope)))]
+pub async fn create_schedule(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, workspace_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<GoalScheduleInput>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    let v = objective_schedules::create(
+        &auth.pool,
+        s.user.id,
+        tenant_id,
+        workspace_id,
+        &body,
+        &meta.request_meta(),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(v)).into_response())
+}
+
+/// Change a scheduled goal; from now on it starts as the caller.
+#[utoipa::path(put, path = "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objective-schedules/{schedule_id}", tag = "workforce",
+    params(("tenant_id" = Uuid, Path), ("workspace_id" = Uuid, Path), ("schedule_id" = Uuid, Path)),
+    request_body = GoalScheduleInput,
+    responses((status = 200, body = GoalScheduleView), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope), (status = 422, body = platform_core::ErrorEnvelope)))]
+pub async fn update_schedule(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, workspace_id, schedule_id)): Path<(Uuid, Uuid, Uuid)>,
+    Json(body): Json<GoalScheduleInput>,
+) -> Result<Json<GoalScheduleView>, ApiError> {
+    let auth = auth_state(&state)?;
+    Ok(Json(
+        objective_schedules::update(
+            &auth.pool,
+            s.user.id,
+            tenant_id,
+            workspace_id,
+            schedule_id,
+            &body,
+            &meta.request_meta(),
+        )
+        .await?,
+    ))
+}
+
+/// Remove a scheduled goal. Goals it started stay.
+#[utoipa::path(delete, path = "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objective-schedules/{schedule_id}", tag = "workforce",
+    params(("tenant_id" = Uuid, Path), ("workspace_id" = Uuid, Path), ("schedule_id" = Uuid, Path)),
+    responses((status = 204), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope)))]
+pub async fn remove_schedule(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, workspace_id, schedule_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<StatusCode, ApiError> {
+    let auth = auth_state(&state)?;
+    objective_schedules::remove(
+        &auth.pool,
+        s.user.id,
+        tenant_id,
+        workspace_id,
+        schedule_id,
+        &meta.request_meta(),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

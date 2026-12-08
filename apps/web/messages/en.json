@@ -820,6 +820,21 @@
     "budget": "Budget (credits)",
     "budgetHint": "Optional. Plans over the budget are refused.",
     "start": "Plan it",
+    "goalSchedules": "Scheduled goals",
+    "goalSchedulesIntro": "Give a goal to the Master AI CEO by itself every hour, day or week. Each goal starts with the access of whoever last saved the schedule; with “Plan and run within the budget” it runs without asking.",
+    "noGoalSchedules": "No scheduled goals yet.",
+    "lastGoal": "Last goal: {status}",
+    "openLastGoal": "Open it",
+    "startsAs": "Starts as {name}",
+    "scheduleBudget": "budget {budget} credits",
+    "scheduleError": {
+      "daily_objective_limit": "The last time was skipped: your organization reached today's limit of goals.",
+      "too_many_planning": "The last time was skipped: too many goals were being planned.",
+      "insufficient_credits": "The last time was skipped: your organization ran out of credits.",
+      "module_not_enabled": "The last time was skipped: the AI Workforce module is off.",
+      "not_allowed": "The last time was skipped: the person it starts as can no longer start goals here. Save it again.",
+      "other": "The last time was skipped."
+    },
     "starting": "Starting…",
     "back": "All goals",
     "detailTitle": "Goal",
@@ -868,6 +883,7 @@
     "replan": "Plan again",
     "cancel": "Cancel goal",
     "cancelConfirm": "Cancel this goal and its open tasks?",
+    "runAgain": "Run again",
     "newBudget": "New budget (credits)",
     "raiseBudget": "Set budget",
     "status": {
@@ -919,7 +935,8 @@
       "cannot_replan": "This goal can't be planned again now.",
       "idempotency_key_used": "That request was already used in another workspace.",
       "agent_exists": "An agent with that name already exists.",
-      "approval_decided": "Someone already decided this."
+      "approval_decided": "Someone already decided this.",
+      "schedule_limit": "Your organization already has as many scheduled goals as it may."
     }
   }
 }

@@ -7058,6 +7058,82 @@ async fn objectives_are_planned_confirmed_and_staffed() {
     );
     assert_eq!(d["can_decide"], false);
 
+    // Run again: the same goal, planned afresh; the old one stays.
+    let (s, _, again) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{oid}/again"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{again}");
+    assert_ne!(again["objective"]["id"], json!(oid));
+    assert_eq!(again["objective"]["goal"], "Launch an IELTS course");
+    assert_eq!(again["objective"]["budget"], 50.0);
+    assert_eq!(again["objective"]["status"], "planning");
+
+    // Scheduled goals: checked, started by the worker when due (once per
+    // time), as the member who saved the schedule.
+    let schedules = format!("{base}/objective-schedules");
+    let schedule = |extra: Value| {
+        let mut body = json!({ "goal": "Write the weekly enrollment report", "frequency": "daily",
+                               "minute": 30, "hour": 9, "timezone": "Asia/Dhaka" });
+        if let (Some(b), Some(e)) = (body.as_object_mut(), extra.as_object()) {
+            b.extend(e.clone());
+        }
+        as_alice("POST", &schedules, Some(body))
+    };
+    let (s, _, b) = h.send(schedule(json!({ "autonomy": 3 }))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert!(b.to_string().contains("budget"), "{b}");
+    let (s, _, b) = h.send(schedule(json!({ "timezone": "Mars/Base" }))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert!(b.to_string().contains("timezone"), "{b}");
+    let (s, _, sched) = h
+        .send(schedule(json!({ "autonomy": 3, "budget": 20 })))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{sched}");
+    assert_eq!(sched["can_change"], true);
+    assert!(sched["next_run_at"].is_string(), "{sched}");
+    let sched_id = id(&sched);
+    let fire = || dhabok_api::objective_runner::schedule_pass(&h.pool, 10);
+    assert_eq!(fire().await, 0, "not due yet");
+    sqlx::query(
+        "UPDATE objective_schedules SET next_run_at = now() - interval '1 second' WHERE id = $1::uuid",
+    )
+    .bind(&sched_id)
+    .execute(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(fire().await, 1);
+    assert_eq!(fire().await, 0, "once per time");
+    let (_, _, list) = h.send(get(&schedules, &alice)).await;
+    assert_eq!(list["can_add"], true, "{list}");
+    let started = list["schedules"][0]["last_objective_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(!started.is_empty(), "{list}");
+    assert_eq!(list["schedules"][0]["last_objective_status"], "planning");
+    let from_schedule: Option<Uuid> =
+        sqlx::query_scalar("SELECT schedule_id FROM objectives WHERE id = $1::uuid")
+            .bind(&started)
+            .fetch_one(&h.owner)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(from_schedule.map(|u| u.to_string()), Some(sched_id.clone()));
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{started}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["autonomy"], 3, "{d}");
+    assert_eq!(d["objective"]["budget"], 20.0);
+    let (s, _, _) = h
+        .send(as_alice("DELETE", &format!("{schedules}/{sched_id}"), None))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, list) = h.send(get(&schedules, &alice)).await;
+    assert_eq!(list["schedules"], json!([]), "{list}");
+
     // Another organization sees nothing.
     let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
     let (_, _, other) = h
@@ -7081,7 +7157,9 @@ async fn objectives_are_planned_confirmed_and_staffed() {
             .unwrap_or_else(|e| panic!("{e}"));
         sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM objectives) + (SELECT count(*) FROM tasks)
-                  + (SELECT count(*) FROM agent_sessions) + (SELECT count(*) FROM task_events)",
+                  + (SELECT count(*) FROM agent_sessions) + (SELECT count(*) FROM task_events)
+                  + (SELECT count(*) FROM approvals) + (SELECT count(*) FROM task_checkpoints)
+                  + (SELECT count(*) FROM objective_schedules)",
         )
         .fetch_one(&mut *tx)
         .await

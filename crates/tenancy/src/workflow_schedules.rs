@@ -103,22 +103,43 @@ struct Checked {
     timezone: String,
 }
 
-async fn check(conn: &mut sqlx::PgConnection, s: &ScheduleInput) -> Result<Checked, TenancyError> {
-    let input = plain(&s.input, INPUT_MAX, "input")?;
+/// When a schedule runs, checked: only what the frequency uses is kept, so
+/// equal schedules look equal.
+pub(crate) struct Timing {
+    pub frequency: &'static str,
+    pub minute: i32,
+    pub hour: i32,
+    pub weekday: i32,
+    pub timezone: String,
+}
+
+/// Checks when a schedule runs.
+///
+/// # Errors
+/// Validation errors (`frequency`, `minute`, `hour`, `weekday`,
+/// `timezone`); database errors.
+pub(crate) async fn timing(
+    conn: &mut sqlx::PgConnection,
+    frequency: &str,
+    minute: i32,
+    hour: i32,
+    weekday: i32,
+    timezone: &str,
+) -> Result<Timing, TenancyError> {
     let frequency = FREQUENCIES
         .into_iter()
-        .find(|f| *f == s.frequency)
+        .find(|f| *f == frequency)
         .ok_or_else(|| TenancyError::field("frequency", "invalid"))?;
-    if !(0..=59).contains(&s.minute) {
+    if !(0..=59).contains(&minute) {
         return Err(TenancyError::field("minute", "invalid"));
     }
-    if !(0..=23).contains(&s.hour) {
+    if !(0..=23).contains(&hour) {
         return Err(TenancyError::field("hour", "invalid"));
     }
-    if !(1..=7).contains(&s.weekday) {
+    if !(1..=7).contains(&weekday) {
         return Err(TenancyError::field("weekday", "invalid"));
     }
-    let tz = s.timezone.trim();
+    let tz = timezone.trim();
     let known: bool = !tz.is_empty()
         && tz.len() <= 64
         && sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1)")
@@ -128,14 +149,25 @@ async fn check(conn: &mut sqlx::PgConnection, s: &ScheduleInput) -> Result<Check
     if !known {
         return Err(TenancyError::field("timezone", "invalid"));
     }
-    // Only what the frequency uses is kept, so equal schedules look equal.
+    Ok(Timing {
+        frequency,
+        minute,
+        hour: if frequency == "hourly" { 0 } else { hour },
+        weekday: if frequency == "weekly" { weekday } else { 1 },
+        timezone: tz.to_owned(),
+    })
+}
+
+async fn check(conn: &mut sqlx::PgConnection, s: &ScheduleInput) -> Result<Checked, TenancyError> {
+    let input = plain(&s.input, INPUT_MAX, "input")?;
+    let t = timing(conn, &s.frequency, s.minute, s.hour, s.weekday, &s.timezone).await?;
     Ok(Checked {
         input,
-        frequency,
-        minute: s.minute,
-        hour: if frequency == "hourly" { 0 } else { s.hour },
-        weekday: if frequency == "weekly" { s.weekday } else { 1 },
-        timezone: tz.to_owned(),
+        frequency: t.frequency,
+        minute: t.minute,
+        hour: t.hour,
+        weekday: t.weekday,
+        timezone: t.timezone,
     })
 }
 
@@ -463,7 +495,7 @@ pub async fn claim(pool: &PgPool, limit: i32) -> Result<Vec<ScheduleClaim>, Tena
 }
 
 /// The reason kept on a schedule when a time couldn't start a run.
-fn reason(err: &TenancyError) -> &'static str {
+pub(crate) fn reason(err: &TenancyError) -> &'static str {
     match err {
         TenancyError::Conflict(code) => code,
         TenancyError::InsufficientCredits => "insufficient_credits",
