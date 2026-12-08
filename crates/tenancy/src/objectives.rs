@@ -5,8 +5,8 @@
 //! (its capabilities and the workspace's agents), checks it and stores it.
 //! The person reads the plan and confirms it: the Agent Factory reuses an
 //! existing agent for each task where one offers the needed capabilities,
-//! and sets up a new agent only where none does; the tasks are registered.
-//! Running them comes in a later phase. Nothing about any business is known
+//! and sets up a new agent only where none does; the tasks are registered
+//! and the objective runs ([`crate::tasks`]). Nothing about any business is known
 //! here: capabilities, agents and plans are data.
 //!
 //! Needs the `workforce` module; `objective.read` in the workspace to look,
@@ -730,8 +730,9 @@ pub async fn confirm(
         }
         ids.insert(t.key.clone(), id);
     }
+    // Running from now: tasks that wait for nothing are queued for the worker.
     sqlx::query(
-        "UPDATE objectives SET status = 'confirmed', confirmed_at = now(), confirmed_by = $3,
+        "UPDATE objectives SET status = 'running', confirmed_at = now(), confirmed_by = $3,
                 updated_at = now()
           WHERE tenant_id = $1 AND id = $2",
     )
@@ -740,6 +741,11 @@ pub async fn confirm(
     .bind(actor)
     .execute(&mut *tx)
     .await?;
+    sqlx::query("SELECT settle_objective($1, $2)")
+        .bind(tenant_id)
+        .bind(objective_id)
+        .execute(&mut *tx)
+        .await?;
     reused.sort_unstable();
     reused.dedup();
     audit::record(
@@ -763,7 +769,8 @@ pub async fn confirm(
     Ok(d)
 }
 
-/// Cancels an objective that hasn't finished, and its open tasks.
+/// Cancels an objective that hasn't finished, its open tasks and their
+/// sessions (a task being run is dropped when its call returns).
 ///
 /// # Errors
 /// `NotFound`, `Forbidden`, `ModuleNotEnabled`, `Conflict("objective_finished")`.
@@ -788,6 +795,14 @@ pub async fn cancel(
                 lease_until = NULL, lease_token = NULL
           WHERE tenant_id = $1 AND objective_id = $2
             AND state NOT IN ('completed', 'failed', 'cancelled', 'terminated')",
+    )
+    .bind(tenant_id)
+    .bind(objective_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE agent_sessions SET state = 'cancelled', end_reason = 'cancelled', ended_at = now()
+          WHERE tenant_id = $1 AND objective_id = $2 AND state = 'running'",
     )
     .bind(tenant_id)
     .bind(objective_id)

@@ -26,6 +26,7 @@ pub mod monitoring;
 pub mod objectives;
 pub mod payments;
 pub mod slug;
+pub mod tasks;
 pub mod teams;
 pub mod tenants;
 pub mod tool_use;
