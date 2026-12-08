@@ -1327,7 +1327,7 @@ mod tests {
         for bad in [
             ObjectiveInput {
                 goal: "x".into(),
-                autonomy: Some(3),
+                autonomy: Some(4),
                 ..Default::default()
             },
             ObjectiveInput {
@@ -1343,6 +1343,24 @@ mod tests {
         ] {
             assert_eq!(code(check(&bad)).1, "invalid");
         }
+        // Running without asking needs a budget.
+        assert_eq!(
+            code(check(&ObjectiveInput {
+                goal: "x".into(),
+                autonomy: Some(3),
+                ..Default::default()
+            })),
+            ("budget", "required")
+        );
+        assert!(
+            check(&ObjectiveInput {
+                goal: "x".into(),
+                autonomy: Some(3),
+                budget: Some(10.0),
+                ..Default::default()
+            })
+            .is_ok()
+        );
         assert_eq!(
             code(check(&ObjectiveInput {
                 goal: "a\u{0}b".into(),
