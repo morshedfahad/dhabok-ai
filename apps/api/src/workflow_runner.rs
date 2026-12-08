@@ -83,8 +83,26 @@ pub async fn schedule_pass(pool: &PgPool, max: i32) -> usize {
     claims.len()
 }
 
-fn retryable(code: &str) -> bool {
+pub(crate) fn retryable(code: &str) -> bool {
     matches!(code, "unavailable" | "rate_limited")
+}
+
+/// The switched-on fallback of a model, if it has one.
+pub(crate) async fn fallback(
+    admin_pool: &PgPool,
+    secrets: &SecretBox,
+    model_id: uuid::Uuid,
+) -> Option<admin::ai::RuntimeTarget> {
+    let mut conn = admin_pool
+        .acquire()
+        .await
+        .map_err(|e| tracing::error!(error = %e, "database unavailable"))
+        .ok()?;
+    admin::ai::fallback_target(&mut conn, secrets, model_id)
+        .await
+        .map_err(|e| tracing::error!(error = %e, "loading the fallback model failed"))
+        .ok()
+        .flatten()
 }
 
 async fn run_step(
@@ -164,10 +182,41 @@ async fn run_step(
                 actor,
                 tenant_id: claim.tenant_id,
             };
-            let answer =
-                crate::tool_loop::answer(&ctx, &t.target, request, tools.as_ref(), false, |_| {})
+            let answer = crate::tool_loop::answer(
+                &ctx,
+                &t.target,
+                request.clone(),
+                tools.as_ref(),
+                false,
+                |_| {},
+            )
+            .await;
+            // Busy or unreachable: the model's fallback answers, if it has one.
+            let fallback =
+                if answer.error.as_deref().is_some_and(retryable) && answer.text.is_empty() {
+                    fallback(admin_pool, secrets, t.target.model_id).await
+                } else {
+                    None
+                };
+            match fallback {
+                Some(f) => {
+                    let request = ai::ChatRequest {
+                        max_output_tokens: f.max_output_tokens,
+                        ..request
+                    };
+                    let answer = crate::tool_loop::answer(
+                        &ctx,
+                        &f.target,
+                        request,
+                        tools.as_ref(),
+                        false,
+                        |_| {},
+                    )
                     .await;
-            (answer, Some(t.target.model_id))
+                    (answer, Some(f.target.model_id))
+                }
+                None => (answer, Some(t.target.model_id)),
+            }
         }
     };
     let crate::tool_loop::Answer {

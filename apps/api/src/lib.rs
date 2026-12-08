@@ -5,6 +5,7 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod knowledge_vectors;
+pub mod objective_runner;
 pub mod openapi;
 pub mod request_context;
 pub mod routes;

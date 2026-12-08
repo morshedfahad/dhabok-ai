@@ -18,6 +18,7 @@ export const adminFieldCodes: FieldCodes = {
   input_price: ["invalid"],
   output_price: ["invalid"],
   max_output_tokens: ["invalid"],
+  fallback_model_id: ["invalid"],
   credits_per_usd: ["invalid"],
   file_types: ["invalid"],
   max_file_mb: ["invalid"],

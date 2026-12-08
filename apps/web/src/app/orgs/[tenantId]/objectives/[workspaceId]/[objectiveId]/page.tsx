@@ -1,0 +1,204 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { getFormatter, getTranslations } from "next-intl/server";
+
+import { Alert } from "@dhabok/ui/alert";
+import { Card } from "@dhabok/ui/card";
+import { ObjectiveActions } from "@/components/objectives/objective-actions";
+import { RefreshWhileActive } from "@/components/workflows/run-actions";
+import { loadForPage } from "@/lib/server-api";
+import type { ObjectiveDetail, PlanTask } from "@/lib/types";
+
+import { ObjectiveStatusLabel, objectiveErrorKey, taskStateKey } from "../../status";
+
+export const dynamic = "force-dynamic";
+
+type Params = Promise<{ tenantId: string; workspaceId: string; objectiveId: string }>;
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations("objectives");
+  return { title: t("detailTitle") };
+}
+
+function List({ title, items }: { title: string; items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      <h3 className="font-semibold">{title}</h3>
+      <ul className="list-disc ps-5 text-sm">
+        {items.map((item, i) => (
+          <li key={i} className="break-words">
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+export default async function ObjectivePage({ params }: { params: Params }) {
+  const { tenantId, workspaceId, objectiveId } = await params;
+  const t = await getTranslations("objectives");
+  const te = await getTranslations("errors");
+  const format = await getFormatter();
+  const here = `/orgs/${tenantId}/objectives/${workspaceId}/${objectiveId}`;
+  const res = await loadForPage<ObjectiveDetail>(
+    `/tenants/${tenantId}/workspaces/${workspaceId}/objectives/${objectiveId}`,
+    here,
+  );
+  if (!res.ok) return <Alert tone="danger">{te("generic")}</Alert>;
+  const d = res.data;
+  const o = d.objective;
+  const agentName = (id: string) => d.agents.find((a) => a.id === id)?.name ?? t("agentGone");
+  const who = (task: PlanTask) =>
+    "use" in task.agent
+      ? t("agentUse", { name: agentName(task.agent.use) })
+      : t("agentCreate", { name: task.agent.create.name });
+  const credits = (n: number) => format.number(n, { maximumFractionDigits: 2 });
+
+  return (
+    <div className="flex flex-col gap-6">
+      <RefreshWhileActive active={o.status === "planning"} />
+      <div className="flex flex-col gap-2">
+        <Link
+          href={`/orgs/${tenantId}/objectives`}
+          className="text-primary text-sm underline-offset-4 hover:underline"
+        >
+          {t("back")}
+        </Link>
+        <h1 className="text-xl font-semibold">{t("detailTitle")}</h1>
+        <p className="text-sm" aria-live="polite">
+          <ObjectiveStatusLabel status={o.status} />
+          {o.plan_version > 0 ? ` · ${t("planVersion", { version: o.plan_version })}` : ""}
+          {" · "}
+          {o.budget === null
+            ? t("spentNoBudget", { spent: credits(o.spent) })
+            : t("spentOfBudget", { spent: credits(o.spent), budget: credits(o.budget) })}
+        </p>
+        <p className="text-text-muted text-sm">
+          {t("startedBy", {
+            name: o.started_by_name ?? t("formerMember"),
+            date: format.dateTime(new Date(o.created_at), {
+              dateStyle: "medium",
+              timeStyle: "short",
+            }),
+          })}
+        </p>
+        <ObjectiveActions tenantId={tenantId} workspaceId={workspaceId} detail={d} />
+      </div>
+
+      <Card>
+        <p className="break-words whitespace-pre-wrap">{o.goal}</p>
+      </Card>
+
+      {o.status === "planning" ? <Alert tone="info">{t("planningNow")}</Alert> : null}
+      {o.status === "failed" ? (
+        <Alert tone="danger">
+          {t(objectiveErrorKey(o.error_code))}
+          {d.issues.length > 0 ? (
+            <ul className="mt-2 list-disc ps-5 text-sm">
+              {d.issues.slice(0, 10).map((i, n) => (
+                <li key={n} className="break-words">
+                  {i.at}: {i.problem}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </Alert>
+      ) : null}
+      {o.status === "awaiting_confirmation" ? (
+        <Alert tone="info">
+          {o.autonomy < 2 ? t("suggestOnly") : t("reviewPlan")}
+          {d.needs_agent_manage ? ` ${t("needsAgentManage")}` : ""}
+        </Alert>
+      ) : null}
+      {o.status === "confirmed" ? <Alert tone="success">{t("confirmedNote")}</Alert> : null}
+
+      {d.plan ? (
+        <section aria-labelledby="plan-title" className="flex flex-col gap-3">
+          <h2 id="plan-title" className="text-lg font-semibold">
+            {t("plan")}
+          </h2>
+          <Card className="flex flex-col gap-4">
+            {d.plan.understanding ? (
+              <p className="break-words whitespace-pre-wrap">{d.plan.understanding}</p>
+            ) : null}
+            <List title={t("requirements")} items={d.plan.requirements} />
+            <List title={t("deliverables")} items={d.plan.deliverables} />
+            <List title={t("risks")} items={d.plan.risks} />
+          </Card>
+          {d.tasks.length === 0 ? (
+            <ol className="flex flex-col gap-3">
+              {d.plan.tasks.map((task, n) => (
+                <li key={task.key}>
+                  <Card className="flex flex-col gap-2">
+                    <h3 className="font-semibold break-words">
+                      {n + 1}. {task.title}
+                    </h3>
+                    <p className="text-sm">{who(task)}</p>
+                    <p className="text-text-muted text-sm break-words whitespace-pre-wrap">
+                      {task.instruction}
+                    </p>
+                    <p className="text-text-muted text-xs">
+                      {task.depends_on.length > 0
+                        ? t("after", { tasks: task.depends_on.join(", ") })
+                        : t("noDependencies")}
+                      {task.estimated_credits !== null
+                        ? ` · ${t("estimate", { credits: credits(task.estimated_credits) })}`
+                        : ""}
+                      {task.capabilities.length > 0 ? ` · ${task.capabilities.join(", ")}` : ""}
+                    </p>
+                  </Card>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+        </section>
+      ) : null}
+
+      {d.tasks.length > 0 ? (
+        <section aria-labelledby="tasks-title" className="flex flex-col gap-3">
+          <h2 id="tasks-title" className="text-lg font-semibold">
+            {t("tasks")}
+          </h2>
+          <ol className="flex flex-col gap-3">
+            {d.tasks.map((task) => (
+              <li key={task.id}>
+                <Card className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="font-semibold break-words">
+                      {task.position}. {task.title}
+                    </h3>
+                    <span className="text-text-muted text-sm">{t(taskStateKey(task.state))}</span>
+                  </div>
+                  <p className="text-sm">
+                    {task.agent_id ? (
+                      <Link
+                        href={`/orgs/${tenantId}/agents/${workspaceId}/${task.agent_id}`}
+                        className="text-primary underline-offset-4 hover:underline"
+                      >
+                        {task.agent_name}
+                      </Link>
+                    ) : (
+                      t("agentGone")
+                    )}
+                    {" · "}
+                    {task.agent_created ? t("agentCreated") : t("agentReused")}
+                  </p>
+                  <p className="text-text-muted text-sm break-words whitespace-pre-wrap">
+                    {task.instruction}
+                  </p>
+                  {task.depends_on.length > 0 ? (
+                    <p className="text-text-muted text-xs">
+                      {t("after", { tasks: task.depends_on.join(", ") })}
+                    </p>
+                  ) : null}
+                </Card>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ) : null}
+    </div>
+  );
+}

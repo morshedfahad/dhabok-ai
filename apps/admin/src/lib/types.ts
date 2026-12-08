@@ -214,6 +214,8 @@ export interface ModelView {
   sort_order: number;
   /** `chat` (agents' replies) or `embedding` (knowledge search). */
   kind: string;
+  /** Answers instead when this model is busy or unreachable. */
+  fallback_model_id: string | null;
   usage: {
     calls: number;
     errors: number;

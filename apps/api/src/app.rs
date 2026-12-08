@@ -18,7 +18,7 @@ use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
     auth as auth_routes, capabilities, connections, credits, health, knowledge, mfa, monitoring,
-    payments, site, tenancy, tools, workflows,
+    objectives, payments, site, tenancy, tools, workflows,
 };
 use crate::state::AppState;
 
@@ -336,6 +336,26 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/knowledge/{{document_id}}/file"),
             get(knowledge::download_document),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/objectives"),
+            get(objectives::list).post(objectives::create),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}"),
+            get(objectives::get),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/confirm"),
+            post(objectives::confirm),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/cancel"),
+            post(objectives::cancel),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/replan"),
+            post(objectives::replan),
         )
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/workflows"),

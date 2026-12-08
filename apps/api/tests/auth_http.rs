@@ -1847,7 +1847,14 @@ async fn modules_bundles_and_entitlements() {
         .unwrap_or_default();
     assert_eq!(
         keys,
-        ["agents", "knowledge", "workflows", "tools", "monitoring"]
+        [
+            "agents",
+            "knowledge",
+            "workflows",
+            "tools",
+            "monitoring",
+            "workforce"
+        ]
     );
     assert_eq!(body["modules"][0]["enabled"], false);
     assert_eq!(body["modules"][0]["name"]["bn-BD"], "এজেন্ট");
@@ -2090,6 +2097,62 @@ const FAKE_AZURE_KEY: &str = "fakefakefakefake";
 
 /// A stand-in for Azure OpenAI's v1 chat completions: checks the key and
 /// answers with fixed usage. Deployment `missing` answers 404.
+/// The planner's answer: a plan for the goal in the user message. The goal
+/// decides: "BUSY" makes every model but `backup` busy; "BADPLAN" names an
+/// unknown capability the first time and is fixed when told; "NOPLAN" never
+/// is. The plan uses the agent called Researcher, asks for a "Fact checker"
+/// offering what Researcher offers (the factory reuses Researcher) and a
+/// new "Copywriter".
+fn fake_plan(body: &Value) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    let messages = body["messages"].as_array().cloned().unwrap_or_default();
+    let prompt = messages
+        .get(1)
+        .and_then(|m| m["content"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    if prompt.contains("BUSY") && body["model"] != "backup" {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            axum::Json(json!({ "error": { "code": "429" } })),
+        )
+            .into_response();
+    }
+    let retry = messages.len() > 2;
+    let researcher = prompt
+        .lines()
+        .find(|l| l.contains("| Researcher |"))
+        .and_then(|l| l.trim_start_matches("- ").split(" | ").next())
+        .unwrap_or("00000000-0000-0000-0000-000000000000")
+        .to_owned();
+    let bad = prompt.contains("NOPLAN") || (prompt.contains("BADPLAN") && !retry);
+    let write_caps = if bad {
+        json!(["no.such"])
+    } else {
+        json!(["content.write"])
+    };
+    let plan = json!({
+        "version": 1, "understanding": "Launch the course", "requirements": ["A landing page"],
+        "tasks": [
+            { "key": "research", "title": "Research the market", "instruction": "Find what students need.",
+              "agent": { "use": researcher }, "capabilities": ["research.web"], "estimated_credits": 1 },
+            { "key": "check", "title": "Check the facts", "instruction": "Check the findings.",
+              "agent": { "create": { "name": "Fact checker", "role": "Researcher", "capabilities": ["research.web"] } },
+              "depends_on": ["research"], "estimated_credits": 1 },
+            { "key": "write", "title": "Write the page", "instruction": "Write the landing page.",
+              "agent": { "create": { "name": "Copywriter", "role": "Copywriter", "goal": "Clear pages",
+                                     "capabilities": write_caps } },
+              "depends_on": ["research", "check"], "estimated_credits": 2 }
+        ],
+        "deliverables": ["Landing page"], "risks": []
+    });
+    axum::Json(json!({
+        "choices": [{ "message": { "role": "assistant", "content": format!("```json\n{plan}\n```") }, "finish_reason": "stop" }],
+        "usage": { "prompt_tokens": 300, "completion_tokens": 200 }
+    }))
+    .into_response()
+}
+
 async fn fake_azure() -> String {
     use axum::routing::post as axum_post;
     async fn chat(
@@ -2143,6 +2206,12 @@ async fn fake_azure() -> String {
             ]
             .concat();
             return ([("content-type", "text/event-stream")], sse).into_response();
+        }
+        if body["messages"][0]["content"]
+            .as_str()
+            .is_some_and(|c| c.contains("Master AI CEO"))
+        {
+            return fake_plan(&body);
         }
         if body["max_completion_tokens"] != 1024 {
             // Workflow steps: the last message decides. "BUSY" makes the
@@ -6321,5 +6390,355 @@ async fn capabilities_agent_profiles_and_matching() {
         ))
         .await;
     assert!(audit.to_string().contains(&ielts_id), "{audit}");
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn objectives_are_planned_confirmed_and_staffed() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "IELTS School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let base = format!("/api/v1/tenants/{tenant}/workspaces/{ws}");
+
+    // Hidden until staff enable the module.
+    let (s, _, _) = h.send(get(&format!("{base}/objectives"), &alice)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    for module in ["agents", "workforce"] {
+        let (s, _, b) = h
+            .send(admin(
+                "PUT",
+                &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+                None,
+            ))
+            .await;
+        assert!(s.is_success(), "{b}");
+    }
+
+    // A default model that is busy for "BUSY" goals, with a fallback.
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    let model = |deployment: &str, default: bool| {
+        json!({
+            "provider_id": id(&provider), "deployment": deployment, "name": deployment,
+            "enabled": true, "is_default": default, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })
+    };
+    let (_, _, main) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("gpt-5-mini", true)),
+        ))
+        .await;
+    let (_, _, backup) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("backup", false)),
+        ))
+        .await;
+    let mut with_fallback = model("gpt-5-mini", true);
+    with_fallback["fallback_model_id"] = json!(id(&main));
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/ai/models/{}", id(&main)),
+            Some(with_fallback.clone()),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "not itself");
+    with_fallback["fallback_model_id"] = json!(id(&backup));
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/ai/models/{}", id(&main)),
+            Some(with_fallback),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, m) = h
+        .send(admin(
+            "GET",
+            &format!("/api/v1/admin/ai/models/{}", id(&main)),
+            None,
+        ))
+        .await;
+    assert_eq!(m["fallback_model_id"], json!(id(&backup)), "{m}");
+
+    let (s, _, researcher) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/agents"),
+            Some(
+                json!({ "name": "Researcher", "instructions": "Research.", "role": "Researcher",
+                         "capability_keys": ["research.web"] }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{researcher}");
+    let researcher = id(&researcher);
+
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
+    let pass =
+        || dhabok_api::objective_runner::run_pass(&h.pool, &h.admin_pool, &secrets, &http, 5);
+
+    // Input is checked.
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": " " })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, _) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "x", "autonomy": 4 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A goal is planned in the background.
+    let (s, _, o) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(
+                json!({ "goal": "Launch an IELTS course", "budget": 50, "idempotency_key": "k1" }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{o}");
+    assert_eq!(o["objective"]["status"], "planning");
+    assert_eq!(o["can_confirm"], false);
+    let oid = o["objective"]["id"].as_str().unwrap_or_default().to_owned();
+    // The same key gives the same objective.
+    let (_, _, again) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "Something else", "idempotency_key": "k1" })),
+        ))
+        .await;
+    assert_eq!(again["objective"]["id"], json!(oid));
+
+    assert_eq!(pass().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{oid}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "awaiting_confirmation", "{d}");
+    assert_eq!(d["objective"]["plan_version"], 1);
+    assert_eq!(d["plan"]["tasks"].as_array().map_or(0, Vec::len), 3, "{d}");
+    assert_eq!(d["plan"]["tasks"][0]["agent"]["use"], json!(researcher));
+    assert_eq!(d["agents"][0]["name"], "Researcher");
+    assert_eq!(d["can_confirm"], true);
+    assert!(d["objective"]["spent"].as_f64().unwrap_or(0.0) > 0.0, "{d}");
+
+    // Confirming: the factory reuses Researcher for the fact check and sets
+    // up a Copywriter; the tasks are registered in dependency order.
+    let (s, _, d) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{oid}/confirm"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["objective"]["status"], "confirmed");
+    let tasks = d["tasks"].as_array().cloned().unwrap_or_default();
+    assert_eq!(tasks.len(), 3);
+    assert_eq!(tasks[0]["plan_key"], "research");
+    assert_eq!(tasks[1]["agent_id"], json!(researcher), "{d}");
+    assert_eq!(tasks[1]["agent_created"], false);
+    assert_eq!(tasks[2]["agent_name"], "Copywriter");
+    assert_eq!(tasks[2]["agent_created"], true);
+    assert_eq!(tasks[2]["depends_on"], json!(["check", "research"]));
+    assert!(tasks.iter().all(|t| t["state"] == "registered"));
+    let (s, _, _) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{oid}/confirm"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (_, _, agents) = h.send(get(&format!("{base}/agents"), &alice)).await;
+    let names: Vec<&str> = agents["agents"]
+        .as_array()
+        .or_else(|| agents.as_array())
+        .map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect())
+        .unwrap_or_default();
+    assert!(names.contains(&"Copywriter"), "{agents}");
+    assert!(!names.contains(&"Fact checker"), "{agents}");
+    let provenance: Option<Uuid> = sqlx::query_scalar(
+        "SELECT created_for_objective FROM agents WHERE name = 'Copywriter' AND tenant_id = $1::uuid",
+    )
+    .bind(&tenant)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(provenance.map(|u| u.to_string()), Some(oid.clone()));
+
+    // A refused plan is sent back once with the problems, then accepted.
+    let (_, _, bad) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "BADPLAN launch" })),
+        ))
+        .await;
+    let bad_id = bad["objective"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(pass().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{bad_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "awaiting_confirmation", "{d}");
+    let tokens: i32 = sqlx::query_scalar(
+        "SELECT input_tokens FROM ai_usage WHERE purpose = 'planner' AND source_id = $1::uuid",
+    )
+    .bind(&bad_id)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(tokens, 600, "both calls are counted");
+
+    // A plan that stays wrong fails, with the reasons.
+    let (_, _, never) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "NOPLAN launch" })),
+        ))
+        .await;
+    let never_id = never["objective"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(pass().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{never_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "failed", "{d}");
+    assert_eq!(d["objective"]["error_code"], "plan_rejected");
+    assert!(
+        d["issues"]
+            .to_string()
+            .contains("unknown capability no.such"),
+        "{d}"
+    );
+    assert_eq!(d["can_replan"], true);
+    let (s, _, d) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{never_id}/replan"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["objective"]["status"], "planning");
+    let (s, _, d) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{never_id}/cancel"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["objective"]["status"], "cancelled");
+    assert_eq!(pass().await, 0, "nothing left to plan");
+
+    // A busy model: its fallback answers.
+    let (_, _, busy) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "BUSY launch" })),
+        ))
+        .await;
+    let busy_id = busy["objective"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(pass().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{busy_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "awaiting_confirmation", "{d}");
+    let used: Uuid = sqlx::query_scalar(
+        "SELECT model_id FROM ai_usage WHERE purpose = 'planner' AND source_id = $1::uuid",
+    )
+    .bind(&busy_id)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(used.to_string(), id(&backup));
+
+    // Another organization sees nothing.
+    let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
+    let (_, _, other) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Other" })),
+            &bob,
+            Some(&bob_csrf),
+        ))
+        .await;
+    let other = id(&other);
+    let (s, _, _) = h.send(get(&format!("{base}/objectives/{oid}"), &bob)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let visible: i64 = {
+        let mut tx = h.pool.begin().await.unwrap_or_else(|e| panic!("{e}"));
+        sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+            .bind(&other)
+            .execute(&mut *tx)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+        sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM objectives) + (SELECT count(*) FROM tasks)",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"))
+    };
+    assert_eq!(visible, 0);
     h.drop().await;
 }

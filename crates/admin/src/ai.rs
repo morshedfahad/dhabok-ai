@@ -329,6 +329,8 @@ pub struct ModelView {
     pub usage: UsageSummary,
     /// `chat` (agents' replies) or `embedding` (knowledge search).
     pub kind: String,
+    /// Answers instead when this model is busy or unreachable.
+    pub fallback_model_id: Option<Uuid>,
 }
 
 /// Totals for the last 30 days.
@@ -362,6 +364,10 @@ pub struct ModelInput {
     /// `chat` or `embedding`. Set on create; ignored on update.
     #[serde(default = "chat_kind")]
     pub kind: String,
+    /// A model of the same kind that answers when this one is busy or
+    /// unreachable.
+    #[serde(default)]
+    pub fallback_model_id: Option<Uuid>,
 }
 
 fn chat_kind() -> String {
@@ -443,6 +449,7 @@ fn model_view(r: &sqlx::postgres::PgRow) -> Result<ModelView, sqlx::Error> {
             cost_usd: r.try_get(16)?,
         },
         kind: r.try_get(17)?,
+        fallback_model_id: r.try_get(18)?,
     })
 }
 
@@ -454,7 +461,7 @@ macro_rules! model_select {
                     m.max_output_tokens, m.sort_order,
                     count(u.id), count(u.id) FILTER (WHERE u.status = 'error'),
                     coalesce(sum(u.input_tokens), 0)::bigint, coalesce(sum(u.output_tokens), 0)::bigint,
-                    trim_scale(coalesce(sum(u.cost_usd), 0))::text, m.kind
+                    trim_scale(coalesce(sum(u.cost_usd), 0))::text, m.kind, m.fallback_model_id
                FROM ai_models m
                JOIN ai_providers p ON p.id = m.provider_id
                LEFT JOIN ai_usage u ON u.model_id = m.id AND u.created_at > now() - interval '30 days' ",
@@ -495,6 +502,31 @@ pub async fn get_model(
         .fetch_optional(conn)
         .await?;
     Ok(model_view(&row.ok_or(AdminError::NotFound)?)?)
+}
+
+/// A fallback is another model of the same kind.
+async fn check_fallback(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    kind: &str,
+    fallback: Option<Uuid>,
+) -> Result<(), AdminError> {
+    let Some(f) = fallback else {
+        return Ok(());
+    };
+    let ok: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM ai_models WHERE id = $1 AND id <> $2 AND kind = $3)",
+    )
+    .bind(f)
+    .bind(id)
+    .bind(kind)
+    .fetch_one(&mut **tx)
+    .await?;
+    if ok {
+        Ok(())
+    } else {
+        Err(invalid("fallback_model_id"))
+    }
 }
 
 /// Each kind of model has its own default.
@@ -548,14 +580,15 @@ pub async fn create_model(
         return Err(AdminError::Conflict("deployment_taken"));
     }
     let id = Uuid::now_v7();
+    check_fallback(tx, id, &input.kind, input.fallback_model_id).await?;
     if input.is_default {
         clear_default(tx, id, &input.kind).await?;
     }
     sqlx::query(
         "INSERT INTO ai_models (id, provider_id, deployment, name, enabled, is_default,
                                 input_price, output_price, max_output_tokens, sort_order, updated_by,
-                                kind)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9, $10, $11, $12)",
+                                kind, fallback_model_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9, $10, $11, $12, $13)",
     )
     .bind(id)
     .bind(provider_id)
@@ -569,6 +602,7 @@ pub async fn create_model(
     .bind(input.sort_order)
     .bind(access.user_id)
     .bind(&input.kind)
+    .bind(input.fallback_model_id)
     .execute(&mut **tx)
     .await?;
     audit::record(
@@ -582,6 +616,7 @@ pub async fn create_model(
             "enabled": input.enabled, "is_default": input.is_default,
             "input_price": checked.input_price, "output_price": checked.output_price,
             "max_output_tokens": input.max_output_tokens,
+            "fallback_model_id": input.fallback_model_id,
         }),
         meta,
     )
@@ -611,13 +646,14 @@ pub async fn update_model(
     .fetch_optional(&mut **tx)
     .await?;
     let before = before.ok_or(AdminError::NotFound)?;
+    check_fallback(tx, id, &before.4, input.fallback_model_id).await?;
     if input.is_default {
         clear_default(tx, id, &before.4).await?;
     }
     sqlx::query(
         "UPDATE ai_models SET name = $2, enabled = $3, is_default = $4, input_price = $5::numeric,
                 output_price = $6::numeric, max_output_tokens = $7, sort_order = $8,
-                updated_at = now(), updated_by = $9
+                updated_at = now(), updated_by = $9, fallback_model_id = $10
           WHERE id = $1",
     )
     .bind(id)
@@ -629,6 +665,7 @@ pub async fn update_model(
     .bind(input.max_output_tokens)
     .bind(input.sort_order)
     .bind(access.user_id)
+    .bind(input.fallback_model_id)
     .execute(&mut **tx)
     .await?;
     audit::record(
@@ -643,6 +680,7 @@ pub async fn update_model(
             "input_price": { "from": before.2, "to": checked.input_price },
             "output_price": { "from": before.3, "to": checked.output_price },
             "max_output_tokens": input.max_output_tokens,
+            "fallback_model_id": input.fallback_model_id,
         }),
         meta,
     )
@@ -706,6 +744,37 @@ pub async fn runtime_target(
     .bind(model_id)
     .fetch_optional(conn)
     .await?;
+    open_runtime(row, secrets)
+}
+
+/// The switched-on fallback of a chat model, opened like
+/// [`runtime_target`]. `None` when it has none (or it is switched off).
+///
+/// # Errors
+/// `Conflict` (`key_unreadable`); database errors.
+pub async fn fallback_target(
+    conn: &mut PgConnection,
+    secrets: &SecretBox,
+    model_id: Uuid,
+) -> Result<Option<RuntimeTarget>, AdminError> {
+    let row: Option<RuntimeRow> = sqlx::query_as(
+        "SELECT f.id, p.id, f.deployment, f.name, f.max_output_tokens,
+                p.endpoint, p.api_version, p.key_sealed
+           FROM ai_models m
+           JOIN ai_models f ON f.id = m.fallback_model_id
+           JOIN ai_providers p ON p.id = f.provider_id
+          WHERE m.id = $1 AND f.enabled AND p.enabled AND f.kind = 'chat'",
+    )
+    .bind(model_id)
+    .fetch_optional(conn)
+    .await?;
+    open_runtime(row, secrets)
+}
+
+fn open_runtime(
+    row: Option<RuntimeRow>,
+    secrets: &SecretBox,
+) -> Result<Option<RuntimeTarget>, AdminError> {
     let Some((model_id, provider_id, deployment, name, max, endpoint, api_version, sealed)) = row
     else {
         return Ok(None);

@@ -7366,6 +7366,479 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "A workspace's objectives, newest first (needs `objective.read`).",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Give the Master AI CEO a goal (needs `objective.run` and credits). It is\nplanned in the background: the objective is `planning` until the plan is\nready (`awaiting_confirmation`) or planning failed.",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectiveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveDetail"
+                }
+              }
+            }
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "One objective with its plan and tasks (needs `objective.read`).",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "objective_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/cancel": {
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Cancel an objective that hasn't finished, and its open tasks.",
+        "operationId": "cancel",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "objective_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/confirm": {
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Accept the plan: the Agent Factory reuses existing agents where they\noffer the needed capabilities, sets up new ones otherwise (needs\n`agent.manage`), and the tasks are registered.",
+        "operationId": "confirm",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "objective_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/replan": {
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Ask the Master AI CEO for a new plan (before confirming, or after\nplanning failed).",
+        "operationId": "replan",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "objective_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveDetail"
+                }
+              }
+            }
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/teams": {
       "get": {
         "tags": [
@@ -8834,6 +9307,38 @@
             "description": "`active` or `disabled`."
           }
         }
+      },
+      "AgentChoice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "An existing agent of the workspace, by id.",
+            "required": [
+              "use"
+            ],
+            "properties": {
+              "use": {
+                "type": "string",
+                "format": "uuid",
+                "description": "An existing agent of the workspace, by id."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A new agent configuration. Before it is created, existing agents\noffering the same capabilities are reused (the Agent Factory).",
+            "required": [
+              "create"
+            ],
+            "properties": {
+              "create": {
+                "$ref": "#/components/schemas/NewAgent",
+                "description": "A new agent configuration. Before it is created, existing agents\noffering the same capabilities are reused (the Agent Factory)."
+              }
+            }
+          }
+        ],
+        "description": "Which agent does a task: an existing one, or a new configuration."
       },
       "AgentInput": {
         "allOf": [
@@ -10585,6 +11090,22 @@
           }
         }
       },
+      "Issue": {
+        "type": "object",
+        "description": "Why a plan was refused: where (`tasks[2].depends_on`) and what.",
+        "required": [
+          "at",
+          "problem"
+        ],
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "problem": {
+            "type": "string"
+          }
+        }
+      },
       "KnowledgeRules": {
         "type": "object",
         "description": "Upload rules, from the `knowledge` setting (Admin Portal).",
@@ -10927,6 +11448,14 @@
           "enabled": {
             "type": "boolean"
           },
+          "fallback_model_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A model of the same kind that answers when this one is busy or\nunreachable."
+          },
           "input_price": {
             "type": "string",
             "description": "Decimal string, US dollars per million tokens."
@@ -11041,6 +11570,14 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "fallback_model_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Answers instead when this model is busy or unreachable."
           },
           "id": {
             "type": "string",
@@ -11249,6 +11786,248 @@
           "key": {
             "type": "string",
             "description": "`workspaces`, `members`, `modules`, `audit`, or `module:<key>`."
+          }
+        }
+      },
+      "NewAgent": {
+        "type": "object",
+        "description": "A new agent configuration proposed by the planner.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "background": {
+            "type": "string"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "goal": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      },
+      "ObjectiveDetail": {
+        "type": "object",
+        "description": "One objective with its plan and tasks.",
+        "required": [
+          "objective",
+          "issues",
+          "agents",
+          "tasks",
+          "can_confirm",
+          "needs_agent_manage",
+          "can_cancel",
+          "can_replan"
+        ],
+        "properties": {
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanAgent"
+            },
+            "description": "Existing agents the plan uses, by id."
+          },
+          "can_cancel": {
+            "type": "boolean"
+          },
+          "can_confirm": {
+            "type": "boolean",
+            "description": "The caller may confirm the plan now."
+          },
+          "can_replan": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "description": "Why the planner's last answer was refused (when planning failed)."
+          },
+          "needs_agent_manage": {
+            "type": "boolean",
+            "description": "Confirming sets up new agents, which the caller may not do."
+          },
+          "objective": {
+            "$ref": "#/components/schemas/ObjectiveView"
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlanV1",
+                "description": "The checked plan, once there is one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskView"
+            }
+          }
+        }
+      },
+      "ObjectiveInput": {
+        "type": "object",
+        "description": "A new objective.",
+        "required": [
+          "goal"
+        ],
+        "properties": {
+          "autonomy": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 suggest only · 2 plan, then confirm (default)."
+          },
+          "budget": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Most credits the work may use; omit for none."
+          },
+          "goal": {
+            "type": "string"
+          },
+          "idempotency_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sending the same key again returns the objective already started."
+          }
+        }
+      },
+      "ObjectiveList": {
+        "type": "object",
+        "description": "A workspace's objectives (the last 50) and what the caller may do.",
+        "required": [
+          "objectives",
+          "can_run"
+        ],
+        "properties": {
+          "can_run": {
+            "type": "boolean"
+          },
+          "objectives": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObjectiveView"
+            }
+          }
+        }
+      },
+      "ObjectiveView": {
+        "type": "object",
+        "description": "An objective, as listed.",
+        "required": [
+          "id",
+          "workspace_id",
+          "goal",
+          "autonomy",
+          "status",
+          "plan_version",
+          "spent",
+          "created_at"
+        ],
+        "properties": {
+          "autonomy": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 suggest only · 2 plan, then a person confirms."
+          },
+          "budget": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Credits; `None`: no budget."
+          },
+          "confirmed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plan_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "planned_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "spent": {
+            "type": "number",
+            "format": "double",
+            "description": "Credits used so far (planning included)."
+          },
+          "started_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "started_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`planning`, `awaiting_confirmation`, `confirmed`, `running`, `waiting`,\n`completed`, `failed` or `cancelled`."
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -11468,6 +12247,65 @@
           "sort_order": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "PlanAgent": {
+        "type": "object",
+        "description": "An agent a plan names, with what is known of it now.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PlanV1": {
+        "type": "object",
+        "description": "A plan, as the planner writes it and as it is stored once checked.",
+        "required": [
+          "tasks"
+        ],
+        "properties": {
+          "deliverables": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "requirements": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "risks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskSpec"
+            }
+          },
+          "understanding": {
+            "type": "string",
+            "description": "The goal, restated."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -12911,6 +13749,149 @@
           }
         }
       },
+      "TaskSpec": {
+        "type": "object",
+        "description": "One task of a plan.",
+        "required": [
+          "key",
+          "title",
+          "instruction",
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentChoice"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Capability keys the task needs."
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Keys of tasks that must finish first."
+          },
+          "estimated_credits": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The planner's guess of the credits it will use."
+          },
+          "instruction": {
+            "type": "string",
+            "description": "What the agent is asked to do."
+          },
+          "key": {
+            "type": "string",
+            "description": "Short id, unique in the plan, used by `depends_on`."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "TaskView": {
+        "type": "object",
+        "description": "A registered task.",
+        "required": [
+          "id",
+          "plan_key",
+          "position",
+          "title",
+          "instruction",
+          "agent_created",
+          "capability_keys",
+          "state",
+          "depends_on"
+        ],
+        "properties": {
+          "agent_created": {
+            "type": "boolean",
+            "description": "The factory set the agent up for this task (otherwise it reused one)."
+          },
+          "agent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`None` when the agent was removed since."
+          },
+          "agent_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "capability_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "depends_on": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Keys of the tasks it waits for."
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "estimated_credits": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "instruction": {
+            "type": "string"
+          },
+          "output": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "plan_key": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "type": "string",
+            "description": "One of the ten task states; `registered` until tasks run."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
       "TeamView": {
         "type": "object",
         "required": [
@@ -14303,7 +15284,7 @@
     },
     {
       "name": "workforce",
-      "description": "The AI workforce: capabilities agents offer, and matching work to agents."
+      "description": "The AI workforce: capabilities agents offer, matching work to agents, and objectives planned by the Master AI CEO."
     },
     {
       "name": "tools",

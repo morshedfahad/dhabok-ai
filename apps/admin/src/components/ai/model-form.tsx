@@ -14,7 +14,16 @@ import { adminFieldCodes } from "@/lib/field-codes";
 import type { ModelView, ProviderView } from "@/lib/types";
 
 /** Add a provider's deployment as a model, or change a model's settings. */
-export function ModelForm({ model, providers }: { model?: ModelView; providers: ProviderView[] }) {
+export function ModelForm({
+  model,
+  providers,
+  models = [],
+}: {
+  model?: ModelView;
+  providers: ProviderView[];
+  /** Every model, for choosing a fallback. */
+  models?: ModelView[];
+}) {
   const t = useTranslations("ai");
   const router = useRouter();
   const form = useApiForm({ fieldCodes: adminFieldCodes });
@@ -22,6 +31,7 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
   const [kind, setKind] = useState(model?.kind ?? "chat");
   const embedding = kind === "embedding";
   const p = model ? `model-${model.id}` : "model-new";
+  const fallbacks = models.filter((m) => m.kind === "chat" && m.id !== model?.id);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -39,6 +49,7 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
         ? (model?.max_output_tokens ?? 4000)
         : Number(formString(data, `${p}-max`)) || 0,
       sort_order: Number(formString(data, `${p}-sort`)) || 0,
+      fallback_model_id: embedding ? null : formString(data, `${p}-fallback`) || null,
     };
     const ok = await form.submit(() =>
       model
@@ -154,6 +165,22 @@ export function ModelForm({ model, providers }: { model?: ModelView; providers: 
           defaultValue={model?.sort_order ?? 0}
         />
       </div>
+      {embedding ? null : (
+        <SelectField
+          id={`${p}-fallback`}
+          label={t("fallback")}
+          hint={t("fallbackHint")}
+          defaultValue={model?.fallback_model_id ?? ""}
+          error={form.fieldError("fallback_model_id")}
+        >
+          <option value="">{t("fallbackNone")}</option>
+          {fallbacks.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name} ({m.deployment})
+            </option>
+          ))}
+        </SelectField>
+      )}
       <label className="flex items-start gap-3">
         <input
           type="checkbox"
