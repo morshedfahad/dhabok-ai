@@ -372,6 +372,21 @@ export interface ToolView {
   updated_at: string;
 }
 
+export interface CapabilityView {
+  id: string;
+  /** e.g. `content.write`; never changes. */
+  key: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  tool_ids: string[];
+  requires_approval: boolean;
+  status: "active" | "archived";
+  sort_order: number;
+  /** Agents (current setups) offering it, across organizations. */
+  agent_count: number;
+  updated_at: string;
+}
+
 export interface ToolSettings {
   allowed_domains: string[];
   max_calls_per_answer: number;

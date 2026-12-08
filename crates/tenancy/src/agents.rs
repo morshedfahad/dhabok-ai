@@ -56,6 +56,53 @@ pub struct AgentOptions {
     pub knowledge: bool,
     /// Switched-on tools agents may use (empty without the tools module).
     pub tools: Vec<ToolChoice>,
+    /// Active capabilities agents may offer: the platform's and the
+    /// organization's own.
+    pub capabilities: Vec<CapabilityChoice>,
+}
+
+/// A capability an agent may offer.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct CapabilityChoice {
+    pub key: String,
+    #[schema(value_type = Object)]
+    pub name: Localized,
+    #[schema(value_type = Object)]
+    pub description: Localized,
+    /// Every use waits for a person's approval.
+    pub requires_approval: bool,
+}
+
+/// Who the agent is, used when work is matched to agents and in its
+/// instructions: free text, never a fixed list.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Profile {
+    /// e.g. "Marketing Manager".
+    #[serde(default)]
+    pub role: String,
+    /// What it works towards.
+    #[serde(default)]
+    pub goal: String,
+    /// Experience and style.
+    #[serde(default)]
+    pub background: String,
+    /// Capability keys it offers (see `agent-options`).
+    #[serde(default)]
+    pub capability_keys: Vec<String>,
+}
+
+/// Work to match agents to.
+#[derive(Clone, Debug, Default, Deserialize, ToSchema)]
+pub struct MatchInput {
+    /// Capability keys the work needs.
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    /// A role like the one wanted, e.g. "marketing manager".
+    #[serde(default)]
+    pub role: Option<String>,
+    /// Most results, 1–20 (default 5).
+    #[serde(default)]
+    pub limit: Option<usize>,
 }
 
 /// A tool an agent may use.
@@ -92,6 +139,11 @@ pub struct AgentView {
     pub use_knowledge: bool,
     /// Tools it may call.
     pub tool_ids: Vec<Uuid>,
+    #[serde(flatten)]
+    pub profile: Profile,
+    /// `permanent` (a reusable identity) or `temporary` (set up for one
+    /// objective, kept for history).
+    pub kind: String,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     /// The caller may change it.
@@ -116,6 +168,8 @@ pub struct AgentVersionView {
     pub model_name: Option<String>,
     pub use_knowledge: bool,
     pub tool_ids: Vec<Uuid>,
+    #[serde(flatten)]
+    pub profile: Profile,
     /// Set when this version restored an older one.
     pub restored_from: Option<i32>,
     pub created_by_name: Option<String>,
@@ -142,6 +196,8 @@ pub struct AgentInput {
     /// The template it started from, if any.
     #[serde(default)]
     pub template_id: Option<Uuid>,
+    #[serde(flatten)]
+    pub profile: Profile,
 }
 
 /// Changes to an agent. A different setup (instructions, model, knowledge)
@@ -158,6 +214,8 @@ pub struct AgentUpdate {
     pub use_knowledge: bool,
     #[serde(default)]
     pub tool_ids: Vec<Uuid>,
+    #[serde(flatten)]
+    pub profile: Profile,
     /// The version the form was loaded from. When given and the agent has
     /// moved on, the save is refused (`version_changed`) so nobody's work is
     /// overwritten unseen.
@@ -199,6 +257,66 @@ fn check(name: &str, description: &str, instructions: &str) -> Result<Checked, T
         description: description.to_owned(),
         instructions: instructions.to_owned(),
     })
+}
+
+const ROLE_MAX: usize = 100;
+const GOAL_MAX: usize = 1000;
+const BACKGROUND_MAX: usize = 2000;
+
+fn check_text(
+    field: &'static str,
+    text: &str,
+    max: usize,
+    multiline: bool,
+) -> Result<String, TenancyError> {
+    let text = text.trim();
+    if text.chars().count() > max
+        || text
+            .chars()
+            .any(|c| c.is_control() && !(multiline && matches!(c, '\n' | '\r' | '\t')))
+    {
+        return Err(TenancyError::field(field, "invalid_text"));
+    }
+    Ok(text.to_owned())
+}
+
+/// Checks the profile's text and the form of its capability keys (not
+/// whether they exist: see [`check_capabilities`]).
+fn check_profile(p: &Profile) -> Result<Profile, TenancyError> {
+    Ok(Profile {
+        role: check_text("role", &p.role, ROLE_MAX, false)?,
+        goal: check_text("goal", &p.goal, GOAL_MAX, true)?,
+        background: check_text("background", &p.background, BACKGROUND_MAX, true)?,
+        capability_keys: workforce::normalize_keys(
+            &p.capability_keys,
+            workforce::MAX_AGENT_CAPABILITIES,
+        )
+        .ok_or_else(|| TenancyError::field("capability_keys", "invalid"))?,
+    })
+}
+
+/// Refuses capability keys that aren't active for the organization (the
+/// platform's or its own); keys in `keep` may stay while archived.
+async fn check_capabilities(
+    conn: &mut PgConnection,
+    keys: &[String],
+    keep: &[String],
+) -> Result<(), TenancyError> {
+    let new: Vec<&String> = keys.iter().filter(|k| !keep.contains(k)).collect();
+    if new.is_empty() {
+        return Ok(());
+    }
+    let found: i64 = sqlx::query_scalar(
+        "SELECT count(DISTINCT key) FROM capabilities WHERE status = 'active' AND key = ANY($1)",
+    )
+    .bind(&new)
+    .fetch_one(conn)
+    .await?;
+    if found == i64::try_from(new.len()).unwrap_or(0) {
+        Ok(())
+    } else {
+        Err(TenancyError::field("capability_keys", "invalid"))
+    }
 }
 
 /// Refuses a model that isn't switched on (with its provider).
@@ -259,7 +377,8 @@ macro_rules! agent_select {
     ($tail:literal) => {
         concat!(
             "SELECT a.id, a.workspace_id, a.name, a.description, a.current_version, a.updated_at,
-                    v.instructions, v.model_id, v.use_knowledge, v.tool_ids, ",
+                    v.instructions, v.model_id, v.use_knowledge, v.tool_ids,
+                    v.role, v.goal, v.background, v.capability_keys, v.kind, ",
             model_columns!(),
             " FROM agents a
               JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version ",
@@ -268,6 +387,15 @@ macro_rules! agent_select {
             $tail
         )
     };
+}
+
+fn profile(r: &PgRow) -> Result<Profile, sqlx::Error> {
+    Ok(Profile {
+        role: r.try_get("role")?,
+        goal: r.try_get("goal")?,
+        background: r.try_get("background")?,
+        capability_keys: r.try_get("capability_keys")?,
+    })
 }
 
 fn agent_view(r: &PgRow, can_manage: bool) -> Result<AgentView, sqlx::Error> {
@@ -283,6 +411,8 @@ fn agent_view(r: &PgRow, can_manage: bool) -> Result<AgentView, sqlx::Error> {
         model_unavailable: r.try_get("model_unavailable")?,
         use_knowledge: r.try_get("use_knowledge")?,
         tool_ids: r.try_get("tool_ids")?,
+        profile: profile(r)?,
+        kind: r.try_get("kind")?,
         updated_at: r.try_get("updated_at")?,
         // Every role that manages agents also chats with them.
         can_chat: can_manage,
@@ -370,12 +500,30 @@ pub async fn options(
     } else {
         Vec::new()
     };
+    let capabilities = sqlx::query(
+        "SELECT DISTINCT ON (key) key, name, description, requires_approval FROM capabilities
+          WHERE status = 'active'
+          ORDER BY key, tenant_id NULLS LAST",
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .iter()
+    .map(|r| {
+        Ok(CapabilityChoice {
+            key: r.try_get("key")?,
+            name: serde_json::from_value(r.try_get("name")?).unwrap_or_default(),
+            description: serde_json::from_value(r.try_get("description")?).unwrap_or_default(),
+            requires_approval: r.try_get("requires_approval")?,
+        })
+    })
+    .collect::<Result<Vec<_>, sqlx::Error>>()?;
     tx.commit().await?;
     Ok(AgentOptions {
         models,
         templates,
         knowledge,
         tools,
+        capabilities,
     })
 }
 
@@ -441,6 +589,7 @@ async fn insert_version(
     model_id: Option<Uuid>,
     use_knowledge: bool,
     tool_ids: &[Uuid],
+    profile: &Profile,
     template_id: Option<Uuid>,
     restored_from: Option<i32>,
     actor: Uuid,
@@ -448,8 +597,8 @@ async fn insert_version(
     sqlx::query(
         "INSERT INTO agent_versions
              (id, tenant_id, agent_id, version, instructions, model_id, use_knowledge, template_id,
-              restored_from, created_by, tool_ids)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+              restored_from, created_by, tool_ids, role, goal, background, capability_keys)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(Uuid::now_v7())
     .bind(tenant_id)
@@ -462,6 +611,10 @@ async fn insert_version(
     .bind(restored_from)
     .bind(actor)
     .bind(tool_ids)
+    .bind(&profile.role)
+    .bind(&profile.goal)
+    .bind(&profile.background)
+    .bind(&profile.capability_keys)
     .execute(&mut **tx)
     .await
     .map(|_| ())
@@ -516,10 +669,12 @@ pub async fn create(
     meta: &RequestMeta,
 ) -> Result<AgentView, TenancyError> {
     let checked = check(&input.name, &input.description, &input.instructions)?;
+    let prof = check_profile(&input.profile)?;
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
     forbid_unless(&access, workspace_id)?;
     check_model(&mut tx, input.model_id).await?;
     let tool_ids = check_tools(&mut tx, &input.tool_ids, &[]).await?;
+    check_capabilities(&mut tx, &prof.capability_keys, &[]).await?;
     if let Some(template) = input.template_id {
         let published: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM agent_templates WHERE id = $1 AND published)",
@@ -558,6 +713,7 @@ pub async fn create(
         input.model_id,
         input.use_knowledge,
         &tool_ids,
+        &prof,
         input.template_id,
         None,
         actor,
@@ -575,6 +731,7 @@ pub async fn create(
             metadata: json!({
                 "name": checked.name, "model_id": input.model_id, "template_id": input.template_id,
                 "use_knowledge": input.use_knowledge, "tool_ids": tool_ids,
+                "role": prof.role, "capability_keys": prof.capability_keys,
             }),
         },
         meta,
@@ -585,9 +742,15 @@ pub async fn create(
     Ok(view)
 }
 
-/// An agent's current version and setup: version, instructions, model,
-/// knowledge, tools.
-type Setup = (i32, String, Option<Uuid>, bool, Vec<Uuid>);
+/// An agent's current version and setup.
+struct Setup {
+    version: i32,
+    instructions: String,
+    model_id: Option<Uuid>,
+    use_knowledge: bool,
+    tool_ids: Vec<Uuid>,
+    profile: Profile,
+}
 
 /// Locks the agent and returns its current version and setup.
 async fn lock_current(
@@ -596,8 +759,9 @@ async fn lock_current(
     workspace_id: Uuid,
     agent_id: Uuid,
 ) -> Result<Setup, TenancyError> {
-    sqlx::query_as(
-        "SELECT a.current_version, v.instructions, v.model_id, v.use_knowledge, v.tool_ids
+    let r = sqlx::query(
+        "SELECT a.current_version, v.instructions, v.model_id, v.use_knowledge, v.tool_ids,
+                v.role, v.goal, v.background, v.capability_keys
            FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
           WHERE a.tenant_id = $1 AND a.workspace_id = $2 AND a.id = $3
           FOR UPDATE OF a",
@@ -607,7 +771,15 @@ async fn lock_current(
     .bind(agent_id)
     .fetch_optional(&mut **tx)
     .await?
-    .ok_or(TenancyError::NotFound)
+    .ok_or(TenancyError::NotFound)?;
+    Ok(Setup {
+        version: r.try_get("current_version")?,
+        instructions: r.try_get("instructions")?,
+        model_id: r.try_get("model_id")?,
+        use_knowledge: r.try_get("use_knowledge")?,
+        tool_ids: r.try_get("tool_ids")?,
+        profile: profile(&r)?,
+    })
 }
 
 /// Saves changes (needs `agent.manage`). A different setup adds a version.
@@ -625,17 +797,26 @@ pub async fn update(
     meta: &RequestMeta,
 ) -> Result<AgentView, TenancyError> {
     let checked = check(&input.name, &input.description, &input.instructions)?;
+    let prof = check_profile(&input.profile)?;
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
-    let (current, instructions, model_id, use_knowledge, old_tools) =
-        lock_current(&mut tx, tenant_id, workspace_id, agent_id).await?;
+    let Setup {
+        version: current,
+        instructions,
+        model_id,
+        use_knowledge,
+        tool_ids: old_tools,
+        profile: old_profile,
+    } = lock_current(&mut tx, tenant_id, workspace_id, agent_id).await?;
     forbid_unless(&access, workspace_id)?;
     let tool_ids = check_tools(&mut tx, &input.tool_ids, &old_tools).await?;
+    check_capabilities(&mut tx, &prof.capability_keys, &old_profile.capability_keys).await?;
     if input.base_version.is_some_and(|b| b != current) {
         return Err(TenancyError::Conflict("version_changed"));
     }
     let setup_changed = instructions != checked.instructions
         || model_id != input.model_id
         || use_knowledge != input.use_knowledge
+        || old_profile != prof
         || {
             let mut old = old_tools.clone();
             old.sort_unstable();
@@ -669,6 +850,7 @@ pub async fn update(
             input.model_id,
             input.use_knowledge,
             &tool_ids,
+            &prof,
             None,
             None,
             actor,
@@ -702,6 +884,8 @@ pub async fn update(
                 "model_id": { "from": model_id, "to": input.model_id },
                 "use_knowledge": { "from": use_knowledge, "to": input.use_knowledge },
                 "tool_ids": { "from": old_tools, "to": tool_ids },
+                "role": { "from": old_profile.role, "to": prof.role },
+                "capability_keys": { "from": old_profile.capability_keys, "to": prof.capability_keys },
             }),
         },
         meta,
@@ -737,6 +921,7 @@ pub async fn versions(
     }
     let rows = sqlx::query(concat!(
         "SELECT v.version, v.instructions, v.model_id, v.use_knowledge, v.tool_ids, v.restored_from, v.created_at,
+                v.role, v.goal, v.background, v.capability_keys,
                 u.display_name AS created_by_name, ",
         model_columns!(),
         " FROM agent_versions v LEFT JOIN users u ON u.id = v.created_by ",
@@ -757,6 +942,7 @@ pub async fn versions(
                 model_name: r.try_get("model_name")?,
                 use_knowledge: r.try_get("use_knowledge")?,
                 tool_ids: r.try_get("tool_ids")?,
+                profile: profile(r)?,
                 restored_from: r.try_get("restored_from")?,
                 created_by_name: r.try_get("created_by_name")?,
                 created_at: r.try_get("created_at")?,
@@ -782,9 +968,12 @@ pub async fn restore(
     meta: &RequestMeta,
 ) -> Result<AgentView, TenancyError> {
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
-    let (current, _, _, _, _) = lock_current(&mut tx, tenant_id, workspace_id, agent_id).await?;
-    let old: (String, Option<Uuid>, bool, Vec<Uuid>) = sqlx::query_as(
-        "SELECT instructions, model_id, use_knowledge, tool_ids FROM agent_versions
+    let current = lock_current(&mut tx, tenant_id, workspace_id, agent_id)
+        .await?
+        .version;
+    let row = sqlx::query(
+        "SELECT instructions, model_id, use_knowledge, tool_ids, role, goal, background,
+                capability_keys FROM agent_versions
           WHERE tenant_id = $1 AND agent_id = $2 AND version = $3",
     )
     .bind(tenant_id)
@@ -793,6 +982,13 @@ pub async fn restore(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(TenancyError::NotFound)?;
+    let old: (String, Option<Uuid>, bool, Vec<Uuid>) = (
+        row.try_get("instructions")?,
+        row.try_get("model_id")?,
+        row.try_get("use_knowledge")?,
+        row.try_get("tool_ids")?,
+    );
+    let old_profile = profile(&row)?;
     forbid_unless(&access, workspace_id)?;
     if version == current {
         return Err(TenancyError::Conflict("already_current"));
@@ -810,6 +1006,7 @@ pub async fn restore(
         old.1,
         old.2,
         &old.3,
+        &old_profile,
         None,
         Some(version),
         actor,
@@ -842,6 +1039,60 @@ pub async fn restore(
     Ok(view)
 }
 
+/// A workspace's agents ranked for work needing `input.capabilities` (and a
+/// role like `input.role`): agents offering every capability first. Used
+/// before setting up a new agent, so existing ones are reused.
+///
+/// # Errors
+/// `NotFound`; `ModuleNotEnabled`; validation errors; database errors.
+pub async fn match_agents(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+    input: &MatchInput,
+) -> Result<Vec<workforce::matching::AgentMatch>, TenancyError> {
+    let needed = workforce::normalize_keys(&input.capabilities, workforce::MAX_AGENT_CAPABILITIES)
+        .ok_or_else(|| TenancyError::field("capabilities", "invalid"))?;
+    let role = match input.role.as_deref() {
+        Some(r) => Some(check_text("role", r, ROLE_MAX, false)?).filter(|r| !r.is_empty()),
+        None => None,
+    };
+    if needed.is_empty() && role.is_none() {
+        return Err(TenancyError::field("capabilities", "required"));
+    }
+    let limit = input.limit.unwrap_or(5).clamp(1, 20);
+    let (mut tx, _) = open(pool, actor, tenant_id, workspace_id).await?;
+    let rows = sqlx::query(
+        "SELECT a.id, a.name, v.role, v.capability_keys, v.kind
+           FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
+          WHERE a.tenant_id = $1 AND a.workspace_id = $2",
+    )
+    .bind(tenant_id)
+    .bind(workspace_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let candidates = rows
+        .iter()
+        .map(|r| {
+            Ok(workforce::matching::Candidate {
+                id: r.try_get("id")?,
+                name: r.try_get("name")?,
+                role: r.try_get("role")?,
+                capability_keys: r.try_get("capability_keys")?,
+                permanent: r.try_get::<String, _>("kind")? == "permanent",
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+    Ok(workforce::matching::rank(
+        &needed,
+        role.as_deref(),
+        &candidates,
+        limit,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -852,6 +1103,63 @@ mod tests {
             Err(other) => panic!("unexpected {other:?}"),
             Ok(_) => panic!("accepted"),
         }
+    }
+
+    #[test]
+    fn profile_is_trimmed_and_checked() {
+        let ok = check_profile(&Profile {
+            role: "  Marketing Manager ".into(),
+            goal: "Grow sign-ups.\nWeekly.".into(),
+            background: String::new(),
+            capability_keys: vec![
+                "research.web".into(),
+                "content.write".into(),
+                "content.write".into(),
+            ],
+        })
+        .unwrap_or_else(|e| panic!("{e:?}"));
+        assert_eq!(ok.role, "Marketing Manager");
+        assert_eq!(ok.capability_keys, ["content.write", "research.web"]);
+
+        let bad = |p: Profile| match check_profile(&p) {
+            Err(TenancyError::Validation(f)) => f[0].field,
+            other => panic!("unexpected {other:?}"),
+        };
+        assert_eq!(
+            bad(Profile {
+                role: "a\nb".into(),
+                ..Profile::default()
+            }),
+            "role"
+        );
+        assert_eq!(
+            bad(Profile {
+                role: "r".repeat(101),
+                ..Profile::default()
+            }),
+            "role"
+        );
+        assert_eq!(
+            bad(Profile {
+                goal: "g".repeat(1001),
+                ..Profile::default()
+            }),
+            "goal"
+        );
+        assert_eq!(
+            bad(Profile {
+                capability_keys: vec!["Bad Key".into()],
+                ..Profile::default()
+            }),
+            "capability_keys"
+        );
+        assert_eq!(
+            bad(Profile {
+                capability_keys: (0..21).map(|i| format!("k{i}")).collect(),
+                ..Profile::default()
+            }),
+            "capability_keys"
+        );
     }
 
     #[test]

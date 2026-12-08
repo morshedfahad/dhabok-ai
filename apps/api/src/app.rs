@@ -17,8 +17,8 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
-    auth as auth_routes, connections, credits, health, knowledge, mfa, monitoring, payments, site,
-    tenancy, tools, workflows,
+    auth as auth_routes, capabilities, connections, credits, health, knowledge, mfa, monitoring,
+    payments, site, tenancy, tools, workflows,
 };
 use crate::state::AppState;
 
@@ -95,6 +95,11 @@ fn admin_router() -> Router<AppState> {
             "/workflows/templates/{template_id}",
             put(workflows::admin_update_template),
         )
+        .route(
+            "/capabilities",
+            get(capabilities::list).post(capabilities::create),
+        )
+        .route("/capabilities/{capability_id}", put(capabilities::update))
         .route("/tools", get(tools::list).post(tools::create))
         .route(
             "/tools/settings",
@@ -257,6 +262,10 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/agents"),
             get(agents::list_agents).post(agents::create_agent),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/match"),
+            post(agents::match_agents),
         )
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}"),

@@ -49,6 +49,15 @@ export default async function AgentPage({ params }: { params: Params }) {
         summary: pickText(x.summary, locale, fallback),
       }))
     : [];
+  const capabilities = options.ok
+    ? options.data.capabilities.map((c) => ({
+        key: c.key,
+        name: pickText(c.name, locale, fallback),
+        description: pickText(c.description, locale, fallback),
+        requires_approval: c.requires_approval,
+      }))
+    : [];
+  const capabilityName = (key: string) => capabilities.find((c) => c.key === key)?.name ?? key;
   const modelText = (v: { model_id?: string | null; model_name?: string | null }) =>
     v.model_id
       ? (v.model_name ?? t("unknownModel"))
@@ -92,6 +101,7 @@ export default async function AgentPage({ params }: { params: Params }) {
             models={options.data.models}
             knowledge={options.data.knowledge}
             tools={tools}
+            capabilities={capabilities}
             agent={a}
           />
         ) : (
@@ -99,6 +109,18 @@ export default async function AgentPage({ params }: { params: Params }) {
             <div>
               <dt className="text-sm font-medium">{t("description")}</dt>
               <dd className="text-text-muted break-words">{a.description || t("none")}</dd>
+            </div>
+            <div>
+              <dt className="text-sm font-medium">{t("role")}</dt>
+              <dd className="text-text-muted break-words">{a.role || t("none")}</dd>
+            </div>
+            <div>
+              <dt className="text-sm font-medium">{t("capabilities")}</dt>
+              <dd className="text-text-muted break-words">
+                {a.capability_keys.length > 0
+                  ? a.capability_keys.map(capabilityName).join(", ")
+                  : t("none")}
+              </dd>
             </div>
             <div>
               <dt className="text-sm font-medium">{t("model")}</dt>

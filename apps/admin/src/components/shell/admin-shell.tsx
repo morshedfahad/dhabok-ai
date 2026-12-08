@@ -34,6 +34,7 @@ export async function AdminShell({ prefs, children }: { prefs: Prefs; children: 
     workflows: t("nav.workflows"),
     workflowTemplates: t("nav.workflowTemplates"),
     tools: t("nav.tools"),
+    capabilities: t("nav.capabilities"),
     credits: t("nav.credits"),
     payments: t("nav.payments"),
     monitoring: t("nav.monitoring"),

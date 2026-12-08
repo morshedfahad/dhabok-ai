@@ -114,6 +114,25 @@ export interface AgentOptions {
   knowledge: boolean;
   /** Switched-on tools (empty without the tools module). */
   tools: ToolChoice[];
+  /** Active capabilities agents may offer (the platform's and the organization's own). */
+  capabilities: CapabilityChoice[];
+}
+
+/** Something an agent can do, such as `content.write`. */
+export interface CapabilityChoice {
+  key: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  /** Every use waits for a person's approval. */
+  requires_approval: boolean;
+}
+
+/** Who an agent is: free text, used to match work to agents. */
+export interface AgentProfile {
+  role: string;
+  goal: string;
+  background: string;
+  capability_keys: string[];
 }
 
 /** A web tool an agent may call. */
@@ -145,6 +164,12 @@ export interface AgentView {
   use_knowledge: boolean;
   /** Tools it may call. */
   tool_ids: string[];
+  role: string;
+  goal: string;
+  background: string;
+  capability_keys: string[];
+  /** `permanent` (reusable) or `temporary` (set up for one objective). */
+  kind: "permanent" | "temporary";
   updated_at: string;
   can_manage: boolean;
   can_chat: boolean;
@@ -162,6 +187,10 @@ export interface AgentVersionView {
   model_name?: string | null;
   use_knowledge: boolean;
   tool_ids: string[];
+  role: string;
+  goal: string;
+  background: string;
+  capability_keys: string[];
   restored_from?: number | null;
   created_by_name?: string | null;
   created_at: string;

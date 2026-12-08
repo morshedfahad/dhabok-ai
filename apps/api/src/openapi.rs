@@ -5,8 +5,9 @@ use platform_core::{ErrorBody, ErrorCode, ErrorEnvelope};
 use utoipa::OpenApi;
 
 use crate::routes::{
-    admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, connections, credits,
-    health, knowledge, mfa, monitoring, payments, site, tenancy, tools, workflows,
+    admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, capabilities,
+    connections, credits, health, knowledge, mfa, monitoring, payments, site, tenancy, tools,
+    workflows,
 };
 
 #[derive(OpenApi)]
@@ -53,6 +54,7 @@ use crate::routes::{
         agents::agent_options,
         agents::list_agents,
         agents::create_agent,
+        agents::match_agents,
         agents::get_agent,
         agents::update_agent,
         agents::agent_versions,
@@ -102,6 +104,9 @@ use crate::routes::{
         workflows::admin_list_templates,
         workflows::admin_create_template,
         workflows::admin_update_template,
+        capabilities::list,
+        capabilities::create,
+        capabilities::update,
         tools::list,
         tools::create,
         tools::update,
@@ -177,6 +182,7 @@ use crate::routes::{
         (name = "agents", description = "Agents in a workspace, with versioned setups. Needs the organization's agents module."),
         (name = "knowledge", description = "Documents a workspace's agents answer from, with sources."),
         (name = "workflows", description = "A workspace's agents chained into steps; runs are done in the background, step by step."),
+        (name = "workforce", description = "The AI workforce: capabilities agents offer, and matching work to agents."),
         (name = "tools", description = "Web tools agents may call, set up by staff: approved domains only, every call recorded."),
         (name = "monitoring", description = "An organization's runs, their cost and traces, and alerts (never message text)."),
         (name = "credits", description = "Credits pay for AI use: the organization's balance and history, and (staff) the price and adjustments."),

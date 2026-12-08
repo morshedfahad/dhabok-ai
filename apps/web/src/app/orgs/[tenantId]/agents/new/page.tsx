@@ -75,6 +75,12 @@ export default async function NewAgentPage({
               name: pickText(x.name, locale, fallback),
               summary: pickText(x.summary, locale, fallback),
             }))}
+            capabilities={options.data.capabilities.map((c) => ({
+              key: c.key,
+              name: pickText(c.name, locale, fallback),
+              description: pickText(c.description, locale, fallback),
+              requires_approval: c.requires_approval,
+            }))}
             templates={templates}
           />
         </Card>

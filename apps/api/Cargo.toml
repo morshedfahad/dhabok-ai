@@ -23,6 +23,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "r
 knowledge = { version = "0.1.0", path = "../../crates/knowledge" }
 payments = { version = "0.1.0", path = "../../crates/payments" }
 tenancy = { version = "0.1.0", path = "../../crates/tenancy" }
+workforce = { version = "0.1.0", path = "../../crates/workforce" }
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time"] }
 tower = "0.5.3"

@@ -19,6 +19,7 @@ pub mod ai;
 pub mod audit;
 pub mod bootstrap;
 pub mod branding;
+pub mod capabilities;
 pub mod credits;
 pub mod error;
 pub mod google;
