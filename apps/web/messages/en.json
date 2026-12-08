@@ -412,7 +412,9 @@
       "invalid": "Choose one of the options."
     },
     "budget": {
-      "invalid": "Enter a number of credits above 0, or leave it empty."
+      "invalid": "Enter a number of credits above 0, or leave it empty.",
+      "required": "Set a budget to plan and run without asking.",
+      "too_low": "Enter more than the current budget and what is already used."
     }
   },
   "chat": {
@@ -811,9 +813,10 @@
     "goal": "Goal",
     "goalHint": "What you want done, in your own words. For example: launch an IELTS writing course for beginners.",
     "autonomy": "How far it goes",
-    "autonomyHint": "The plan always waits for you first.",
+    "autonomyHint": "With “Plan and run”, the work starts without asking, within the budget.",
     "autonomy1": "Suggest a plan only",
     "autonomy2": "Plan, then I confirm",
+    "autonomy3": "Plan and run within the budget",
     "budget": "Budget (credits)",
     "budgetHint": "Optional. Plans over the budget are refused.",
     "start": "Plan it",
@@ -831,7 +834,7 @@
     "needsAgentManage": "The plan sets up new agents, which needs someone who can manage agents.",
     "confirmedNote": "Plan confirmed. The agents are ready and the tasks are registered.",
     "runningNote": "The agents are working on the tasks, each after the ones it waits for. This page updates by itself.",
-    "waitingNote": "Paused: this goal's budget is used up. Cancel it, or start a new goal with a larger budget.",
+    "waitingNote": "Paused: this goal's budget is used up. Set a larger budget to go on, or cancel it.",
     "plan": "Plan",
     "requirements": "Requirements",
     "deliverables": "Deliverables",
@@ -850,6 +853,8 @@
     "replan": "Plan again",
     "cancel": "Cancel goal",
     "cancelConfirm": "Cancel this goal and its open tasks?",
+    "newBudget": "New budget (credits)",
+    "raiseBudget": "Set budget",
     "status": {
       "planning": "Planning",
       "awaiting_confirmation": "Waiting for you",

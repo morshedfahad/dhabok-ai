@@ -260,6 +260,9 @@ async fn serve(config: AppConfig) -> Result<(), String> {
     .map_err(|e| format!("server error: {e}"))
 }
 
+/// Tasks of objectives one worker runs at once.
+const WORKFORCE_SLOTS: usize = 4;
+
 /// Everything the worker's jobs share.
 struct Shared {
     pool: sqlx::PgPool,
@@ -491,7 +494,8 @@ fn tasks_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> 
                 &s.secrets,
                 &s.ai_http,
                 &s.tool_env,
-                4,
+                WORKFORCE_SLOTS,
+                20,
             )
             .await,
         )

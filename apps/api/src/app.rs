@@ -358,6 +358,10 @@ fn tenancy_router() -> Router<AppState> {
             post(objectives::replan),
         )
         .route(
+            &format!("{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/budget"),
+            post(objectives::raise_budget),
+        )
+        .route(
             &format!("{T}/workspaces/{{workspace_id}}/workflows"),
             get(workflows::list_workflows).post(workflows::create_workflow),
         )
