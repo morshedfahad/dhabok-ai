@@ -7593,6 +7593,101 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/approvals/{approval_id}": {
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Approve or decline a call an agent is waiting on; its task goes on.",
+        "operationId": "decide",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "objective_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "approval_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/budget": {
       "post": {
         "tags": [
@@ -9979,6 +10074,66 @@
           }
         }
       },
+      "ApprovalView": {
+        "type": "object",
+        "description": "A call an agent asked to make, waiting for (or given) a person's approval.",
+        "required": [
+          "id",
+          "task_id",
+          "tool_key",
+          "tool_name",
+          "arguments",
+          "status",
+          "requested_at",
+          "expires_at"
+        ],
+        "properties": {
+          "arguments": {
+            "type": "object",
+            "description": "Exactly what the agent asked to send."
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `approved`, `rejected`, `expired` or `cancelled`."
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tool_key": {
+            "type": "string"
+          },
+          "tool_name": {
+            "type": "object",
+            "description": "The tool's name by language."
+          }
+        }
+      },
       "AssignableRole": {
         "type": "object",
         "description": "A role that can be given in an invitation.",
@@ -10708,6 +10863,19 @@
           "runs": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "DecisionInput": {
+        "type": "object",
+        "description": "A decision on an approval.",
+        "required": [
+          "approve"
+        ],
+        "properties": {
+          "approve": {
+            "type": "boolean",
+            "description": "`true` approves the call; `false` declines it."
           }
         }
       },
@@ -11933,6 +12101,8 @@
           "issues",
           "agents",
           "tasks",
+          "approvals",
+          "can_decide",
           "can_confirm",
           "needs_agent_manage",
           "can_cancel",
@@ -11946,12 +12116,23 @@
             },
             "description": "Existing agents the plan uses, by id."
           },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalView"
+            },
+            "description": "Calls waiting for approval, and earlier decisions, oldest first."
+          },
           "can_cancel": {
             "type": "boolean"
           },
           "can_confirm": {
             "type": "boolean",
             "description": "The caller may confirm the plan now."
+          },
+          "can_decide": {
+            "type": "boolean",
+            "description": "The caller may approve or decline pending calls."
           },
           "can_replan": {
             "type": "boolean"
@@ -14691,6 +14872,10 @@
               "type": "object"
             }
           },
+          "requires_approval": {
+            "type": "boolean",
+            "description": "An agent working on a goal's task asks a person before each call."
+          },
           "secret_header": {
             "type": [
               "string",
@@ -14787,6 +14972,7 @@
           "parameters",
           "has_secret",
           "enabled",
+          "requires_approval",
           "sort_order",
           "updated_at"
         ],
@@ -14824,6 +15010,10 @@
             "items": {
               "type": "object"
             }
+          },
+          "requires_approval": {
+            "type": "boolean",
+            "description": "An agent working on a goal's task asks a person before each call."
           },
           "secret_header": {
             "type": [

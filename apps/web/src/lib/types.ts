@@ -637,12 +637,27 @@ export interface TaskView {
   error_code: string | null;
 }
 
+export interface ApprovalView {
+  id: string;
+  task_id: string;
+  tool_key: string;
+  tool_name: Record<string, string>;
+  arguments: unknown;
+  status: "pending" | "approved" | "rejected" | "expired" | "cancelled";
+  requested_at: string;
+  expires_at: string;
+  decided_by_name: string | null;
+  decided_at: string | null;
+}
+
 export interface ObjectiveDetail {
   objective: ObjectiveView;
   plan: PlanV1 | null;
   issues: { at: string; problem: string }[];
   agents: { id: string; name: string }[];
   tasks: TaskView[];
+  approvals: ApprovalView[];
+  can_decide: boolean;
   can_confirm: boolean;
   needs_agent_manage: boolean;
   can_cancel: boolean;

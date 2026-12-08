@@ -10,7 +10,7 @@ import { SelectField, TextAreaField, TextField } from "@dhabok/ui/field";
 import { FormAlert } from "@dhabok/ui/form-alert";
 import { useApiForm } from "@dhabok/ui/use-api-form";
 import { webFieldCodes } from "@/lib/field-codes";
-import type { ObjectiveDetail } from "@/lib/types";
+import type { ApprovalView, ObjectiveDetail } from "@/lib/types";
 
 const CONFLICTS = [
   "too_many_planning",
@@ -22,6 +22,7 @@ const CONFLICTS = [
   "cannot_replan",
   "idempotency_key_used",
   "agent_exists",
+  "approval_decided",
 ] as const;
 export type ObjectiveConflict = (typeof CONFLICTS)[number];
 
@@ -198,6 +199,55 @@ export function ObjectiveActions({
             {t("raiseBudget")}
           </Button>
         </form>
+      ) : null}
+    </div>
+  );
+}
+
+/** Approve or decline one call an agent is waiting on. */
+export function ApprovalActions({
+  tenantId,
+  workspaceId,
+  objectiveId,
+  approval,
+}: {
+  tenantId: string;
+  workspaceId: string;
+  objectiveId: string;
+  approval: ApprovalView;
+}) {
+  const t = useTranslations("objectives");
+  const router = useRouter();
+  const form = useApiForm();
+
+  async function decide(approve: boolean) {
+    const res = await form.submit(() =>
+      apiCall(
+        "POST",
+        `/tenants/${tenantId}/workspaces/${workspaceId}/objectives/${objectiveId}/approvals/${approval.id}`,
+        { approve },
+      ),
+    );
+    if (res) router.refresh();
+  }
+
+  const conflict = form.error?.code === "conflict" ? objectiveConflict(form.error.details) : null;
+  const message = conflict ? t(`conflict.${conflict}`) : form.message;
+
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => decide(true)} disabled={form.pending}>
+          {t("approve")}
+        </Button>
+        <Button variant="outline" onClick={() => decide(false)} disabled={form.pending}>
+          {t("decline")}
+        </Button>
+      </div>
+      {message ? (
+        <p role="alert" className="text-danger text-sm">
+          {message}
+        </p>
       ) : null}
     </div>
   );

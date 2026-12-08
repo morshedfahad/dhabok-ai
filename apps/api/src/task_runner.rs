@@ -87,6 +87,16 @@ async fn run_one(
     mut job: tasks::TaskJob,
 ) -> Option<TaskResult> {
     let started = Instant::now();
+    let mut gate = crate::tool_loop::Gate {
+        decisions: std::mem::take(&mut job.decisions),
+        paused: None,
+    };
+    // A checkpoint that can't be read is ignored: the task starts afresh.
+    let resume = job
+        .resume
+        .take()
+        .and_then(|v| serde_json::from_value::<Vec<ai::Message>>(v).ok())
+        .filter(|m| !m.is_empty());
     let call = agent_answer(
         pool,
         admin_pool,
@@ -102,6 +112,8 @@ async fn run_one(
             message: &job.message,
             passages: job.passages.take(),
             tool_ids: &job.tool_ids,
+            resume,
+            gate: Some(&mut gate),
         },
     );
     let (answer, model_id) =
@@ -116,7 +128,15 @@ async fn run_one(
                 None,
             ),
         };
-    let error = answer.error.as_deref();
+    let paused = gate.paused.take().map(|p| tasks::PauseRequest {
+        messages: serde_json::to_value(&p.messages).unwrap_or_else(|_| serde_json::json!([])),
+        tool_id: p.tool_id,
+        tool_key: p.tool_key,
+        tool_name: serde_json::to_value(&p.tool_name).unwrap_or_else(|_| serde_json::json!({})),
+        arguments: p.arguments,
+    });
+    // Stopping to ask a person isn't an error.
+    let error = answer.error.as_deref().filter(|_| paused.is_none());
     let outcome = TaskOutcome {
         output: &answer.text,
         model_id,
@@ -129,6 +149,7 @@ async fn run_one(
         retryable: error.is_some_and(|c| retryable(c) || c == "timeout"),
         error,
         tool_calls: &answer.calls,
+        paused,
     };
     tasks::finish(pool, claim, &job, &outcome)
         .await

@@ -105,6 +105,36 @@ pub struct TaskView {
     pub error_code: Option<String>,
 }
 
+/// A call an agent asked to make, waiting for (or given) a person's approval.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ApprovalView {
+    pub id: Uuid,
+    pub task_id: Uuid,
+    pub tool_key: String,
+    /// The tool's name by language.
+    #[schema(value_type = Object)]
+    pub tool_name: serde_json::Value,
+    /// Exactly what the agent asked to send.
+    #[schema(value_type = Object)]
+    pub arguments: serde_json::Value,
+    /// `pending`, `approved`, `rejected`, `expired` or `cancelled`.
+    pub status: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub requested_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    pub decided_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub decided_at: Option<OffsetDateTime>,
+}
+
+/// A decision on an approval.
+#[derive(Clone, Debug, Default, Deserialize, ToSchema)]
+pub struct DecisionInput {
+    /// `true` approves the call; `false` declines it.
+    pub approve: bool,
+}
+
 /// An agent a plan names, with what is known of it now.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct PlanAgent {
@@ -123,6 +153,10 @@ pub struct ObjectiveDetail {
     /// Existing agents the plan uses, by id.
     pub agents: Vec<PlanAgent>,
     pub tasks: Vec<TaskView>,
+    /// Calls waiting for approval, and earlier decisions, oldest first.
+    pub approvals: Vec<ApprovalView>,
+    /// The caller may approve or decline pending calls.
+    pub can_decide: bool,
     /// The caller may confirm the plan now.
     pub can_confirm: bool,
     /// Confirming sets up new agents, which the caller may not do.
@@ -340,6 +374,42 @@ fn creates_agents(plan: &PlanV1) -> bool {
         .any(|t| matches!(t.agent, AgentChoice::Create(_)))
 }
 
+async fn approvals(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    objective_id: Uuid,
+) -> Result<Vec<ApprovalView>, TenancyError> {
+    let rows = sqlx::query(
+        "SELECT a.id, a.task_id, a.tool_key, a.tool_name, a.arguments, a.status, a.requested_at,
+                a.expires_at, u.display_name AS decided_by_name, a.decided_at
+           FROM approvals a LEFT JOIN users u ON u.id = a.decided_by
+          WHERE a.tenant_id = $1 AND a.objective_id = $2
+          ORDER BY a.requested_at
+          LIMIT 100",
+    )
+    .bind(tenant_id)
+    .bind(objective_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    rows.iter()
+        .map(|r| {
+            Ok(ApprovalView {
+                id: r.try_get("id")?,
+                task_id: r.try_get("task_id")?,
+                tool_key: r.try_get("tool_key")?,
+                tool_name: r.try_get("tool_name")?,
+                arguments: r.try_get("arguments")?,
+                status: r.try_get("status")?,
+                requested_at: r.try_get("requested_at")?,
+                expires_at: r.try_get("expires_at")?,
+                decided_by_name: r.try_get("decided_by_name")?,
+                decided_at: r.try_get("decided_at")?,
+            })
+        })
+        .collect::<Result<_, sqlx::Error>>()
+        .map_err(Into::into)
+}
+
 async fn detail(
     conn: &mut PgConnection,
     access: &Access,
@@ -376,12 +446,17 @@ async fn detail(
     .map(|(id, name)| PlanAgent { id, name })
     .collect();
     let tasks = tasks(&mut *conn, tenant_id, objective_id).await?;
+    let approvals = approvals(&mut *conn, tenant_id, objective_id).await?;
     let mine = own_or_manage(access, workspace_id, objective.started_by);
     let awaiting = objective.status == "awaiting_confirmation";
     let needs_agent_manage = awaiting
         && plan.as_ref().is_some_and(creates_agents)
         && !access.can_in(Permission::AgentManage, workspace_id);
     Ok(ObjectiveDetail {
+        can_decide: mine
+            && matches!(objective.status.as_str(), "running" | "waiting")
+            && approvals.iter().any(|a| a.status == "pending"),
+        approvals,
         can_confirm: awaiting && objective.autonomy >= 2 && mine && !needs_agent_manage,
         needs_agent_manage,
         can_cancel: mine
@@ -851,6 +926,15 @@ pub async fn cancel(
     .execute(&mut *tx)
     .await?;
     sqlx::query(
+        "UPDATE approvals SET status = 'cancelled', decided_at = now(), decided_by = $3
+          WHERE tenant_id = $1 AND objective_id = $2 AND status = 'pending'",
+    )
+    .bind(tenant_id)
+    .bind(objective_id)
+    .bind(actor)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
         "UPDATE agent_sessions SET state = 'cancelled', end_reason = 'cancelled', ended_at = now()
           WHERE tenant_id = $1 AND objective_id = $2 AND state = 'running'",
     )
@@ -877,6 +961,96 @@ pub async fn cancel(
             target_type: "objective",
             target_id: Some(objective_id.to_string()),
             metadata: json!({ "from": status }),
+        },
+        meta,
+    )
+    .await?;
+    let d = detail(&mut tx, &access, workspace_id, objective_id).await?;
+    tx.commit().await?;
+    Ok(d)
+}
+
+/// Approves or declines a call an agent is waiting on. Either way its task
+/// is queued again and goes on from where it stopped: approved, the call is
+/// made; declined, the agent is told and goes on without it.
+///
+/// # Errors
+/// `NotFound`, `Forbidden`, `ModuleNotEnabled`,
+/// `Conflict("objective_finished")`, `Conflict("approval_decided")`.
+#[allow(clippy::too_many_arguments)]
+pub async fn decide(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+    objective_id: Uuid,
+    approval_id: Uuid,
+    input: &DecisionInput,
+    meta: &RequestMeta,
+) -> Result<ObjectiveDetail, TenancyError> {
+    let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
+    let (status, started_by, _, _) = lock(&mut tx, tenant_id, workspace_id, objective_id).await?;
+    if !own_or_manage(&access, workspace_id, started_by) {
+        return Err(TenancyError::Forbidden);
+    }
+    if !matches!(status.as_str(), "running" | "waiting") {
+        return Err(TenancyError::Conflict("objective_finished"));
+    }
+    let row: Option<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT task_id, tool_key, status FROM approvals
+          WHERE tenant_id = $1 AND objective_id = $2 AND id = $3 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(objective_id)
+    .bind(approval_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (task_id, tool_key, current) = row.ok_or(TenancyError::NotFound)?;
+    if current != "pending" {
+        return Err(TenancyError::Conflict("approval_decided"));
+    }
+    let decision = if input.approve {
+        "approved"
+    } else {
+        "rejected"
+    };
+    sqlx::query(
+        "UPDATE approvals SET status = $3, decided_by = $4, decided_at = now()
+          WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant_id)
+    .bind(approval_id)
+    .bind(decision)
+    .bind(actor)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE tasks SET state = 'queued', next_attempt_at = now(), updated_at = now()
+          WHERE tenant_id = $1 AND id = $2 AND state = 'waiting'",
+    )
+    .bind(tenant_id)
+    .bind(task_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("SELECT settle_objective($1, $2)")
+        .bind(tenant_id)
+        .bind(objective_id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        Event {
+            tenant_id,
+            workspace_id: Some(workspace_id),
+            actor_user_id: Some(actor),
+            action: if input.approve {
+                "approval.approved"
+            } else {
+                "approval.rejected"
+            },
+            target_type: "approval",
+            target_id: Some(approval_id.to_string()),
+            metadata: json!({ "objective_id": objective_id, "task_id": task_id, "tool": tool_key }),
         },
         meta,
     )

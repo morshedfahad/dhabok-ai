@@ -62,6 +62,7 @@ use crate::routes::{
         objectives::cancel,
         objectives::replan,
         objectives::raise_budget,
+        objectives::decide,
         agents::get_agent,
         agents::update_agent,
         agents::agent_versions,

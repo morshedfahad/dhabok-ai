@@ -117,6 +117,10 @@ pub(crate) struct AgentCall<'a> {
     /// Knowledge passages found by words, refined by vectors here.
     pub passages: Option<Vec<tenancy::knowledge::Passage>>,
     pub tool_ids: &'a [uuid::Uuid],
+    /// Go on from a saved conversation instead of starting one.
+    pub resume: Option<Vec<ai::Message>>,
+    /// Approvals for tools that need them (goal tasks only).
+    pub gate: Option<&'a mut crate::tool_loop::Gate>,
 }
 
 /// Calls the agent's model (its fallback when it is busy or down), with its
@@ -128,13 +132,13 @@ pub(crate) async fn agent_answer(
     secrets: &SecretBox,
     http: &ai::HttpClient,
     env: &ToolEnv,
-    call: AgentCall<'_>,
+    mut call: AgentCall<'_>,
 ) -> (
     crate::tool_loop::Answer,
     Option<uuid::Uuid>,
     Option<Vec<tenancy::knowledge::Passage>>,
 ) {
-    let passages = match call.passages {
+    let passages = match call.passages.take().filter(|_| call.resume.is_none()) {
         Some(words) => Some(
             crate::knowledge_vectors::refine(
                 pool,
@@ -169,17 +173,23 @@ pub(crate) async fn agent_answer(
         Ok(None) => return (failed("no_model"), None, passages),
         Ok(Some(t)) => t,
     };
-    let mut messages = vec![ai::Message::new(
-        ai::Role::System,
-        call.instructions.to_owned(),
-    )];
-    if let Some(passages) = &passages {
-        messages.push(ai::Message::new(
-            ai::Role::System,
-            chat::knowledge_prompt(passages),
-        ));
-    }
-    messages.push(ai::Message::new(ai::Role::User, call.message.to_owned()));
+    let messages = match call.resume.take() {
+        Some(saved) => saved,
+        None => {
+            let mut messages = vec![ai::Message::new(
+                ai::Role::System,
+                call.instructions.to_owned(),
+            )];
+            if let Some(passages) = &passages {
+                messages.push(ai::Message::new(
+                    ai::Role::System,
+                    chat::knowledge_prompt(passages),
+                ));
+            }
+            messages.push(ai::Message::new(ai::Role::User, call.message.to_owned()));
+            messages
+        }
+    };
     let request = ai::ChatRequest {
         messages,
         max_output_tokens: t.max_output_tokens,
@@ -196,13 +206,14 @@ pub(crate) async fn agent_answer(
         actor: call.actor,
         tenant_id: call.tenant_id,
     };
-    let answer = crate::tool_loop::answer(
+    let answer = crate::tool_loop::answer_gated(
         &ctx,
         &t.target,
         request.clone(),
         tools.as_ref(),
         false,
         |_| {},
+        call.gate.as_deref_mut(),
     )
     .await;
     // Busy or unreachable: the model's fallback answers, if it has one.
@@ -217,9 +228,16 @@ pub(crate) async fn agent_answer(
                 max_output_tokens: f.max_output_tokens,
                 ..request
             };
-            let answer =
-                crate::tool_loop::answer(&ctx, &f.target, request, tools.as_ref(), false, |_| {})
-                    .await;
+            let answer = crate::tool_loop::answer_gated(
+                &ctx,
+                &f.target,
+                request,
+                tools.as_ref(),
+                false,
+                |_| {},
+                call.gate.as_deref_mut(),
+            )
+            .await;
             (answer, Some(f.target.model_id), passages)
         }
         None => (answer, Some(t.target.model_id), passages),
@@ -251,6 +269,8 @@ async fn run_step(
             message: &job.message,
             passages: job.passages.take(),
             tool_ids: &job.tool_ids,
+            resume: None,
+            gate: None,
         },
     )
     .await;

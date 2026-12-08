@@ -62,6 +62,8 @@ pub struct ToolView {
     pub secret_header: Option<String>,
     pub has_secret: bool,
     pub enabled: bool,
+    /// An agent working on a goal's task asks a person before each call.
+    pub requires_approval: bool,
     pub sort_order: i32,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
@@ -91,6 +93,9 @@ pub struct ToolInput {
     pub secret_value: Option<String>,
     #[serde(default)]
     pub enabled: bool,
+    /// An agent working on a goal's task asks a person before each call.
+    #[serde(default)]
+    pub requires_approval: bool,
     #[serde(default)]
     pub sort_order: i32,
 }
@@ -199,7 +204,8 @@ async fn check(
 
 const SELECT: &str =
     "SELECT id, key, kind, name, summary, description, method, url_template, parameters,
-        secret_header, secret_sealed IS NOT NULL AS has_secret, enabled, sort_order, updated_at
+        secret_header, secret_sealed IS NOT NULL AS has_secret, enabled, requires_approval, sort_order,
+        updated_at
    FROM tools ";
 
 fn view(r: &PgRow) -> Result<ToolView, sqlx::Error> {
@@ -217,6 +223,7 @@ fn view(r: &PgRow) -> Result<ToolView, sqlx::Error> {
         secret_header: r.try_get("secret_header")?,
         has_secret: r.try_get("has_secret")?,
         enabled: r.try_get("enabled")?,
+        requires_approval: r.try_get("requires_approval")?,
         sort_order: r.try_get("sort_order")?,
         updated_at: r.try_get("updated_at")?,
     })
@@ -296,8 +303,9 @@ pub async fn create(
     }
     let inserted = sqlx::query(
         "INSERT INTO tools (id, key, name, summary, description, method, url_template, parameters,
-                            secret_header, secret_sealed, enabled, sort_order, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+                            secret_header, secret_sealed, enabled, sort_order, updated_by,
+                            requires_approval)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
          ON CONFLICT (key) DO NOTHING",
     )
     .bind(id)
@@ -313,6 +321,7 @@ pub async fn create(
     .bind(input.enabled)
     .bind(input.sort_order)
     .bind(access.user_id)
+    .bind(input.requires_approval)
     .execute(&mut **tx)
     .await?
     .rows_affected();
@@ -327,6 +336,7 @@ pub async fn create(
         json!({
             "key": c.key, "method": input.method, "url_template": input.url_template.trim(),
             "secret": c.secret_header.is_some(), "enabled": input.enabled,
+            "requires_approval": input.requires_approval,
         }),
         meta,
     )
@@ -377,7 +387,8 @@ pub async fn update(
         "UPDATE tools SET key = $2, name = $3, summary = $4, description = $5, method = $6,
                 url_template = $7, parameters = $8, secret_header = $9,
                 secret_sealed = CASE WHEN $9::text IS NULL THEN NULL ELSE COALESCE($10, secret_sealed) END,
-                enabled = $11, sort_order = $12, updated_at = now(), updated_by = $13
+                enabled = $11, sort_order = $12, updated_at = now(), updated_by = $13,
+                requires_approval = $14
           WHERE id = $1",
     )
     .bind(id)
@@ -393,6 +404,7 @@ pub async fn update(
     .bind(input.enabled)
     .bind(input.sort_order)
     .bind(access.user_id)
+    .bind(input.requires_approval)
     .execute(&mut **tx)
     .await?;
     audit::record(
@@ -401,6 +413,7 @@ pub async fn update(
         "tool.updated",
         ("tool", &id.to_string()),
         json!({
+            "requires_approval": input.requires_approval,
             "key": { "from": old_key, "to": c.key }, "url_template": input.url_template.trim(),
             "secret_changed": sealed.is_some(), "secret": c.secret_header.is_some(),
             "enabled": { "from": was_enabled, "to": input.enabled },
@@ -429,7 +442,7 @@ async fn update_builtin(
     }
     sqlx::query(
         "UPDATE tools SET name = $2, summary = $3, description = $4, enabled = $5, sort_order = $6,
-                updated_at = now(), updated_by = $7
+                updated_at = now(), updated_by = $7, requires_approval = $8
           WHERE id = $1",
     )
     .bind(id)
@@ -439,6 +452,7 @@ async fn update_builtin(
     .bind(input.enabled)
     .bind(input.sort_order)
     .bind(access.user_id)
+    .bind(input.requires_approval)
     .execute(&mut **tx)
     .await?;
     audit::record(
@@ -446,7 +460,10 @@ async fn update_builtin(
         Actor::Staff(access.user_id),
         "tool.updated",
         ("tool", &id.to_string()),
-        json!({ "key": key, "enabled": { "from": was_enabled, "to": input.enabled } }),
+        json!({
+            "key": key, "enabled": { "from": was_enabled, "to": input.enabled },
+            "requires_approval": input.requires_approval,
+        }),
         meta,
     )
     .await?;
@@ -554,6 +571,8 @@ pub struct RuntimeTool {
     pub name: Localized,
     pub description: String,
     pub def: ToolDef,
+    /// In a goal's task, each call waits for a person's approval.
+    pub requires_approval: bool,
 }
 
 /// Tools for one answer, with the limits for their calls.
@@ -587,13 +606,14 @@ pub async fn runtime(
         sqlx::types::Json<Vec<ParamSpec>>,
         Option<String>,
         Option<Vec<u8>>,
+        bool,
     );
     let rows: Vec<Row> = if ids.is_empty() {
         Vec::new()
     } else {
         sqlx::query_as(
             "SELECT id, key, kind, name, description, method, url_template, parameters, secret_header,
-                    secret_sealed
+                    secret_sealed, requires_approval
                FROM tools WHERE enabled AND id = ANY($1) ORDER BY sort_order, key",
         )
         .bind(ids)
@@ -603,7 +623,19 @@ pub async fn runtime(
     let tools = rows
         .into_iter()
         .filter_map(
-            |(id, key, kind, name, description, method, url_template, params, header, sealed)| {
+            |(
+                id,
+                key,
+                kind,
+                name,
+                description,
+                method,
+                url_template,
+                params,
+                header,
+                sealed,
+                requires_approval,
+            )| {
                 let secret = match (header, sealed) {
                     (Some(h), Some(s)) => {
                         let opened = secrets.open(&s, &secret_context(id)).ok()?;
@@ -614,6 +646,7 @@ pub async fn runtime(
                 Some(RuntimeTool {
                     id,
                     kind,
+                    requires_approval,
                     name: name.0,
                     description,
                     def: ToolDef {
