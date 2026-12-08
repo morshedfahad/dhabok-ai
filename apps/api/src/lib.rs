@@ -10,5 +10,6 @@ pub mod openapi;
 pub mod request_context;
 pub mod routes;
 pub mod state;
+pub mod task_runner;
 pub mod tool_loop;
 pub mod workflow_runner;

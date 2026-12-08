@@ -6579,7 +6579,7 @@ async fn objectives_are_planned_confirmed_and_staffed() {
         ))
         .await;
     assert_eq!(s, StatusCode::OK, "{d}");
-    assert_eq!(d["objective"]["status"], "confirmed");
+    assert_eq!(d["objective"]["status"], "running");
     let tasks = d["tasks"].as_array().cloned().unwrap_or_default();
     assert_eq!(tasks.len(), 3);
     assert_eq!(tasks[0]["plan_key"], "research");
@@ -6588,7 +6588,8 @@ async fn objectives_are_planned_confirmed_and_staffed() {
     assert_eq!(tasks[2]["agent_name"], "Copywriter");
     assert_eq!(tasks[2]["agent_created"], true);
     assert_eq!(tasks[2]["depends_on"], json!(["check", "research"]));
-    assert!(tasks.iter().all(|t| t["state"] == "registered"));
+    assert_eq!(tasks[0]["state"], "queued", "waits for nothing");
+    assert!(tasks[1..].iter().all(|t| t["state"] == "registered"));
     let (s, _, _) = h
         .send(as_alice(
             "POST",
@@ -6613,6 +6614,71 @@ async fn objectives_are_planned_confirmed_and_staffed() {
     .await
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(provenance.map(|u| u.to_string()), Some(oid.clone()));
+
+    // The tasks run: each after the tasks it waits for, given the goal and
+    // their results. Every state change is logged; each try has a session.
+    let env = dhabok_api::workflow_runner::ToolEnv {
+        policy: ai::endpoint::EndpointPolicy::AllowLocalForTests,
+        google: ai::google::Endpoints::google(),
+        browser: None,
+    };
+    let run =
+        || dhabok_api::task_runner::run_pass(&h.pool, &h.admin_pool, &secrets, &http, &env, 10);
+    let spent_before = d["objective"]["spent"].as_f64().unwrap_or(0.0);
+    assert_eq!(run().await, 3);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{oid}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "completed", "{d}");
+    assert_eq!(d["can_cancel"], false);
+    assert!(d["objective"]["spent"].as_f64().unwrap_or(0.0) > spent_before);
+    let tasks = d["tasks"].as_array().cloned().unwrap_or_default();
+    assert!(tasks.iter().all(|t| t["state"] == "completed"), "{d}");
+    let first = tasks[0]["output"].as_str().unwrap_or_default();
+    assert!(first.contains("LAUNCH AN IELTS COURSE"), "{first}");
+    assert!(first.contains("YOUR TASK: RESEARCH THE MARKET"), "{first}");
+    let last = tasks[2]["output"].as_str().unwrap_or_default();
+    assert!(last.contains("## RESEARCH THE MARKET"), "{last}");
+    assert!(last.contains("## CHECK THE FACTS"), "{last}");
+    let count = |sql: &'static str| {
+        let oid = oid.clone();
+        let owner = h.owner.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(sql)
+                .bind(oid)
+                .fetch_one(&owner)
+                .await
+                .unwrap_or_else(|e| panic!("{e}"))
+        }
+    };
+    assert_eq!(
+        count("SELECT count(*) FROM agent_sessions WHERE objective_id = $1::uuid AND state = 'completed' AND end_reason = 'done' AND input_tokens > 0").await,
+        3
+    );
+    // registered → queued → starting → running → completed, for each.
+    assert_eq!(
+        count("SELECT count(*) FROM task_events WHERE objective_id = $1::uuid").await,
+        12
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM ai_usage u JOIN tasks t ON t.id = u.source_id WHERE u.purpose = 'task' AND t.objective_id = $1::uuid").await,
+        3
+    );
+    // A finished task can't be moved on again.
+    let illegal = sqlx::query(
+        "UPDATE tasks SET state = 'queued' WHERE objective_id = $1::uuid AND plan_key = 'research'",
+    )
+    .bind(&oid)
+    .execute(&h.owner)
+    .await
+    .err()
+    .map(|e| e.to_string())
+    .unwrap_or_default();
+    assert!(
+        illegal.contains("cannot go from completed to queued"),
+        "{illegal}"
+    );
+    assert_eq!(run().await, 0, "nothing left to run");
 
     // A refused plan is sent back once with the problems, then accepted.
     let (_, _, bad) = h
@@ -6711,6 +6777,68 @@ async fn objectives_are_planned_confirmed_and_staffed() {
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(used.to_string(), id(&backup));
 
+    // A task whose model is busy is tried again later; one whose worker
+    // went away is picked up again, and stopped when no tries are left:
+    // the tasks after it are cancelled and the objective fails.
+    let (s, _, d) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{busy_id}/confirm"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(run().await, 1);
+    let first: (String, i32, Option<String>) = sqlx::query_as(
+        "SELECT t.state, t.attempts, s.end_reason FROM tasks t
+           JOIN agent_sessions s ON s.task_id = t.id
+          WHERE t.objective_id = $1::uuid AND t.plan_key = 'research'",
+    )
+    .bind(&busy_id)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(first, ("queued".into(), 1, Some("retry".into())));
+    assert_eq!(run().await, 0, "not due yet");
+    let lose_lease = |attempts: i32| {
+        let owner = h.owner.clone();
+        let busy_id = busy_id.clone();
+        async move {
+            sqlx::query(
+                "UPDATE tasks SET state = 'starting', attempts = $2, lease_token = gen_random_uuid(),
+                        lease_until = now() - interval '1 second'
+                  WHERE objective_id = $1::uuid AND plan_key = 'research'",
+            )
+            .bind(busy_id)
+            .bind(attempts)
+            .execute(&owner)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+        }
+    };
+    lose_lease(2).await;
+    assert_eq!(run().await, 0);
+    let state: String = sqlx::query_scalar(
+        "SELECT state FROM tasks WHERE objective_id = $1::uuid AND plan_key = 'research'",
+    )
+    .bind(&busy_id)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(state, "queued", "tried again");
+    lose_lease(3).await;
+    assert_eq!(run().await, 0);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{busy_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "failed", "{d}");
+    assert_eq!(d["objective"]["error_code"], "tasks_failed");
+    let states: Vec<&str> = d["tasks"]
+        .as_array()
+        .map(|t| t.iter().filter_map(|x| x["state"].as_str()).collect())
+        .unwrap_or_default();
+    assert_eq!(states, ["terminated", "cancelled", "cancelled"], "{d}");
+
     // Another organization sees nothing.
     let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
     let (_, _, other) = h
@@ -6733,7 +6861,8 @@ async fn objectives_are_planned_confirmed_and_staffed() {
             .await
             .unwrap_or_else(|e| panic!("{e}"));
         sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM objectives) + (SELECT count(*) FROM tasks)",
+            "SELECT (SELECT count(*) FROM objectives) + (SELECT count(*) FROM tasks)
+                  + (SELECT count(*) FROM agent_sessions) + (SELECT count(*) FROM task_events)",
         )
         .fetch_one(&mut *tx)
         .await

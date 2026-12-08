@@ -3,13 +3,17 @@
 //! Usage:
 //! - `dhabok-api` or `dhabok-api serve`: run the HTTP server.
 //! - `dhabok-api migrate`: apply database migrations and exit.
-//! - `dhabok-api worker`: send queued email (the durable outbox, ADR-005).
+//! - `dhabok-api worker`: background jobs: email (the durable outbox,
+//!   ADR-005), alerts, retention, knowledge vectors, workflows, planning and
+//!   objectives' tasks.
 //! - `dhabok-api create-platform-owner --email <address>`: give an existing,
 //!   verified account the platform owner role (first admin).
 //! - `dhabok-api healthcheck`: exit 0 if the local server answers
 //!   `/api/v1/health`. Used by the container health check, because the
 //!   runtime image has no shell or curl.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -256,11 +260,27 @@ async fn serve(config: AppConfig) -> Result<(), String> {
     .map_err(|e| format!("server error: {e}"))
 }
 
-/// Sends queued email until shut down. Several workers can run at once:
-/// rows are claimed with `SKIP LOCKED`, so each mail goes to one worker.
+/// Everything the worker's jobs share.
+struct Shared {
+    pool: sqlx::PgPool,
+    admin_pool: sqlx::PgPool,
+    secrets: infrastructure::crypto::SecretBox,
+    ai_http: ai::HttpClient,
+    tool_env: dhabok_api::workflow_runner::ToolEnv,
+    mailer: settings::DynamicMailer,
+    site_url: String,
+    admin_url: String,
+}
+
+/// One pass of a job; returns how long to wait before the next.
+type Pass = fn(Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>>;
+
+/// The background jobs. Each runs in its own loop, so a slow model call
+/// never holds up email. Several workers can run at once: work is claimed
+/// with `SKIP LOCKED` and leases, so each item goes to one worker.
 async fn worker(config: &AppConfig) -> Result<(), String> {
     // Knowledge vectors (step 6B) read the embedding model with the admin role.
-    let (pool, admin_pool) = role_pools(config, 4, 2)?;
+    let (pool, admin_pool) = role_pools(config, 6, 4)?;
     let secrets = infrastructure::crypto::SecretBox::from_key_text(config.master_key.expose())
         .map_err(|_| "DHABOK_MASTER_KEY is invalid".to_owned())?;
     let browser = config
@@ -275,92 +295,85 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
     let mailer = settings::DynamicMailer::new(pool.clone(), secrets.clone(), config.smtp.clone());
     let ai_http = ai::azure::http_client(Duration::from_secs(60))
         .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?;
-    let mut next_vectors = tokio::time::Instant::now();
-    let mut next_workflows = tokio::time::Instant::now();
-    let tool_env = dhabok_api::workflow_runner::ToolEnv {
-        policy: ai::endpoint::EndpointPolicy::Strict,
-        google: ai::google::Endpoints::google(),
-        browser: browser.clone(),
-    };
-    tracing::info!("email worker started");
-    let shutdown = shutdown_signal();
-    tokio::pin!(shutdown);
-    // Retention runs at start and then hourly.
-    let mut next_retention = tokio::time::Instant::now();
-    // Monitoring alerts are checked every minute.
-    let mut next_alerts = tokio::time::Instant::now();
     let site_url = config.auth.app_base_url.clone();
     let admin_url = config
         .auth
         .admin_url
         .clone()
         .unwrap_or_else(|| site_url.clone());
+    let shared = Arc::new(Shared {
+        pool,
+        admin_pool,
+        secrets,
+        ai_http,
+        tool_env: dhabok_api::workflow_runner::ToolEnv {
+            policy: ai::endpoint::EndpointPolicy::Strict,
+            google: ai::google::Endpoints::google(),
+            browser,
+        },
+        mailer,
+        site_url,
+        admin_url,
+    });
+    let jobs: [(&'static str, Pass); 7] = [
+        ("email", email_pass),
+        ("alerts", alerts_pass),
+        ("retention", retention_pass),
+        ("knowledge_vectors", vectors_pass),
+        ("workflows", workflows_pass),
+        ("planner", planner_pass),
+        ("tasks", tasks_pass),
+    ];
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    let mut running = tokio::task::JoinSet::new();
+    for (name, pass) in jobs {
+        running.spawn(supervise(name, pass, shared.clone(), stopped.clone()));
+    }
+    tracing::info!("worker started");
+    shutdown_signal().await;
+    let _ = stop.send(true);
+    // Passes under way may finish; a task cut off here is picked up again
+    // when its lease runs out.
+    let drained = tokio::time::timeout(Duration::from_secs(25), async {
+        while running.join_next().await.is_some() {}
+    })
+    .await;
+    if drained.is_err() {
+        tracing::warn!("worker stopped with jobs still running");
+    }
+    tracing::info!("worker stopped");
+    Ok(())
+}
+
+/// Runs a job's passes until shut down. A pass that panics is logged and
+/// the job goes on after a pause.
+async fn supervise(
+    name: &'static str,
+    pass: Pass,
+    shared: Arc<Shared>,
+    mut stopped: tokio::sync::watch::Receiver<bool>,
+) {
     loop {
-        if tokio::time::Instant::now() >= next_alerts {
-            match tenancy::monitoring::fire_alerts(&pool, &site_url).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(alerts = n, "alerts fired"),
-                Err(err) => tracing::warn!(error = %err, "alert check failed"),
-            }
-            match admin::monitoring::fire_alerts(&pool, &admin_url).await {
-                Ok(0) => {}
-                Ok(n) => tracing::info!(alerts = n, "platform alerts fired"),
-                Err(err) => tracing::warn!(error = %err, "platform alert check failed"),
-            }
-            next_alerts = tokio::time::Instant::now() + Duration::from_secs(60);
+        if *stopped.borrow() {
+            break;
         }
-        if tokio::time::Instant::now() >= next_retention {
-            match identity::retention::purge_expired(&pool).await {
-                Ok(p) => tracing::info!(
-                    sessions = p.sessions,
-                    tokens = p.tokens,
-                    emails = p.emails,
-                    "retention pass"
-                ),
-                Err(err) => tracing::warn!(error = %err, "retention pass failed"),
+        let wait = match tokio::spawn(pass(shared.clone())).await {
+            Ok(wait) => wait,
+            Err(e) => {
+                tracing::error!(job = name, error = %e, "worker job crashed; restarting");
+                Duration::from_secs(10)
             }
-            next_retention = tokio::time::Instant::now() + Duration::from_secs(3600);
+        };
+        tokio::select! {
+            _ = stopped.changed() => break,
+            () = tokio::time::sleep(wait) => {}
         }
-        if tokio::time::Instant::now() >= next_vectors {
-            let outcome = dhabok_api::knowledge_vectors::index_pass(
-                &pool,
-                &admin_pool,
-                &secrets,
-                &ai_http,
-                10,
-            )
-            .await;
-            let (done, wait) = match outcome {
-                Ok(0) => (0, 15),
-                Ok(n) => (n, 2),
-                // The provider failed: try again in a few minutes.
-                Err(n) => (n, 300),
-            };
-            if done > 0 {
-                tracing::info!(passages = done, "knowledge vectors pass");
-            }
-            next_vectors = tokio::time::Instant::now() + Duration::from_secs(wait);
-        }
-        if tokio::time::Instant::now() >= next_workflows {
-            dhabok_api::workflow_runner::schedule_pass(&pool, 20).await;
-            let steps = dhabok_api::workflow_runner::run_pass(
-                &pool,
-                &admin_pool,
-                &secrets,
-                &ai_http,
-                &tool_env,
-                10,
-            )
-            .await;
-            let planned =
-                dhabok_api::objective_runner::run_pass(&pool, &admin_pool, &secrets, &ai_http, 2)
-                    .await;
-            let steps = steps + planned;
-            // Busy: straight on; idle: look again in a few seconds.
-            next_workflows =
-                tokio::time::Instant::now() + Duration::from_secs(if steps > 0 { 0 } else { 3 });
-        }
-        match identity::email::process_due(&pool, &mailer, 20).await {
+    }
+}
+
+fn email_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        match identity::email::process_due(&s.pool, &s.mailer, 20).await {
             Ok(report) if report.sent + report.retried + report.failed > 0 => {
                 tracing::info!(
                     sent = report.sent,
@@ -372,13 +385,117 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
             Ok(_) => {}
             Err(err) => tracing::warn!(error = %err, "email pass failed; retrying"),
         }
-        tokio::select! {
-            () = &mut shutdown => break,
-            () = tokio::time::sleep(Duration::from_secs(2)) => {}
+        Duration::from_secs(2)
+    })
+}
+
+/// Monitoring alerts are checked every minute.
+fn alerts_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        match tenancy::monitoring::fire_alerts(&s.pool, &s.site_url).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(alerts = n, "alerts fired"),
+            Err(err) => tracing::warn!(error = %err, "alert check failed"),
         }
-    }
-    tracing::info!("email worker stopped");
-    Ok(())
+        match admin::monitoring::fire_alerts(&s.pool, &s.admin_url).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(alerts = n, "platform alerts fired"),
+            Err(err) => tracing::warn!(error = %err, "platform alert check failed"),
+        }
+        Duration::from_secs(60)
+    })
+}
+
+/// Retention runs at start and then hourly.
+fn retention_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        match identity::retention::purge_expired(&s.pool).await {
+            Ok(p) => tracing::info!(
+                sessions = p.sessions,
+                tokens = p.tokens,
+                emails = p.emails,
+                "retention pass"
+            ),
+            Err(err) => tracing::warn!(error = %err, "retention pass failed"),
+        }
+        Duration::from_secs(3600)
+    })
+}
+
+fn vectors_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        let outcome = dhabok_api::knowledge_vectors::index_pass(
+            &s.pool,
+            &s.admin_pool,
+            &s.secrets,
+            &s.ai_http,
+            10,
+        )
+        .await;
+        let (done, wait) = match outcome {
+            Ok(0) => (0, 15),
+            Ok(n) => (n, 2),
+            // The provider failed: try again in a few minutes.
+            Err(n) => (n, 300),
+        };
+        if done > 0 {
+            tracing::info!(passages = done, "knowledge vectors pass");
+        }
+        Duration::from_secs(wait)
+    })
+}
+
+/// Busy: straight on; idle: look again in a few seconds.
+fn next(done: usize) -> Duration {
+    Duration::from_secs(if done > 0 { 0 } else { 3 })
+}
+
+fn workflows_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        dhabok_api::workflow_runner::schedule_pass(&s.pool, 20).await;
+        next(
+            dhabok_api::workflow_runner::run_pass(
+                &s.pool,
+                &s.admin_pool,
+                &s.secrets,
+                &s.ai_http,
+                &s.tool_env,
+                10,
+            )
+            .await,
+        )
+    })
+}
+
+fn planner_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        next(
+            dhabok_api::objective_runner::run_pass(
+                &s.pool,
+                &s.admin_pool,
+                &s.secrets,
+                &s.ai_http,
+                2,
+            )
+            .await,
+        )
+    })
+}
+
+fn tasks_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        next(
+            dhabok_api::task_runner::run_pass(
+                &s.pool,
+                &s.admin_pool,
+                &s.secrets,
+                &s.ai_http,
+                &s.tool_env,
+                4,
+            )
+            .await,
+        )
+    })
 }
 
 async fn shutdown_signal() {

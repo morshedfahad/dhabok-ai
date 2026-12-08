@@ -35,6 +35,9 @@ const ERRORS = [
   "deployment_not_found",
   "rejected",
   "bad_response",
+  "tasks_failed",
+  "agent_missing",
+  "timeout",
 ] as const;
 
 /** The message key for an objective's error code. */

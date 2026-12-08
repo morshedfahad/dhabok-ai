@@ -58,7 +58,9 @@ export default async function ObjectivePage({ params }: { params: Params }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <RefreshWhileActive active={o.status === "planning"} />
+      <RefreshWhileActive
+        active={o.status === "planning" || o.status === "running" || o.status === "waiting"}
+      />
       <div className="flex flex-col gap-2">
         <Link
           href={`/orgs/${tenantId}/objectives`}
@@ -113,6 +115,8 @@ export default async function ObjectivePage({ params }: { params: Params }) {
         </Alert>
       ) : null}
       {o.status === "confirmed" ? <Alert tone="success">{t("confirmedNote")}</Alert> : null}
+      {o.status === "running" ? <Alert tone="info">{t("runningNote")}</Alert> : null}
+      {o.status === "waiting" ? <Alert tone="info">{t("waitingNote")}</Alert> : null}
 
       {d.plan ? (
         <section aria-labelledby="plan-title" className="flex flex-col gap-3">
@@ -192,6 +196,17 @@ export default async function ObjectivePage({ params }: { params: Params }) {
                     <p className="text-text-muted text-xs">
                       {t("after", { tasks: task.depends_on.join(", ") })}
                     </p>
+                  ) : null}
+                  {task.error_code ? (
+                    <p className="text-danger text-sm">{t(objectiveErrorKey(task.error_code))}</p>
+                  ) : null}
+                  {task.output ? (
+                    <details data-testid="task-result">
+                      <summary className="text-primary cursor-pointer text-sm">
+                        {t("result")}
+                      </summary>
+                      <p className="mt-2 text-sm break-words whitespace-pre-wrap">{task.output}</p>
+                    </details>
                   ) : null}
                 </Card>
               </li>
