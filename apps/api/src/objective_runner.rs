@@ -5,6 +5,7 @@
 //! the organization's capabilities and agents, and answers with a PlanV1.
 //! The answer is checked; if it is refused, the model is told why and asked
 //! once more. Every call is recorded and charged to the organization.
+//! Autonomy 3 goals are confirmed right away, as the person who started them.
 
 use std::time::Instant;
 
@@ -39,10 +40,26 @@ pub async fn run_pass(
             Ok(Some(job)) => {
                 let outcome = plan_one(admin_pool, secrets, http, &job).await;
                 let ok = outcome.result.is_ok();
-                if let Err(e) = objectives::finish(pool, &claim, &job, &outcome).await {
-                    tracing::error!(error = %e, objective = %claim.objective_id, "saving a plan failed");
-                }
+                let planned = match objectives::finish(pool, &claim, &job, &outcome).await {
+                    Ok(planned) => planned,
+                    Err(e) => {
+                        tracing::error!(error = %e, objective = %claim.objective_id, "saving a plan failed");
+                        false
+                    }
+                };
                 tracing::info!(objective = %claim.objective_id, ok, "objective planned");
+                // Autonomy 3: confirmed as the person who started it, if
+                // they may; otherwise it waits for confirmation.
+                if planned && job.autonomy >= 3 {
+                    match objectives::confirm_automatically(pool, &claim, job.workspace_id).await {
+                        Ok(_) => {
+                            tracing::info!(objective = %claim.objective_id, "plan confirmed automatically")
+                        }
+                        Err(e) => {
+                            tracing::info!(objective = %claim.objective_id, reason = %e, "plan waits for confirmation")
+                        }
+                    }
+                }
             }
             Ok(None) => {}
             Err(e) => {

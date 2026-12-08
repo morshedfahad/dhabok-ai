@@ -7593,6 +7593,101 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/budget": {
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Set a larger budget: tasks paused because the budget was used up run on.",
+        "operationId": "raise_budget",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "objective_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectiveDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/cancel": {
       "post": {
         "tags": [
@@ -10035,6 +10130,20 @@
           }
         }
       },
+      "BudgetInput": {
+        "type": "object",
+        "description": "A new budget for an objective.",
+        "required": [
+          "budget"
+        ],
+        "properties": {
+          "budget": {
+            "type": "number",
+            "format": "double",
+            "description": "Most credits the work may use; more than already spent."
+          }
+        }
+      },
       "BundleInput": {
         "type": "object",
         "description": "A new bundle, or a change to one (`key` is set only on creation).",
@@ -11893,7 +12002,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "1 suggest only · 2 plan, then confirm (default)."
+            "description": "1 suggest only · 2 plan, then confirm (default) · 3 plan and run\nwithout asking, within a budget (which is then required)."
           },
           "budget": {
             "type": [

@@ -29,7 +29,7 @@ export const webFieldCodes: FieldCodes = {
   role: ["invalid", "not_allowed_for_workspace", "invalid_text"],
   goal: ["invalid_text", "invalid", "required"],
   autonomy: ["invalid"],
-  budget: ["invalid"],
+  budget: ["invalid", "required", "too_low"],
   background: ["invalid_text"],
   capability_keys: ["invalid"],
   weekday: ["invalid"],

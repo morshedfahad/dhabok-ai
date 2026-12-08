@@ -91,6 +91,7 @@ export function NewObjective({ tenantId, workspaceId }: { tenantId: string; work
         >
           <option value="2">{t("autonomy2")}</option>
           <option value="1">{t("autonomy1")}</option>
+          <option value="3">{t("autonomy3")}</option>
         </SelectField>
         <TextField
           id={`${p}-budget`}
@@ -126,12 +127,27 @@ export function ObjectiveActions({
   const t = useTranslations("objectives");
   const router = useRouter();
   const form = useApiForm();
+  const budgetForm = useApiForm({ fieldCodes: webFieldCodes });
+  const [budget, setBudget] = useState("");
+  const status = detail.objective.status;
+  const canRaise = detail.can_cancel && (status === "running" || status === "waiting");
   const base = `/tenants/${tenantId}/workspaces/${workspaceId}/objectives/${detail.objective.id}`;
 
   async function act(action: "confirm" | "replan" | "cancel") {
     if (action === "cancel" && !window.confirm(t("cancelConfirm"))) return;
     const res = await form.submit(() => apiCall("POST", `${base}/${action}`));
     if (res) router.refresh();
+  }
+
+  async function raise(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const res = await budgetForm.submit(() =>
+      apiCall("POST", `${base}/budget`, { budget: Number(budget) }),
+    );
+    if (res) {
+      setBudget("");
+      router.refresh();
+    }
   }
 
   const conflict = form.error?.code === "conflict" ? objectiveConflict(form.error.details) : null;
@@ -161,6 +177,27 @@ export function ObjectiveActions({
         <p role="alert" className="text-danger text-sm">
           {message}
         </p>
+      ) : null}
+      {canRaise ? (
+        <form onSubmit={raise} noValidate className="flex flex-wrap items-end gap-2">
+          <TextField
+            id={`budget-${detail.objective.id}`}
+            type="number"
+            inputMode="decimal"
+            min={0}
+            label={t("newBudget")}
+            value={budget}
+            onChange={(e) => setBudget(e.target.value)}
+            error={budgetForm.fieldError("budget")}
+          />
+          <Button
+            type="submit"
+            variant="outline"
+            disabled={budgetForm.pending || budget.trim() === ""}
+          >
+            {t("raiseBudget")}
+          </Button>
+        </form>
       ) : null}
     </div>
   );

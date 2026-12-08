@@ -1,12 +1,15 @@
-//! Runs objectives' tasks in the worker (workforce Phase 5).
+//! Runs objectives' tasks in the worker (workforce Phases 5 and 6).
 //!
 //! Each pass first ends tasks whose worker went away (their lease ran out),
-//! then claims due tasks one at a time: the task's session is opened, its
+//! then runs due tasks, several at once: the task's session is opened, its
 //! agent's model is called (with knowledge, tools and the model's fallback,
 //! like a workflow step) within the task's time limit, and the result moves
 //! the task and its objective on. Usage is recorded and charged.
 
 use std::time::{Duration, Instant};
+
+use futures_util::StreamExt as _;
+use futures_util::stream::FuturesUnordered;
 
 use infrastructure::crypto::SecretBox;
 use sqlx::PgPool;
@@ -18,13 +21,16 @@ use crate::workflow_runner::{AgentCall, ToolEnv, agent_answer, retryable};
 /// started, the lease covers the task's time limit.
 const CLAIM_LEASE_SECONDS: i32 = 120;
 
-/// Runs up to `max` tasks. Returns how many were claimed.
+/// Runs up to `max` tasks, up to `slots` at once (each organization stays
+/// within `tasks::TENANT_CAP`). A free slot is filled as soon as a task
+/// ends. Returns how many were claimed.
 pub async fn run_pass(
     pool: &PgPool,
     admin_pool: &PgPool,
     secrets: &SecretBox,
     http: &ai::HttpClient,
     env: &ToolEnv,
+    slots: usize,
     max: usize,
 ) -> usize {
     match tasks::expire(pool).await {
@@ -32,27 +38,43 @@ pub async fn run_pass(
         Ok(n) => tracing::warn!(tasks = n, "tasks whose worker went away were moved on"),
         Err(e) => tracing::warn!(error = %e, "expiring tasks failed"),
     }
-    let mut done = 0;
-    while done < max {
-        let claim = match tasks::claim(pool, CLAIM_LEASE_SECONDS, tasks::TENANT_CAP).await {
-            Ok(Some(c)) => c,
-            Ok(None) => break,
-            Err(e) => {
-                tracing::warn!(error = %e, "claiming a task failed");
-                break;
+    let mut running = FuturesUnordered::new();
+    let mut claimed = 0;
+    let mut more = true;
+    loop {
+        while more && claimed < max && running.len() < slots.max(1) {
+            match tasks::claim(pool, CLAIM_LEASE_SECONDS, tasks::TENANT_CAP).await {
+                Ok(Some(claim)) => {
+                    claimed += 1;
+                    running.push(async move {
+                        match tasks::start(pool, &claim).await {
+                            Ok(Some(job)) => {
+                                let result =
+                                    run_one(pool, admin_pool, secrets, http, env, &claim, job)
+                                        .await;
+                                tracing::info!(task = %claim.task_id, attempt = claim.attempt, ?result, "task");
+                            }
+                            Ok(None) => {}
+                            Err(e) => {
+                                tracing::warn!(error = %e, task = %claim.task_id, "starting a task failed")
+                            }
+                        }
+                    });
+                }
+                Ok(None) => more = false,
+                Err(e) => {
+                    tracing::warn!(error = %e, "claiming a task failed");
+                    more = false;
+                }
             }
-        };
-        match tasks::start(pool, &claim).await {
-            Ok(Some(job)) => {
-                let result = run_one(pool, admin_pool, secrets, http, env, &claim, job).await;
-                tracing::info!(task = %claim.task_id, attempt = claim.attempt, ?result, "task");
-            }
-            Ok(None) => {}
-            Err(e) => tracing::warn!(error = %e, task = %claim.task_id, "starting a task failed"),
         }
-        done += 1;
+        if running.next().await.is_none() {
+            break;
+        }
+        // A finished task may have released the tasks waiting for it.
+        more = true;
     }
-    done
+    claimed
 }
 
 async fn run_one(

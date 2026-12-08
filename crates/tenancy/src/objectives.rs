@@ -135,7 +135,8 @@ pub struct ObjectiveDetail {
 #[derive(Clone, Debug, Default, Deserialize, ToSchema)]
 pub struct ObjectiveInput {
     pub goal: String,
-    /// 1 suggest only · 2 plan, then confirm (default).
+    /// 1 suggest only · 2 plan, then confirm (default) · 3 plan and run
+    /// without asking, within a budget (which is then required).
     #[serde(default)]
     pub autonomy: Option<i16>,
     /// Most credits the work may use; omit for none.
@@ -163,8 +164,11 @@ fn check(input: &ObjectiveInput) -> Result<Checked, TenancyError> {
         return Err(TenancyError::field("goal", "required"));
     }
     let autonomy = input.autonomy.unwrap_or(2);
-    if !matches!(autonomy, 1 | 2) {
+    if !matches!(autonomy, 1..=3) {
         return Err(invalid("autonomy"));
+    }
+    if autonomy == 3 && input.budget.is_none() {
+        return Err(TenancyError::field("budget", "required"));
     }
     if let Some(b) = input.budget
         && !(b.is_finite() && b > 0.0 && b <= BUDGET_MAX)
@@ -649,6 +653,51 @@ pub async fn confirm(
     objective_id: Uuid,
     meta: &RequestMeta,
 ) -> Result<ObjectiveDetail, TenancyError> {
+    confirm_as(
+        pool,
+        actor,
+        tenant_id,
+        workspace_id,
+        objective_id,
+        meta,
+        false,
+    )
+    .await
+}
+
+/// Confirms an autonomy-3 objective's plan as the person who started it,
+/// once the worker has stored it: with that person's permissions, so a plan
+/// they couldn't confirm themselves stays waiting for confirmation.
+///
+/// # Errors
+/// As [`confirm`].
+pub async fn confirm_automatically(
+    pool: &PgPool,
+    claim: &Claim,
+    workspace_id: Uuid,
+) -> Result<ObjectiveDetail, TenancyError> {
+    let actor = claim.started_by.ok_or(TenancyError::Forbidden)?;
+    confirm_as(
+        pool,
+        actor,
+        claim.tenant_id,
+        workspace_id,
+        claim.objective_id,
+        &RequestMeta::default(),
+        true,
+    )
+    .await
+}
+
+async fn confirm_as(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+    objective_id: Uuid,
+    meta: &RequestMeta,
+    automatic: bool,
+) -> Result<ObjectiveDetail, TenancyError> {
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
     let (status, started_by, autonomy, plan) =
         lock(&mut tx, tenant_id, workspace_id, objective_id).await?;
@@ -759,6 +808,7 @@ pub async fn confirm(
             target_id: Some(objective_id.to_string()),
             metadata: json!({
                 "tasks": plan.tasks.len(), "agents_created": created, "agents_reused": reused,
+                "automatic": automatic,
             }),
         },
         meta,
@@ -827,6 +877,92 @@ pub async fn cancel(
             target_type: "objective",
             target_id: Some(objective_id.to_string()),
             metadata: json!({ "from": status }),
+        },
+        meta,
+    )
+    .await?;
+    let d = detail(&mut tx, &access, workspace_id, objective_id).await?;
+    tx.commit().await?;
+    Ok(d)
+}
+
+/// A new budget for an objective.
+#[derive(Clone, Debug, Default, Deserialize, ToSchema)]
+pub struct BudgetInput {
+    /// Most credits the work may use; more than already spent.
+    pub budget: f64,
+}
+
+/// Sets a larger budget. Tasks paused because the budget was used up are
+/// queued again and the objective runs on.
+///
+/// # Errors
+/// `NotFound`, `Forbidden`, `ModuleNotEnabled`, `Validation` (`budget`:
+/// `invalid`, or `too_low` when not above what is spent and the current
+/// budget), `Conflict("objective_finished")`.
+pub async fn raise_budget(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+    objective_id: Uuid,
+    input: &BudgetInput,
+    meta: &RequestMeta,
+) -> Result<ObjectiveDetail, TenancyError> {
+    let b = input.budget;
+    if !(b.is_finite() && b > 0.0 && b <= BUDGET_MAX) {
+        return Err(invalid("budget"));
+    }
+    let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
+    let (status, started_by, _, _) = lock(&mut tx, tenant_id, workspace_id, objective_id).await?;
+    if !own_or_manage(&access, workspace_id, started_by) {
+        return Err(TenancyError::Forbidden);
+    }
+    if matches!(status.as_str(), "completed" | "failed" | "cancelled") {
+        return Err(TenancyError::Conflict("objective_finished"));
+    }
+    let (old, spent): (Option<f64>, f64) = sqlx::query_as(
+        "SELECT budget::float8, spent::float8 FROM objectives WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant_id)
+    .bind(objective_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if b <= spent || old.is_some_and(|o| b <= o) {
+        return Err(TenancyError::field("budget", "too_low"));
+    }
+    sqlx::query(
+        "UPDATE objectives SET budget = $3::numeric, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant_id)
+    .bind(objective_id)
+    .bind(b)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE tasks SET state = 'queued', next_attempt_at = now(), updated_at = now()
+          WHERE tenant_id = $1 AND objective_id = $2 AND state = 'suspended'",
+    )
+    .bind(tenant_id)
+    .bind(objective_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("SELECT settle_objective($1, $2)")
+        .bind(tenant_id)
+        .bind(objective_id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut tx,
+        Event {
+            tenant_id,
+            workspace_id: Some(workspace_id),
+            actor_user_id: Some(actor),
+            action: "objective.budget_raised",
+            target_type: "objective",
+            target_id: Some(objective_id.to_string()),
+            metadata: json!({ "from": old, "to": b }),
         },
         meta,
     )
@@ -929,6 +1065,8 @@ pub async fn claim(pool: &PgPool, lease_seconds: i32) -> Result<Option<Claim>, T
 #[derive(Clone, Debug)]
 pub struct PlanJob {
     pub workspace_id: Uuid,
+    /// 3: the plan is confirmed without asking once it is ready.
+    pub autonomy: i16,
     pub goal: String,
     pub budget: Option<f64>,
     pub capabilities: Vec<CapabilityInfo>,
@@ -956,8 +1094,8 @@ async fn fail(
     .map(|_| ())
 }
 
-/// Workspace, goal, budget, status, lease.
-type JobRow = (Uuid, String, Option<f64>, String, Option<Uuid>);
+/// Workspace, autonomy, goal, budget, status, lease.
+type JobRow = (Uuid, i16, String, Option<f64>, String, Option<Uuid>);
 
 /// Loads what the planner needs. `None` when there is nothing to plan: the
 /// objective was cancelled or taken meanwhile, or it can't be planned (no
@@ -968,14 +1106,14 @@ type JobRow = (Uuid, String, Option<f64>, String, Option<Uuid>);
 pub async fn load_job(pool: &PgPool, claim: &Claim) -> Result<Option<PlanJob>, TenancyError> {
     let mut tx = context::scoped(pool, claim.actor(), Some(claim.tenant_id)).await?;
     let row: Option<JobRow> = sqlx::query_as(
-        "SELECT workspace_id, goal, budget::float8, status, lease_token FROM objectives
+        "SELECT workspace_id, autonomy, goal, budget::float8, status, lease_token FROM objectives
           WHERE tenant_id = $1 AND id = $2",
     )
     .bind(claim.tenant_id)
     .bind(claim.objective_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((workspace_id, goal, budget, status, token)) = row else {
+    let Some((workspace_id, autonomy, goal, budget, status, token)) = row else {
         return Ok(None);
     };
     if status != "planning" || token != Some(claim.lease_token) {
@@ -999,6 +1137,7 @@ pub async fn load_job(pool: &PgPool, claim: &Claim) -> Result<Option<PlanJob>, T
     tx.commit().await?;
     Ok(Some(PlanJob {
         workspace_id,
+        autonomy,
         goal,
         budget,
         agents: k
@@ -1033,7 +1172,8 @@ pub struct PlanOutcome {
 }
 
 /// Records the planner's usage (charged to the organization) and stores the
-/// plan, or schedules another try, or marks the objective failed.
+/// plan, or schedules another try, or marks the objective failed. Returns
+/// whether a plan was stored.
 ///
 /// # Errors
 /// Database errors.
@@ -1042,7 +1182,7 @@ pub async fn finish(
     claim: &Claim,
     job: &PlanJob,
     outcome: &PlanOutcome,
-) -> Result<(), TenancyError> {
+) -> Result<bool, TenancyError> {
     let mut tx = context::scoped(pool, claim.actor(), Some(claim.tenant_id)).await?;
     let mut usage_id = None;
     if let Some(model_id) = outcome.model_id {
@@ -1100,13 +1240,14 @@ pub async fn finish(
     .await?;
     let Some((status, token, attempts, version)) = state else {
         tx.commit().await?;
-        return Ok(());
+        return Ok(false);
     };
     // Cancelled or taken over meanwhile: keep the usage, change nothing else.
     if status != "planning" || token != Some(claim.lease_token) {
         tx.commit().await?;
-        return Ok(());
+        return Ok(false);
     }
+    let planned = outcome.result.is_ok();
     match &outcome.result {
         Ok(plan) => {
             let next = version + 1;
@@ -1152,7 +1293,7 @@ pub async fn finish(
         Err(code) => fail(&mut tx, claim, code, &outcome.issues).await?,
     }
     tx.commit().await?;
-    Ok(())
+    Ok(planned)
 }
 
 #[cfg(test)]

@@ -6623,7 +6623,7 @@ async fn objectives_are_planned_confirmed_and_staffed() {
         browser: None,
     };
     let run =
-        || dhabok_api::task_runner::run_pass(&h.pool, &h.admin_pool, &secrets, &http, &env, 10);
+        || dhabok_api::task_runner::run_pass(&h.pool, &h.admin_pool, &secrets, &http, &env, 4, 10);
     let spent_before = d["objective"]["spent"].as_f64().unwrap_or(0.0);
     assert_eq!(run().await, 3);
     let (_, _, d) = h
@@ -6838,6 +6838,74 @@ async fn objectives_are_planned_confirmed_and_staffed() {
         .map(|t| t.iter().filter_map(|x| x["state"].as_str()).collect())
         .unwrap_or_default();
     assert_eq!(states, ["terminated", "cancelled", "cancelled"], "{d}");
+
+    // Autonomy 3 needs a budget; its plan is confirmed without asking. A
+    // used-up budget pauses the tasks; a larger one lets them run on.
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "Grow enrollments", "autonomy": 3 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert!(b.to_string().contains("budget"), "{b}");
+    let (s, _, auto) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "Grow enrollments", "autonomy": 3, "budget": 50 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{auto}");
+    let auto_id = auto["objective"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(pass().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{auto_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "running", "{d}");
+    sqlx::query("UPDATE objectives SET spent = budget WHERE id = $1::uuid")
+        .bind(&auto_id)
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(run().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{auto_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "waiting", "{d}");
+    assert_eq!(d["tasks"][0]["state"], "suspended", "{d}");
+    let budget = |amount: f64| {
+        as_alice(
+            "POST",
+            &format!("{base}/objectives/{auto_id}/budget"),
+            Some(json!({ "budget": amount })),
+        )
+    };
+    let (s, _, b) = h.send(budget(40.0)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert!(b.to_string().contains("too_low"), "{b}");
+    let (s, _, d) = h.send(budget(100.0)).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["objective"]["status"], "running", "{d}");
+    assert_eq!(d["tasks"][0]["state"], "queued", "{d}");
+    assert_eq!(run().await, 3);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{auto_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "completed", "{d}");
+    let automatic: Option<bool> = sqlx::query_scalar(
+        "SELECT (metadata->>'automatic')::boolean FROM audit_events
+          WHERE action = 'objective.confirmed' AND target_id = $1",
+    )
+    .bind(&auto_id)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(automatic, Some(true));
 
     // Another organization sees nothing.
     let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
