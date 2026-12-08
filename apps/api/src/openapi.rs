@@ -6,8 +6,8 @@ use utoipa::OpenApi;
 
 use crate::routes::{
     admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, capabilities,
-    connections, credits, health, knowledge, mfa, monitoring, objectives, payments, site, tenancy,
-    tools, workflows,
+    connections, credits, departments, health, knowledge, mfa, monitoring, objectives, payments,
+    site, tenancy, tools, workflows,
 };
 
 #[derive(OpenApi)]
@@ -120,6 +120,14 @@ use crate::routes::{
         capabilities::list,
         capabilities::create,
         capabilities::update,
+        departments::admin_list,
+        departments::admin_create,
+        departments::admin_update,
+        departments::templates,
+        departments::list,
+        departments::create,
+        departments::update,
+        departments::set_members,
         tools::list,
         tools::create,
         tools::update,

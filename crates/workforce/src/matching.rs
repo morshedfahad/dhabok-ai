@@ -19,6 +19,8 @@ pub struct Candidate {
     pub role: String,
     pub capability_keys: Vec<String>,
     pub permanent: bool,
+    /// Its active departments, e.g. "Marketing — Content Writer".
+    pub departments: Vec<String>,
 }
 
 /// How well an agent fits.
@@ -117,6 +119,7 @@ mod tests {
 
     fn agent(name: &str, role: &str, keys: &[&str], permanent: bool) -> Candidate {
         Candidate {
+            departments: Vec::new(),
             id: Uuid::now_v7(),
             name: name.to_owned(),
             role: role.to_owned(),

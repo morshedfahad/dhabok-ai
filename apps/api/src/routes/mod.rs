@@ -10,6 +10,7 @@ pub mod auth;
 pub mod capabilities;
 pub mod connections;
 pub mod credits;
+pub mod departments;
 pub mod health;
 pub mod knowledge;
 pub mod mfa;

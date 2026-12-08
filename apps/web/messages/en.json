@@ -415,6 +415,23 @@
       "invalid": "Enter a number of credits above 0, or leave it empty.",
       "required": "Set a budget to plan and run without asking.",
       "too_low": "Enter more than the current budget and what is already used."
+    },
+    "responsibilities": {
+      "invalid": "Use 4,000 characters or fewer."
+    },
+    "reports_to": {
+      "invalid": "Choose someone in this department.",
+      "cycle": "Someone ends up reporting to themselves. Change who reports to whom."
+    },
+    "members": {
+      "invalid": "Add each agent once, from this workspace.",
+      "too_many": "A department can have 50 members at most."
+    },
+    "build_team": {
+      "invalid": "Choose a template to build its team."
+    },
+    "title": {
+      "invalid": "Use 100 characters or fewer, on one line."
     }
   },
   "chat": {
@@ -937,6 +954,55 @@
       "agent_exists": "An agent with that name already exists.",
       "approval_decided": "Someone already decided this.",
       "schedule_limit": "Your organization already has as many scheduled goals as it may."
+    }
+  },
+  "departments": {
+    "navLabel": "AI Workforce",
+    "navGoals": "Goals",
+    "navDepartments": "Departments",
+    "title": "Title",
+    "intro": "Your AI workforce as teams: each department has a purpose, responsibilities and agents with titles and who reports to whom. Start from a template and build the whole team in one step, or start blank. The Master AI CEO sees departments when it plans.",
+    "notEnabled": "The AI Workforce module isn't switched on for this organization.",
+    "seeModules": "See modules",
+    "noWorkspaces": "You don't have access to any workspace here.",
+    "new": "New department",
+    "limit": "A workspace can have {max} departments.",
+    "empty": "No departments yet.",
+    "emptyCanManage": "No departments yet. Add one to organize your agents into a team.",
+    "template": "Start from",
+    "templateHint": "A template fills in the purpose and suggests the team's roles. You can change everything afterwards.",
+    "blank": "Blank department",
+    "name": "Name",
+    "description": "Description",
+    "descriptionFromTemplate": "Leave empty to use the template's description.",
+    "responsibilities": "Responsibilities",
+    "responsibilitiesHint": "What this team is responsible for, in your own words.",
+    "buildTeam": "Build the team now",
+    "buildTeamHint": "Sets up these agents (reusing any with the same name): {roles}. The first leads; the others report to it.",
+    "buildTeamNotAllowed": "You can add the team's agents later: setting up agents needs permission to manage agents.",
+    "create": "Add department",
+    "archived": "Archived",
+    "stats": "{members, plural, =0 {No members} one {# member} other {# members}} · {done} tasks done in 30 days · {open} open",
+    "orgChart": "Org chart",
+    "leads": "leads",
+    "noMembers": "No members yet.",
+    "edit": "Change {name}",
+    "status": "Status",
+    "statusHint": "Archived departments stay with their history but the Master AI CEO no longer uses them.",
+    "active": "Active",
+    "saveDetails": "Save details",
+    "saved": "Saved.",
+    "members": "Members",
+    "reportsTo": "Reports to",
+    "reportsToNone": "No one (leads)",
+    "removeMember": "Remove from department",
+    "addMember": "Add an agent",
+    "chooseAgent": "Choose an agent",
+    "add": "Add",
+    "saveMembers": "Save members",
+    "conflict": {
+      "department_exists": "This workspace already has a department with that name.",
+      "department_limit": "This workspace already has as many departments as it may."
     }
   }
 }

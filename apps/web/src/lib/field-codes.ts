@@ -33,4 +33,9 @@ export const webFieldCodes: FieldCodes = {
   background: ["invalid_text"],
   capability_keys: ["invalid"],
   weekday: ["invalid"],
+  responsibilities: ["invalid"],
+  reports_to: ["invalid", "cycle"],
+  members: ["invalid", "too_many"],
+  build_team: ["invalid"],
+  title: ["invalid"],
 };

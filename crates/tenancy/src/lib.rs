@@ -17,6 +17,7 @@ pub mod chat;
 pub mod connections;
 pub mod context;
 pub mod credits;
+pub mod departments;
 pub mod error;
 pub mod invitations;
 pub mod knowledge;

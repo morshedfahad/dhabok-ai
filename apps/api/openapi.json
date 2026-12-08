@@ -1749,6 +1749,155 @@
         }
       }
     },
+    "/api/v1/admin/department-templates": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Every department template. Needs `admin.ai.read`.",
+        "operationId": "admin_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DepartmentTemplateView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Add a department template. Needs `admin.ai.manage`.",
+        "operationId": "admin_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentTemplateView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/department-templates/{template_id}": {
+      "put": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Change a department template (a new version), or archive it. Needs\n`admin.ai.manage`.",
+        "operationId": "admin_update",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentTemplateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentTemplateView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/email-templates": {
       "get": {
         "tags": [
@@ -5276,6 +5425,49 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/department-templates": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Department templates an organization may start from.",
+        "operationId": "templates",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DepartmentTemplateChoice"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/invitations": {
       "get": {
         "tags": [
@@ -7067,6 +7259,320 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/departments": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "A workspace's departments with their members (needs `department.read`).",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Add a department, blank or from a template; optionally set up the\ntemplate's team of agents (needs `department.manage`, and `agent.manage`\nfor the team).",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDepartment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/departments/{department_id}": {
+      "put": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Change a department, or archive it (`status`).",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "department_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/departments/{department_id}/members": {
+      "put": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Replace a department's members: titles and who reports to whom.",
+        "operationId": "set_members",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "department_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MembersInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -11258,6 +11764,238 @@
           }
         }
       },
+      "DepartmentInput": {
+        "type": "object",
+        "description": "Changes to a department.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "responsibilities": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`active` (default) or `archived`."
+          }
+        }
+      },
+      "DepartmentList": {
+        "type": "object",
+        "description": "A workspace's departments.",
+        "required": [
+          "departments",
+          "can_manage",
+          "can_build_team",
+          "max_per_workspace"
+        ],
+        "properties": {
+          "can_build_team": {
+            "type": "boolean",
+            "description": "The caller may also set up agents (to build a team from a template)."
+          },
+          "can_manage": {
+            "type": "boolean",
+            "description": "The caller may add and change departments."
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DepartmentView"
+            }
+          },
+          "max_per_workspace": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "DepartmentTemplateChoice": {
+        "type": "object",
+        "description": "A department template, as organizations see it.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "roles"
+        ],
+        "properties": {
+          "description": {
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "object"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleSpec"
+            }
+          }
+        }
+      },
+      "DepartmentTemplateInput": {
+        "type": "object",
+        "description": "A new template, or changes to one.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": "object"
+          },
+          "name": {
+            "type": "object"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleSpec"
+            }
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`active` (default) or `archived`."
+          }
+        }
+      },
+      "DepartmentTemplateView": {
+        "type": "object",
+        "description": "A department template.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "roles",
+          "status",
+          "sort_order",
+          "version",
+          "department_count",
+          "updated_at"
+        ],
+        "properties": {
+          "department_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Departments started from it, across organizations (a number only)."
+          },
+          "description": {
+            "type": "object"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "object"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleSpec"
+            },
+            "description": "The first role leads."
+          },
+          "sort_order": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string",
+            "description": "`active` or `archived`."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "DepartmentView": {
+        "type": "object",
+        "description": "A department.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "responsibilities",
+          "status",
+          "members",
+          "tasks_done_30d",
+          "tasks_open",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberView"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "responsibilities": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`active` or `archived`."
+          },
+          "tasks_done_30d": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tasks its members finished in the last 30 days."
+          },
+          "tasks_open": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tasks its members have open now."
+          },
+          "template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The template it started from, while that exists."
+          }
+        }
+      },
       "DependencyStatus": {
         "type": "object",
         "description": "One dependency's readiness.",
@@ -12079,39 +12817,76 @@
           }
         }
       },
-      "MemberView": {
+      "MemberInput": {
         "type": "object",
+        "description": "One member, as saved.",
         "required": [
-          "membership_id",
-          "user_id",
-          "email",
-          "display_name",
-          "status",
-          "roles"
+          "agent_id"
         ],
         "properties": {
-          "display_name": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "membership_id": {
+          "agent_id": {
             "type": "string",
             "format": "uuid"
           },
-          "roles": {
+          "reports_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "MemberView": {
+        "type": "object",
+        "description": "A department member.",
+        "required": [
+          "agent_id",
+          "agent_name",
+          "agent_role",
+          "title"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "agent_role": {
+            "type": "string",
+            "description": "The agent's own role (from its current setup)."
+          },
+          "reports_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Another member it reports to; `None` leads (or reports to no one)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title in this department."
+          }
+        }
+      },
+      "MembersInput": {
+        "type": "object",
+        "description": "A department's whole member list, in order.",
+        "required": [
+          "members"
+        ],
+        "properties": {
+          "members": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Binding"
+              "$ref": "#/components/schemas/MemberInput"
             }
-          },
-          "status": {
-            "type": "string"
-          },
-          "user_id": {
-            "type": "string",
-            "format": "uuid"
           }
         }
       },
@@ -12654,6 +13429,36 @@
           },
           "role": {
             "type": "string"
+          }
+        }
+      },
+      "NewDepartment": {
+        "type": "object",
+        "description": "A new department.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "build_team": {
+            "type": "boolean",
+            "description": "Set up the template's roles as agents and members (needs\n`agent.manage`)."
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "responsibilities": {
+            "type": "string"
+          },
+          "template_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Start from this template (its description and responsibilities are\nused when left empty)."
           }
         }
       },
@@ -13732,6 +14537,34 @@
           "orders": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "RoleSpec": {
+        "type": "object",
+        "description": "A role a department template suggests. The first role leads.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "background": {
+            "type": "string"
+          },
+          "capability_keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "goal": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The agent's name, e.g. \"Content Writer\"."
+          },
+          "role": {
+            "type": "string"
           }
         }
       },

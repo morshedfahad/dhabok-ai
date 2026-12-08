@@ -481,3 +481,25 @@ export interface PlatformAlerts {
     created_at: string;
   }[];
 }
+
+export interface RoleSpec {
+  name: string;
+  role: string;
+  goal: string;
+  background: string;
+  capability_keys: string[];
+}
+
+export interface DepartmentTemplateView {
+  id: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  /** The first role leads. */
+  roles: RoleSpec[];
+  status: "active" | "archived";
+  sort_order: number;
+  version: number;
+  /** Departments started from it, across organizations. */
+  department_count: number;
+  updated_at: string;
+}

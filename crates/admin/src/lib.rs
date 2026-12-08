@@ -21,6 +21,7 @@ pub mod bootstrap;
 pub mod branding;
 pub mod capabilities;
 pub mod credits;
+pub mod department_templates;
 pub mod error;
 pub mod google;
 pub mod knowledge;

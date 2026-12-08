@@ -703,6 +703,7 @@ async fn assign(
             .await?;
             made.insert(new.name.clone(), id);
             known.push(workforce::matching::Candidate {
+                departments: Vec::new(),
                 id,
                 name: new.name.clone(),
                 role: new.role.clone(),
@@ -1366,6 +1367,7 @@ pub async fn load_job(pool: &PgPool, claim: &Claim) -> Result<Option<PlanJob>, T
             .agents
             .into_iter()
             .map(|a| AgentInfo {
+                departments: a.departments,
                 id: a.id,
                 name: a.name,
                 role: a.role,

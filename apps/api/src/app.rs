@@ -17,8 +17,8 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
-    auth as auth_routes, capabilities, connections, credits, health, knowledge, mfa, monitoring,
-    objectives, payments, site, tenancy, tools, workflows,
+    auth as auth_routes, capabilities, connections, credits, departments, health, knowledge, mfa,
+    monitoring, objectives, payments, site, tenancy, tools, workflows,
 };
 use crate::state::AppState;
 
@@ -100,6 +100,14 @@ fn admin_router() -> Router<AppState> {
             get(capabilities::list).post(capabilities::create),
         )
         .route("/capabilities/{capability_id}", put(capabilities::update))
+        .route(
+            "/department-templates",
+            get(departments::admin_list).post(departments::admin_create),
+        )
+        .route(
+            "/department-templates/{template_id}",
+            put(departments::admin_update),
+        )
         .route("/tools", get(tools::list).post(tools::create))
         .route(
             "/tools/settings",
@@ -370,6 +378,22 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/again"),
             post(objectives::again),
+        )
+        .route(
+            &format!("{T}/department-templates"),
+            get(departments::templates),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/departments"),
+            get(departments::list).post(departments::create),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/departments/{{department_id}}"),
+            put(departments::update),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/departments/{{department_id}}/members"),
+            put(departments::set_members),
         )
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/objective-schedules"),

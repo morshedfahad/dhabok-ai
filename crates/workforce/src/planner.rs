@@ -24,6 +24,8 @@ pub struct AgentInfo {
     pub name: String,
     pub role: String,
     pub capability_keys: Vec<String>,
+    /// Its departments, e.g. "Marketing — Content Writer".
+    pub departments: Vec<String>,
 }
 
 /// The planner's system instructions.
@@ -75,17 +77,22 @@ pub fn user_prompt(
     for c in capabilities {
         let _ = writeln!(out, "- {}: {} — {}", c.key, c.name, c.description);
     }
-    out.push_str("\nAGENTS IN THIS WORKSPACE (id | name | role | capabilities):\n");
+    out.push_str("\nAGENTS IN THIS WORKSPACE (id | name | role | departments | capabilities):\n");
     if agents.is_empty() {
         out.push_str("(none)\n");
     }
     for a in agents {
         let _ = writeln!(
             out,
-            "- {} | {} | {} | {}",
+            "- {} | {} | {} | {} | {}",
             a.id,
             a.name,
             if a.role.is_empty() { "-" } else { &a.role },
+            if a.departments.is_empty() {
+                "-".to_owned()
+            } else {
+                a.departments.join("; ")
+            },
             a.capability_keys.join(", ")
         );
     }
@@ -120,6 +127,7 @@ mod tests {
                 description: "Drafts text.".into(),
             }],
             &[AgentInfo {
+                departments: vec!["Marketing — Writer".into()],
                 id,
                 name: "Writer".into(),
                 role: String::new(),
@@ -129,7 +137,9 @@ mod tests {
         assert!(text.contains("<<<\nLaunch an IELTS course\n>>>"));
         assert!(text.contains("at most 50 credits"));
         assert!(text.contains("- content.write: Writing — Drafts text."));
-        assert!(text.contains(&format!("- {id} | Writer | - | content.write")));
+        assert!(text.contains(&format!(
+            "- {id} | Writer | - | Marketing — Writer | content.write"
+        )));
         assert!(system_prompt().contains("at most 30 tasks"));
         let empty = user_prompt("x", None, &[], &[]);
         assert!(empty.contains("none set"));
