@@ -27,6 +27,7 @@ export const adminFieldCodes: FieldCodes = {
   max_runs_per_day_per_org: ["invalid"],
   max_schedules_per_org: ["invalid"],
   steps: ["invalid"],
+  roles: ["invalid", "unknown_capability"],
   summary: ["invalid", "missing_default_language"],
   method: ["invalid"],
   url_template: ["invalid"],

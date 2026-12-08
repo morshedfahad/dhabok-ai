@@ -7168,3 +7168,211 @@ async fn objectives_are_planned_confirmed_and_staffed() {
     assert_eq!(visible, 0);
     h.drop().await;
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn departments_build_teams_and_org_charts() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "IELTS School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let base = format!("/api/v1/tenants/{tenant}/workspaces/{ws}");
+
+    // Hidden until staff enable the module.
+    let (s, _, _) = h.send(get(&format!("{base}/departments"), &alice)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    for module in ["agents", "workforce"] {
+        let (s, _, b) = h
+            .send(admin(
+                "PUT",
+                &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+                None,
+            ))
+            .await;
+        assert!(s.is_success(), "{b}");
+    }
+
+    // Staff: the seed templates, and their own.
+    let (s, _, list) = h
+        .send(admin("GET", "/api/v1/admin/department-templates", None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    let seeded = list.as_array().map_or(0, Vec::len);
+    assert_eq!(seeded, 9, "{list}");
+    let marketing = list
+        .as_array()
+        .and_then(|l| l.iter().find(|t| t["name"]["en"] == "Marketing"))
+        .map(id)
+        .unwrap_or_default();
+    assert_eq!(list[1]["roles"].as_array().map_or(0, Vec::len), 3, "{list}");
+    let template = |caps: Value| {
+        json!({ "name": { "en": "Admissions" }, "description": { "en": "Enrolment." },
+                "roles": [{ "name": "Admissions Lead", "role": "Lead", "capability_keys": caps }] })
+    };
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/department-templates",
+            Some(template(json!(["nope.nothing"]))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, t) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/department-templates",
+            Some(template(json!(["support.answer"]))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    assert_eq!(t["version"], 1);
+    let (s, _, t2) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/department-templates/{}", id(&t)),
+            Some(json!({ "name": { "en": "Admissions" }, "status": "archived" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{t2}");
+    assert_eq!(t2["version"], 2);
+
+    // Organizations see active templates only.
+    let (s, _, choices) = h
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/department-templates"),
+            &alice,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{choices}");
+    assert_eq!(choices.as_array().map_or(0, Vec::len), seeded, "{choices}");
+
+    // From a template, with its team: three agents; the first leads.
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/departments"),
+            Some(json!({ "name": "Loose", "build_team": true })),
+        ))
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "team needs a template: {b}"
+    );
+    let (s, _, dept) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/departments"),
+            Some(json!({ "name": "Marketing", "template_id": marketing, "build_team": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{dept}");
+    let members = dept["members"].as_array().cloned().unwrap_or_default();
+    assert_eq!(members.len(), 3, "{dept}");
+    assert!(!dept["description"].as_str().unwrap_or_default().is_empty());
+    let lead = members[0]["agent_id"].clone();
+    assert_eq!(members[0]["reports_to"], Value::Null);
+    assert_eq!(members[1]["reports_to"], lead);
+    assert_eq!(members[2]["reports_to"], lead);
+    let (_, _, agents) = h.send(get(&format!("{base}/agents"), &alice)).await;
+    let count = |a: &Value| a["agents"].as_array().map_or(0, Vec::len);
+    assert_eq!(count(&agents), 3, "{agents}");
+
+    // Same name (any case) refused; a second team reuses the agents.
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/departments"),
+            Some(json!({ "name": "marketing" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    let (s, _, growth) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/departments"),
+            Some(json!({ "name": "Growth", "template_id": marketing, "build_team": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{growth}");
+    let (_, _, agents) = h.send(get(&format!("{base}/agents"), &alice)).await;
+    assert_eq!(count(&agents), 3, "reused: {agents}");
+
+    // The org chart: cycles refused; a new lead accepted.
+    let dept_id = id(&dept);
+    let a = |i: usize| members[i]["agent_id"].clone();
+    let (s, _, b) = h
+        .send(as_alice(
+            "PUT",
+            &format!("{base}/departments/{dept_id}/members"),
+            Some(json!({ "members": [
+                { "agent_id": a(0), "reports_to": a(1) },
+                { "agent_id": a(1), "reports_to": a(0) },
+            ] })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert!(b.to_string().contains("cycle"), "{b}");
+    let (s, _, d) = h
+        .send(as_alice(
+            "PUT",
+            &format!("{base}/departments/{dept_id}/members"),
+            Some(json!({ "members": [
+                { "agent_id": a(1), "title": "Head of Content" },
+                { "agent_id": a(0), "title": "Strategy", "reports_to": a(1) },
+            ] })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["members"].as_array().map_or(0, Vec::len), 2);
+    assert_eq!(d["members"][0]["title"], "Head of Content");
+
+    // Archived, not deleted.
+    let (s, _, d) = h
+        .send(as_alice(
+            "PUT",
+            &format!("{base}/departments/{dept_id}"),
+            Some(json!({ "name": "Marketing", "status": "archived" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["status"], "archived");
+    let (_, _, l) = h.send(get(&format!("{base}/departments"), &alice)).await;
+    assert_eq!(l["departments"].as_array().map_or(0, Vec::len), 2, "{l}");
+    assert_eq!(l["can_build_team"], true);
+
+    // Staff see a count only; another organization sees nothing.
+    let (_, _, list) = h
+        .send(admin("GET", "/api/v1/admin/department-templates", None))
+        .await;
+    let used = list
+        .as_array()
+        .and_then(|l| l.iter().find(|t| t["name"]["en"] == "Marketing"))
+        .map(|t| t["department_count"].clone());
+    assert_eq!(used, Some(json!(2)), "{list}");
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    let (s, _, _) = h.send(get(&format!("{base}/departments"), &bob)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

@@ -7,6 +7,7 @@ import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
 import { GoalSchedules } from "@/components/objectives/goal-schedules";
 import { NewObjective } from "@/components/objectives/objective-actions";
+import { WorkforceNav } from "@/components/objectives/workforce-nav";
 import { apiGet, loadForPage } from "@/lib/server-api";
 import type { GoalScheduleList, ObjectiveList, WorkspaceView } from "@/lib/types";
 
@@ -46,9 +47,10 @@ export default async function ObjectivesPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-3">
         <h1 className="text-xl font-semibold">{t("title")}</h1>
         <p className="text-text-muted max-w-prose">{t("intro")}</p>
+        <WorkforceNav tenantId={tenantId} current="goals" />
       </div>
       {!workspaces.ok ? (
         <Alert tone="danger">{te("generic")}</Alert>

@@ -1080,6 +1080,8 @@ pub(crate) async fn candidates(
     tenant_id: Uuid,
     workspace_id: Uuid,
 ) -> Result<Vec<workforce::matching::Candidate>, sqlx::Error> {
+    let mut departments =
+        crate::departments::of_agents(&mut *conn, tenant_id, workspace_id).await?;
     sqlx::query(
         "SELECT a.id, a.name, v.role, v.capability_keys, v.kind
            FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
@@ -1092,8 +1094,10 @@ pub(crate) async fn candidates(
     .await?
     .iter()
     .map(|r| {
+        let id: Uuid = r.try_get("id")?;
         Ok(workforce::matching::Candidate {
-            id: r.try_get("id")?,
+            departments: departments.remove(&id).unwrap_or_default(),
+            id,
             name: r.try_get("name")?,
             role: r.try_get("role")?,
             capability_keys: r.try_get("capability_keys")?,
@@ -1137,6 +1141,36 @@ pub(crate) async fn create_for_objective(
     tenant_id: Uuid,
     workspace_id: Uuid,
     objective_id: Uuid,
+    new: &workforce::plan::NewAgent,
+    meta: &RequestMeta,
+) -> Result<Uuid, TenancyError> {
+    create_configured(
+        tx,
+        actor,
+        tenant_id,
+        workspace_id,
+        Some(objective_id),
+        "factory",
+        new,
+        meta,
+    )
+    .await
+}
+
+/// Sets up an agent from a description (role, goal, background,
+/// capabilities), inside the caller's transaction: the Agent Factory's and
+/// the department builder's shared path. A name already used gets " 2", …
+///
+/// # Errors
+/// As [`create_for_objective`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn create_configured(
+    tx: &mut Transaction<'static, Postgres>,
+    actor: Uuid,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+    objective_id: Option<Uuid>,
+    source: &'static str,
     new: &workforce::plan::NewAgent,
     meta: &RequestMeta,
 ) -> Result<Uuid, TenancyError> {
@@ -1194,7 +1228,7 @@ pub(crate) async fn create_for_objective(
                     target_type: "agent",
                     target_id: Some(id.to_string()),
                     metadata: json!({
-                        "name": name, "source": "factory", "objective_id": objective_id,
+                        "name": name, "source": source, "objective_id": objective_id,
                         "role": prof.role, "capability_keys": prof.capability_keys,
                     }),
                 },

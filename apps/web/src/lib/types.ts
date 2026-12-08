@@ -690,3 +690,49 @@ export interface GoalScheduleList {
   can_add: boolean;
   max_per_org: number;
 }
+
+// ---------- AI workforce: departments ----------
+
+export interface RoleSpec {
+  name: string;
+  role: string;
+  goal: string;
+  background: string;
+  capability_keys: string[];
+}
+
+export interface DepartmentTemplateChoice {
+  id: string;
+  name: Record<string, string>;
+  description: Record<string, string>;
+  /** The first role leads. */
+  roles: RoleSpec[];
+}
+
+export interface DepartmentMember {
+  agent_id: string;
+  agent_name: string;
+  agent_role: string;
+  title: string;
+  reports_to: string | null;
+}
+
+export interface DepartmentView {
+  id: string;
+  name: string;
+  description: string;
+  responsibilities: string;
+  template_id: string | null;
+  status: "active" | "archived";
+  members: DepartmentMember[];
+  tasks_done_30d: number;
+  tasks_open: number;
+  created_at: string;
+}
+
+export interface DepartmentList {
+  departments: DepartmentView[];
+  can_manage: boolean;
+  can_build_team: boolean;
+  max_per_workspace: number;
+}

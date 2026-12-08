@@ -18,6 +18,7 @@
     "workflowTemplates": "Workflow templates",
     "tools": "Tools",
     "capabilities": "Capabilities",
+    "departmentTemplates": "Department templates",
     "knowledge": "Knowledge",
     "workflows": "Workflows",
     "settings": "Settings",
@@ -790,6 +791,10 @@
     },
     "fallback_model_id": {
       "invalid": "Choose another chat model."
+    },
+    "roles": {
+      "invalid": "Give every role a different agent name, and keep each field within its limit (12 roles at most).",
+      "unknown_capability": "A role lists a capability that doesn't exist or is archived."
     }
   },
   "credits": {
@@ -1130,5 +1135,37 @@
       "wholeNumber": "Enter a whole number above 0.",
       "positiveNumber": "Enter a number above 0, with up to 4 decimals."
     }
+  },
+  "departmentTemplates": {
+    "title": "Department templates",
+    "intro": "Starting points organizations can use for a department, such as Marketing or Education: a description and the roles (agents) the team needs. Organizations can build the whole team from a template in one step and then change anything. Add, change or archive templates here; nothing is fixed in code.",
+    "empty": "No department templates yet.",
+    "active": "Active",
+    "archived": "Archived",
+    "usage": "{count, plural, =0 {Not used yet} one {Used by # department} other {Used by # departments}}",
+    "version": "Version {version}",
+    "leads": "leads the team",
+    "edit": "Edit {name}",
+    "addTitle": "Add a department template",
+    "name": "Name",
+    "description": "Description",
+    "roles": "Roles",
+    "rolesHint": "Each role becomes an agent when an organization builds the team. The first role leads; the others report to it. An agent with the same name is reused.",
+    "leadRole": "Lead role",
+    "roleNumber": "Role {n}",
+    "agentName": "Agent name",
+    "role": "Role",
+    "goal": "Goal",
+    "background": "Background",
+    "capabilities": "Capabilities",
+    "removeRole": "Remove role",
+    "addRole": "Add a role",
+    "status": "Status",
+    "statusHint": "Archived templates can't be chosen for new departments. Departments already made from them stay.",
+    "order": "Order",
+    "save": "Save",
+    "saving": "Saving…",
+    "add": "Add template",
+    "saved": "Saved."
   }
 }

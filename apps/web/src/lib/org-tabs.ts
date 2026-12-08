@@ -6,7 +6,7 @@ const KNOWN = {
   "module:workflows": { path: "/workflows", label: "tabWorkflows" },
   "module:tools": { path: "/connections", label: "tabConnections" },
   "module:monitoring": { path: "/monitoring", label: "tabMonitoring" },
-  "module:workforce": { path: "/objectives", label: "tabWorkforce" },
+  "module:workforce": { path: "/objectives", label: "tabWorkforce", also: "/departments" },
   members: { path: "/members", label: "tabMembers" },
   modules: { path: "/modules", label: "tabModules" },
   credits: { path: "/credits", label: "tabCredits" },
@@ -42,7 +42,9 @@ export function orgTabs(tenantId: string, entries: readonly string[]): OrgTab[] 
         match: (p: string) =>
           k.path === ""
             ? p === base || (also !== null && p.startsWith(also))
-            : p === href || p.startsWith(`${href}/`),
+            : p === href ||
+              p.startsWith(`${href}/`) ||
+              (also !== null && (p === also || p.startsWith(`${also}/`))),
       },
     ];
   });
