@@ -6031,3 +6031,295 @@ async fn staff_monitor_the_platform() {
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(audits, 1);
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn capabilities_agent_profiles_and_matching() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let keys_of = |v: &Value, field: &str| -> Vec<String> {
+        v.as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|c| c[field].as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    // The starter capabilities are data staff can change.
+    let (s, _, caps) = h
+        .send(admin("GET", "/api/v1/admin/capabilities", None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{caps}");
+    let keys = keys_of(&caps, "key");
+    assert!(keys.contains(&"content.write".to_owned()), "{caps}");
+    assert!(keys.contains(&"research.web".to_owned()), "{caps}");
+    assert_eq!(caps[0]["agent_count"], 0);
+
+    // Staff add one; keys are unique and well-formed.
+    let new_cap = |key: &str| {
+        json!({ "key": key, "name": { "en": "IELTS writing feedback", "bn-BD": "আইইএলটিএস লেখার মতামত" },
+                "description": { "en": "Scores essays against the band descriptors." } })
+    };
+    let (s, _, ielts) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/capabilities",
+            Some(new_cap("teaching.ielts_writing")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{ielts}");
+    assert_eq!(ielts["status"], "active");
+    let ielts_id = id(&ielts);
+    let (s, _, r) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/capabilities",
+            Some(new_cap("teaching.ielts_writing")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{r}");
+    let (s, _, _) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/capabilities",
+            Some(new_cap("Bad Key")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Staff archive one: the key stays, and new agents can't pick it.
+    let (_, _, all) = h
+        .send(admin("GET", "/api/v1/admin/capabilities", None))
+        .await;
+    let translate = all
+        .as_array()
+        .and_then(|a| a.iter().find(|c| c["key"] == "content.translate"))
+        .cloned()
+        .unwrap_or_default();
+    let (s, _, archived) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/capabilities/{}", id(&translate)),
+            Some(json!({ "key": "changed", "name": translate["name"], "status": "archived" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{archived}");
+    assert_eq!(archived["key"], "content.translate");
+    assert_eq!(archived["status"], "archived");
+
+    // Not for customers.
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (s, _, _) = h.send(get("/api/v1/admin/capabilities", &alice)).await;
+    assert!(!s.is_success(), "{s}");
+
+    // An organization with agents.
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "IELTS School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/agents"),
+            None,
+        ))
+        .await;
+    assert!(s.is_success(), "{s}");
+
+    // The organization's own capability: visible to it, never to staff or
+    // another organization.
+    let tenant_uuid: Uuid = tenant.parse().unwrap_or_else(|e| panic!("{e}"));
+    sqlx::query(
+        "INSERT INTO capabilities (id, tenant_id, key, name) VALUES ($1, $2, 'school.timetable', '{\"en\": \"Timetables\"}')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant_uuid)
+    .execute(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    let (_, _, options) = h
+        .send(get(
+            &format!("/api/v1/tenants/{tenant}/agent-options"),
+            &alice,
+        ))
+        .await;
+    let offered = keys_of(&options["capabilities"], "key");
+    assert!(
+        offered.contains(&"school.timetable".to_owned()),
+        "{options}"
+    );
+    assert!(offered.contains(&"teaching.ielts_writing".to_owned()));
+    assert!(
+        !offered.contains(&"content.translate".to_owned()),
+        "archived"
+    );
+    let (_, _, staff_view) = h
+        .send(admin("GET", "/api/v1/admin/capabilities", None))
+        .await;
+    assert!(!keys_of(&staff_view, "key").contains(&"school.timetable".to_owned()));
+    let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
+    let (_, _, bob_org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Other" })),
+            &bob,
+            Some(&bob_csrf),
+        ))
+        .await;
+    let bob_tenant = id(&bob_org);
+    h.send(admin(
+        "PUT",
+        &format!("/api/v1/admin/tenants/{bob_tenant}/modules/agents"),
+        None,
+    ))
+    .await;
+    let (_, _, bob_options) = h
+        .send(get(
+            &format!("/api/v1/tenants/{bob_tenant}/agent-options"),
+            &bob,
+        ))
+        .await;
+    assert!(!keys_of(&bob_options["capabilities"], "key").contains(&"school.timetable".to_owned()));
+
+    // Agents with roles and capabilities.
+    let agents_path = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents");
+    let agent = |name: &str, role: &str, caps: &[&str]| {
+        json!({ "name": name, "instructions": "Help the school.", "role": role,
+                "goal": "Grow enrolments", "capability_keys": caps })
+    };
+    let (s, _, marketer) = h
+        .send(as_alice(
+            "POST",
+            &agents_path,
+            Some(agent(
+                "Marketer",
+                "Marketing Manager",
+                &["research.web", "content.write", "content.write"],
+            )),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{marketer}");
+    assert_eq!(marketer["role"], "Marketing Manager");
+    assert_eq!(marketer["kind"], "permanent");
+    assert_eq!(
+        marketer["capability_keys"],
+        json!(["content.write", "research.web"])
+    );
+    let (s, _, writer) = h
+        .send(as_alice(
+            "POST",
+            &agents_path,
+            Some(agent(
+                "Writer",
+                "Copywriter",
+                &["content.write", "school.timetable"],
+            )),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{writer}");
+    for caps in [&["content.translate"][..], &["no.such"][..], &["Bad"][..]] {
+        let (s, _, r) = h
+            .send(as_alice(
+                "POST",
+                &agents_path,
+                Some(agent("Other", "", caps)),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{caps:?}: {r}");
+        assert_eq!(
+            r["error"]["details"]["fields"][0]["field"],
+            "capability_keys"
+        );
+    }
+
+    // A new role is a new version; history keeps the old one.
+    let writer_path = format!("{agents_path}/{}", id(&writer));
+    let (s, _, w) = h
+        .send(as_alice(
+            "PUT",
+            &writer_path,
+            Some(json!({ "name": "Writer", "instructions": "Help the school.", "role": "Content Writer",
+                         "capability_keys": ["content.write", "school.timetable"], "base_version": 1 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["version"], 2);
+    let (_, _, versions) = h
+        .send(get(&format!("{writer_path}/versions"), &alice))
+        .await;
+    assert_eq!(versions[1]["role"], "Copywriter", "{versions}");
+
+    // Matching: the agent with every needed capability first.
+    let (s, _, matched) = h
+        .send(as_alice(
+            "POST",
+            &format!("{agents_path}/match"),
+            Some(json!({ "capabilities": ["content.write", "research.web"], "role": "marketing" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{matched}");
+    assert_eq!(keys_of(&matched, "name"), ["Marketer", "Writer"]);
+    assert_eq!(matched[0]["complete"], true);
+    assert_eq!(matched[1]["missing"], json!(["research.web"]));
+    let (s, _, _) = h
+        .send(as_alice(
+            "POST",
+            &format!("{agents_path}/match"),
+            Some(json!({})),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    // Another organization's member can't match here.
+    let (s, _, _) = h
+        .send(authed(
+            "POST",
+            &format!("{agents_path}/match"),
+            Some(json!({ "capabilities": ["content.write"] })),
+            &bob,
+            Some(&bob_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Staff see counts only.
+    let (_, _, after) = h
+        .send(admin("GET", "/api/v1/admin/capabilities", None))
+        .await;
+    let write = after
+        .as_array()
+        .and_then(|a| a.iter().find(|c| c["key"] == "content.write"))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(write["agent_count"], 2, "{write}");
+    let (_, _, audit) = h
+        .send(admin(
+            "GET",
+            "/api/v1/admin/audit-events?action=capability.created",
+            None,
+        ))
+        .await;
+    assert!(audit.to_string().contains(&ielts_id), "{audit}");
+    h.drop().await;
+}

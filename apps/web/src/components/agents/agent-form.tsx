@@ -28,10 +28,21 @@ export interface ToolOption {
   summary: string;
 }
 
+/** A capability, with its name and description already in the visitor's language. */
+export interface CapabilityOption {
+  key: string;
+  name: string;
+  description: string;
+  requires_approval: boolean;
+}
+
 /** Most tools on one agent (as the server allows). */
 export const MAX_TOOLS = 10;
 
-/** Ticks or unticks a tool, keeping the order the tools were chosen in. */
+/** Most capabilities on one agent (as the server allows). */
+export const MAX_CAPABILITIES = 20;
+
+/** Ticks or unticks a tool or capability, keeping the order they were chosen in. */
 export function toggleTool(ids: string[], id: string, on: boolean): string[] {
   if (on) return ids.includes(id) ? ids : [...ids, id];
   return ids.filter((x) => x !== id);
@@ -59,6 +70,7 @@ export function AgentForm({
   templates = [],
   knowledge = false,
   tools = [],
+  capabilities = [],
   agent,
 }: {
   tenantId: string;
@@ -69,6 +81,8 @@ export function AgentForm({
   knowledge?: boolean;
   /** Switched-on tools the agent may use. */
   tools?: ToolOption[];
+  /** Active capabilities the agent may offer. */
+  capabilities?: CapabilityOption[];
   agent?: AgentView;
 }) {
   const t = useTranslations("agents");
@@ -83,6 +97,12 @@ export function AgentForm({
   const [toolIds, setToolIds] = useState<string[]>(agent?.tool_ids ?? []);
   // Tools the agent has that are no longer offered (switched off).
   const offTools = toolIds.filter((id) => !tools.some((x) => x.id === id));
+  const [role, setRole] = useState(agent?.role ?? "");
+  const [goal, setGoal] = useState(agent?.goal ?? "");
+  const [background, setBackground] = useState(agent?.background ?? "");
+  const [capKeys, setCapKeys] = useState<string[]>(agent?.capability_keys ?? []);
+  // Capabilities the agent has that were archived since.
+  const offCaps = capKeys.filter((k) => !capabilities.some((c) => c.key === k));
   const [saved, setSaved] = useState(false);
 
   const fallback = models.find((m) => m.is_default);
@@ -112,6 +132,10 @@ export function AgentForm({
       model_id: modelId || null,
       use_knowledge: useKnowledge,
       tool_ids: toolIds,
+      role,
+      goal,
+      background,
+      capability_keys: capKeys,
     };
     const base = `/tenants/${tenantId}/workspaces/${workspaceId}/agents`;
     if (agent) {
@@ -206,6 +230,88 @@ export function AgentForm({
           </option>
         ))}
       </SelectField>
+      <fieldset className="flex flex-col gap-4">
+        <legend className="font-medium">{t("profile")}</legend>
+        <p className="text-text-muted text-sm">{t("profileHint")}</p>
+        <TextField
+          id="role"
+          label={t("role")}
+          hint={t("roleHint")}
+          maxLength={100}
+          value={role}
+          onChange={(e) => setRole(e.target.value)}
+          error={form.fieldError("role")}
+        />
+        <TextAreaField
+          id="goal"
+          label={t("goal")}
+          hint={t("goalHint")}
+          rows={2}
+          maxLength={1000}
+          value={goal}
+          onChange={(e) => setGoal(e.target.value)}
+          error={form.fieldError("goal")}
+        />
+        <TextAreaField
+          id="background"
+          label={t("background")}
+          hint={t("backgroundHint")}
+          rows={3}
+          maxLength={2000}
+          value={background}
+          onChange={(e) => setBackground(e.target.value)}
+          error={form.fieldError("background")}
+        />
+        {capabilities.length > 0 || offCaps.length > 0 ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-sm font-medium">{t("capabilities")}</legend>
+            <p className="text-text-muted text-sm">
+              {t("capabilitiesHint", { max: MAX_CAPABILITIES })}
+            </p>
+            {form.fieldError("capability_keys") ? (
+              <p role="alert" className="text-danger text-sm">
+                {form.fieldError("capability_keys")}
+              </p>
+            ) : null}
+            {capabilities.map((cap) => (
+              <label key={cap.key} className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={capKeys.includes(cap.key)}
+                  disabled={!capKeys.includes(cap.key) && capKeys.length >= MAX_CAPABILITIES}
+                  onChange={(e) => setCapKeys((k) => toggleTool(k, cap.key, e.target.checked))}
+                  className="mt-1 size-4 accent-[var(--color-primary)]"
+                />
+                <span className="flex flex-col">
+                  <span className="font-medium">
+                    {cap.name}
+                    {cap.requires_approval ? (
+                      <span className="text-text-muted text-sm font-normal">
+                        {" · "}
+                        {t("needsApproval")}
+                      </span>
+                    ) : null}
+                  </span>
+                  {cap.description ? (
+                    <span className="text-text-muted text-sm">{cap.description}</span>
+                  ) : null}
+                </span>
+              </label>
+            ))}
+            {offCaps.map((key) => (
+              <label key={key} className="flex items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked
+                  onChange={() => setCapKeys((k) => toggleTool(k, key, false))}
+                  className="mt-1 size-4 accent-[var(--color-primary)]"
+                />
+                <span className="text-text-muted">{t("capabilityOff", { key })}</span>
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+      </fieldset>
       {knowledge || useKnowledge ? (
         <label className="flex items-start gap-3">
           <input

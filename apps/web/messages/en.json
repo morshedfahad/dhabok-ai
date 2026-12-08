@@ -266,7 +266,19 @@
     "knowledgeOff": "Doesn't use documents",
     "tools": "Tools",
     "toolsHint": "Web services this agent may call while it answers, such as looking up today's weather. Up to {max}.",
-    "toolOff": "A tool that has been switched off. Untick it to remove it."
+    "toolOff": "A tool that has been switched off. Untick it to remove it.",
+    "profile": "Role and capabilities",
+    "profileHint": "Optional. Dhabok uses these to pick the right agent for a piece of work, and to avoid setting up a new one when this agent already fits.",
+    "role": "Role",
+    "roleHint": "For example Marketing Manager or IELTS writing coach.",
+    "goal": "Goal",
+    "goalHint": "What it works towards.",
+    "background": "Background",
+    "backgroundHint": "Experience and style it should bring.",
+    "capabilities": "Capabilities",
+    "capabilitiesHint": "What it can do. Choose up to {max}.",
+    "needsApproval": "needs approval on every use",
+    "capabilityOff": "{key} (no longer offered; untick to remove)"
   },
   "roles": {
     "tenant_owner": "Owner",
@@ -318,7 +330,8 @@
     },
     "role": {
       "invalid": "Choose a valid role.",
-      "not_allowed_for_workspace": "This role can only be given for the whole organization."
+      "not_allowed_for_workspace": "This role can only be given for the whole organization.",
+      "invalid_text": "Use at most 100 characters on one line."
     },
     "new_password": {
       "too_short": "Use at least 12 characters.",
@@ -382,6 +395,15 @@
     "tool_ids": {
       "invalid": "One of the chosen tools isn't available any more. Untick it and try again.",
       "too_many": "Choose fewer tools."
+    },
+    "goal": {
+      "invalid_text": "Use at most 1,000 characters."
+    },
+    "background": {
+      "invalid_text": "Use at most 2,000 characters."
+    },
+    "capability_keys": {
+      "invalid": "Choose up to 20 capabilities from the list."
     }
   },
   "chat": {

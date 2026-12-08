@@ -17,6 +17,7 @@
     "agentTemplates": "Agent templates",
     "workflowTemplates": "Workflow templates",
     "tools": "Tools",
+    "capabilities": "Capabilities",
     "knowledge": "Knowledge",
     "workflows": "Workflows",
     "settings": "Settings",
@@ -639,7 +640,8 @@
       "invalid": "Use 400 characters or fewer, on one or more lines."
     },
     "key": {
-      "invalid": "Use 1 to 40 lowercase letters, numbers and dashes, not starting or ending with a dash."
+      "invalid": "Use 1 to 40 lowercase letters, numbers and dashes, not starting or ending with a dash.",
+      "capability_format": "Use one or two parts joined by a dot, each starting with a lowercase letter, then lowercase letters, numbers or _ (for example content.write)."
     },
     "modules": {
       "invalid": "Choose modules from the list."
@@ -779,6 +781,9 @@
     "client_secret": {
       "invalid": "Enter the client secret from Google Cloud Console.",
       "required": "Enter the client secret the first time."
+    },
+    "tool_ids": {
+      "invalid": "Choose up to 10 tools that exist."
     }
   },
   "credits": {
@@ -1019,6 +1024,34 @@
     "browserBadge": "Built-in browser tool: opens pages in the isolated browser. Only the allowed domains below can be opened.",
     "builtinBadge": "Built-in Google tool: uses the organization's connected Google account.",
     "builtinNote": "This is a built-in tool. Its key, address and parameters are fixed; you can change its names, description, order and whether it is switched on."
+  },
+  "capabilities": {
+    "title": "Capabilities",
+    "intro": "What agents can do, such as writing, web research or tutoring. Organizations' agents list the capabilities they offer, and Dhabok uses them to match work to the right agent. Add, rename or archive them here; nothing is fixed in code.",
+    "empty": "No capabilities yet.",
+    "active": "Active",
+    "archived": "Archived",
+    "agentCount": "{count, plural, =0 {No agents offer it} one {# agent offers it} other {# agents offer it}}",
+    "approvalBadge": "Needs approval on every use",
+    "toolList": "Tools: {tools}",
+    "edit": "Edit {name}",
+    "addTitle": "Add a capability",
+    "key": "Key",
+    "keyHint": "How agents and plans refer to it, for example content.write. It can't be changed later.",
+    "name": "Name",
+    "description": "Description",
+    "tools": "Tools that provide it",
+    "toolsHint": "Optional. Leave empty for skills the model has on its own, such as writing.",
+    "noTools": "No tools are set up yet.",
+    "approval": "Needs a person's approval",
+    "approvalHint": "Every use waits until someone in the organization approves it. Use this for anything that sends, pays or deletes.",
+    "status": "Status",
+    "statusHint": "Archived capabilities stay on agents that already have them but can't be chosen for new ones.",
+    "order": "Order",
+    "save": "Save",
+    "saving": "Saving…",
+    "add": "Add capability",
+    "saved": "Saved."
   },
   "monitoring": {
     "title": "Monitoring",

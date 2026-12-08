@@ -1,0 +1,15 @@
+[package]
+name = "workforce"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The AI workforce: capability matching, and later planning and the task runtime (docs/workforce)."
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+utoipa = { version = "6.0.0", features = ["uuid", "time"] }
+uuid = { version = "1.29.3", features = ["v7", "serde"] }
+
+[lints]
+workspace = true

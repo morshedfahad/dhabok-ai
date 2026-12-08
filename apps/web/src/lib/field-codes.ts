@@ -26,5 +26,9 @@ export const webFieldCodes: FieldCodes = {
   template_id: ["invalid"],
   timezone: ["invalid"],
   tool_ids: ["invalid", "too_many"],
+  role: ["invalid", "not_allowed_for_workspace", "invalid_text"],
+  goal: ["invalid_text"],
+  background: ["invalid_text"],
+  capability_keys: ["invalid"],
   weekday: ["invalid"],
 };

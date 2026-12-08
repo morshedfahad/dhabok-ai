@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+workforce = { version = "0.1.0", path = "../workforce" }
 ai = { version = "0.1.0", path = "../ai" }
 identity = { version = "0.1.0", path = "../identity" }
 payments = { version = "0.1.0", path = "../payments" }

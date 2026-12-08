@@ -8,9 +8,10 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use tenancy::agents::{
-    self, AgentInput, AgentList, AgentOptions, AgentUpdate, AgentVersionView, AgentView,
+    self, AgentInput, AgentList, AgentOptions, AgentUpdate, AgentVersionView, AgentView, MatchInput,
 };
 use uuid::Uuid;
+use workforce::matching::AgentMatch;
 
 use crate::auth::{ClientMeta, Limit, RequireSession, auth_state, enforce};
 use crate::error::ApiError;
@@ -47,6 +48,24 @@ pub async fn list_agents(
     let auth = auth_state(&state)?;
     Ok(Json(
         agents::list(&auth.pool, s.user.id, tenant_id, workspace_id).await?,
+    ))
+}
+
+/// The workspace's agents best suited to work needing some capabilities
+/// (and a role like the one given), best first (needs `agent.read`).
+#[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/agents/match", tag = "workforce",
+    params(("tenant_id" = Uuid, Path), ("workspace_id" = Uuid, Path)), request_body = MatchInput,
+    responses((status = 200, body = [AgentMatch]), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope), (status = 422, body = platform_core::ErrorEnvelope)))]
+pub async fn match_agents(
+    State(state): State<AppState>,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, workspace_id)): Path<(Uuid, Uuid)>,
+    Json(body): Json<MatchInput>,
+) -> Result<Json<Vec<AgentMatch>>, ApiError> {
+    let auth = auth_state(&state)?;
+    Ok(Json(
+        agents::match_agents(&auth.pool, s.user.id, tenant_id, workspace_id, &body).await?,
     ))
 }
 
