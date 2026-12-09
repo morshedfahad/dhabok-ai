@@ -42,6 +42,54 @@ pub const BUDGET_MAX: f64 = 1_000_000_000.0;
 pub const MAX_PLANNING_PER_ORG: i64 = 3;
 /// Objectives started per organization in 24 hours.
 pub const MAX_PER_DAY_PER_ORG: i64 = 50;
+
+/// The workforce limits staff set (Admin Portal → AI Workforce); the
+/// defaults when unset.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub struct WorkforceLimits {
+    #[serde(default = "default_per_day")]
+    pub max_objectives_per_day_per_org: i64,
+    #[serde(default = "default_planning")]
+    pub max_planning_per_org: i64,
+    #[serde(default = "default_parallel")]
+    pub max_parallel_tasks_per_org: i64,
+}
+
+const fn default_per_day() -> i64 {
+    MAX_PER_DAY_PER_ORG
+}
+
+const fn default_planning() -> i64 {
+    MAX_PLANNING_PER_ORG
+}
+
+const fn default_parallel() -> i64 {
+    crate::tasks::TENANT_CAP as i64
+}
+
+impl Default for WorkforceLimits {
+    fn default() -> Self {
+        Self {
+            max_objectives_per_day_per_org: MAX_PER_DAY_PER_ORG,
+            max_planning_per_org: MAX_PLANNING_PER_ORG,
+            max_parallel_tasks_per_org: default_parallel(),
+        }
+    }
+}
+
+/// Reads the workforce limits.
+///
+/// # Errors
+/// Database errors.
+pub async fn limits(conn: &mut PgConnection) -> Result<WorkforceLimits, sqlx::Error> {
+    let value: Option<serde_json::Value> =
+        sqlx::query_scalar("SELECT value FROM platform_settings WHERE key = 'workforce'")
+            .fetch_optional(conn)
+            .await?;
+    Ok(value
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default())
+}
 /// Planner tries for a passing reason (busy, unreachable).
 pub const MAX_ATTEMPTS: i32 = 3;
 
@@ -578,10 +626,11 @@ pub async fn create(
     .bind(tenant_id)
     .fetch_one(&mut *tx)
     .await?;
-    if planning >= MAX_PLANNING_PER_ORG {
+    let limits = limits(&mut tx).await?;
+    if planning >= limits.max_planning_per_org {
         return Err(TenancyError::Conflict("too_many_planning"));
     }
-    if today >= MAX_PER_DAY_PER_ORG {
+    if today >= limits.max_objectives_per_day_per_org {
         return Err(TenancyError::Conflict("daily_objective_limit"));
     }
     let id = Uuid::now_v7();

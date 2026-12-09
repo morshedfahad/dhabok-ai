@@ -503,3 +503,36 @@ export interface DepartmentTemplateView {
   department_count: number;
   updated_at: string;
 }
+
+// ---------- AI workforce ----------
+
+export interface WorkforceSettings {
+  max_objectives_per_day_per_org: number;
+  max_planning_per_org: number;
+  max_parallel_tasks_per_org: number;
+}
+
+export interface WorkforceRuntime {
+  objectives_by_status: Record<string, number>;
+  tasks_by_state: Record<string, number>;
+  failures_by_error: Record<string, number>;
+  sessions_running: number;
+  approvals_pending: number;
+  avg_task_seconds: number;
+  credits_30d: number;
+  top_orgs: {
+    tenant_id: string;
+    name: string;
+    objectives: number;
+    tasks: number;
+    credits: number;
+  }[];
+}
+
+export interface MemoryUsage {
+  tenant_id: string;
+  tenant_name: string;
+  memories: number;
+  agents: number;
+  chars: number;
+}

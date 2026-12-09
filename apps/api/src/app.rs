@@ -102,6 +102,11 @@ fn admin_router() -> Router<AppState> {
         .route("/capabilities/{capability_id}", put(capabilities::update))
         .route("/workforce/memory", get(artifacts::admin_memory))
         .route(
+            "/workforce/settings",
+            get(departments::admin_settings).put(departments::admin_update_settings),
+        )
+        .route("/workforce/runtime", get(departments::admin_runtime))
+        .route(
             "/department-templates",
             get(departments::admin_list).post(departments::admin_create),
         )

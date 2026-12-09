@@ -4110,6 +4110,113 @@
         }
       }
     },
+    "/api/v1/admin/workforce/runtime": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Workforce numbers across organizations (counts, durations, credits; no\ncontent). Needs `admin.monitoring.read`.",
+        "operationId": "admin_runtime",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkforceRuntime"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/workforce/settings": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "The workforce limits. Needs `admin.settings.read`.",
+        "operationId": "admin_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkforceSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Change the workforce limits. Needs `admin.settings.manage`.",
+        "operationId": "admin_update_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkforceSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkforceSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/mfa": {
       "get": {
         "tags": [
@@ -15047,6 +15154,38 @@
           }
         }
       },
+      "OrgUse": {
+        "type": "object",
+        "description": "One organization's workforce use in the last 30 days.",
+        "required": [
+          "tenant_id",
+          "name",
+          "objectives",
+          "tasks",
+          "credits"
+        ],
+        "properties": {
+          "credits": {
+            "type": "number",
+            "format": "double"
+          },
+          "name": {
+            "type": "string"
+          },
+          "objectives": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tasks": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tenant_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "OrganizationUsage": {
         "type": "object",
         "description": "One organization's use.",
@@ -18215,6 +18354,84 @@
           "workspace_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "WorkforceRuntime": {
+        "type": "object",
+        "description": "Workforce numbers across organizations (last 30 days unless noted).",
+        "required": [
+          "objectives_by_status",
+          "tasks_by_state",
+          "failures_by_error",
+          "sessions_running",
+          "approvals_pending",
+          "avg_task_seconds",
+          "credits_30d",
+          "top_orgs"
+        ],
+        "properties": {
+          "approvals_pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Now."
+          },
+          "avg_task_seconds": {
+            "type": "number",
+            "format": "double",
+            "description": "Average length of a finished agent session."
+          },
+          "credits_30d": {
+            "type": "number",
+            "format": "double",
+            "description": "Credits charged for planning and tasks."
+          },
+          "failures_by_error": {
+            "type": "object"
+          },
+          "objectives_by_status": {
+            "type": "object"
+          },
+          "sessions_running": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Now."
+          },
+          "tasks_by_state": {
+            "type": "object"
+          },
+          "top_orgs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgUse"
+            },
+            "description": "The organizations using it most."
+          }
+        }
+      },
+      "WorkforceSettings": {
+        "type": "object",
+        "description": "Workforce limits per organization.",
+        "required": [
+          "max_objectives_per_day_per_org",
+          "max_planning_per_org",
+          "max_parallel_tasks_per_org"
+        ],
+        "properties": {
+          "max_objectives_per_day_per_org": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Goals started in 24 hours, 1 to 10,000."
+          },
+          "max_parallel_tasks_per_org": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tasks running at once, 1 to 20."
+          },
+          "max_planning_per_org": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Goals being planned at once, 1 to 50."
           }
         }
       },

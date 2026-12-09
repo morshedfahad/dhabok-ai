@@ -67,4 +67,7 @@ export const adminFieldCodes: FieldCodes = {
   currency: ["invalid"],
   kind: ["invalid"],
   tool_ids: ["invalid"],
+  max_objectives_per_day_per_org: ["invalid"],
+  max_planning_per_org: ["invalid"],
+  max_parallel_tasks_per_org: ["invalid"],
 };

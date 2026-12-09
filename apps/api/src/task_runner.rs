@@ -38,12 +38,13 @@ pub async fn run_pass(
         Ok(n) => tracing::warn!(tasks = n, "tasks whose worker went away were moved on"),
         Err(e) => tracing::warn!(error = %e, "expiring tasks failed"),
     }
+    let cap = tasks::tenant_cap(pool).await.unwrap_or(tasks::TENANT_CAP);
     let mut running = FuturesUnordered::new();
     let mut claimed = 0;
     let mut more = true;
     loop {
         while more && claimed < max && running.len() < slots.max(1) {
-            match tasks::claim(pool, CLAIM_LEASE_SECONDS, tasks::TENANT_CAP).await {
+            match tasks::claim(pool, CLAIM_LEASE_SECONDS, cap).await {
                 Ok(Some(claim)) => {
                     claimed += 1;
                     running.push(async move {

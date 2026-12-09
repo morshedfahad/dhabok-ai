@@ -3,6 +3,7 @@
 //! `tenancy::departments` and `admin::department_templates`.
 
 use admin::department_templates::{DepartmentTemplateInput, DepartmentTemplateView};
+use admin::workforce::{WorkforceRuntime, WorkforceSettings};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -190,4 +191,58 @@ pub async fn admin_update(
     let view = admin::department_templates::get(&mut tx, &staff.access, id).await?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(view))
+}
+
+/// The workforce limits. Needs `admin.settings.read`.
+#[utoipa::path(get, path = "/api/v1/admin/workforce/settings", tag = "workforce",
+    responses((status = 200, body = WorkforceSettings), (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn admin_settings(
+    State(state): State<AppState>,
+    staff: Staff,
+) -> Result<Json<WorkforceSettings>, ApiError> {
+    let mut conn = auth_state(&state)?
+        .admin_pool
+        .acquire()
+        .await
+        .map_err(db_error)?;
+    Ok(Json(
+        admin::workforce::settings(&mut conn, &staff.access).await?,
+    ))
+}
+
+/// Change the workforce limits. Needs `admin.settings.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/workforce/settings", tag = "workforce", request_body = WorkforceSettings,
+    responses((status = 200, body = WorkforceSettings), (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
+              (status = 422, body = platform_core::ErrorEnvelope)))]
+pub async fn admin_update_settings(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    staff: Staff,
+    Json(body): Json<WorkforceSettings>,
+) -> Result<Json<WorkforceSettings>, ApiError> {
+    let auth = auth_state(&state)?;
+    let mut tx = auth.admin_pool.begin().await.map_err(db_error)?;
+    let saved =
+        admin::workforce::update_settings(&mut tx, &staff.access, &body, &request_meta(&meta))
+            .await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(saved))
+}
+
+/// Workforce numbers across organizations (counts, durations, credits; no
+/// content). Needs `admin.monitoring.read`.
+#[utoipa::path(get, path = "/api/v1/admin/workforce/runtime", tag = "workforce",
+    responses((status = 200, body = WorkforceRuntime), (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn admin_runtime(
+    State(state): State<AppState>,
+    staff: Staff,
+) -> Result<Json<WorkforceRuntime>, ApiError> {
+    let mut conn = auth_state(&state)?
+        .admin_pool
+        .acquire()
+        .await
+        .map_err(db_error)?;
+    Ok(Json(
+        admin::workforce::runtime(&mut conn, &staff.access).await?,
+    ))
 }

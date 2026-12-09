@@ -28,7 +28,8 @@
     "audit": "Audit log",
     "credits": "Credits",
     "payments": "Payments",
-    "monitoring": "Monitoring"
+    "monitoring": "Monitoring",
+    "workforce": "AI Workforce"
   },
   "preferences": {
     "title": "Display",
@@ -795,6 +796,15 @@
     "roles": {
       "invalid": "Give every role a different agent name, and keep each field within its limit (12 roles at most).",
       "unknown_capability": "A role lists a capability that doesn't exist or is archived."
+    },
+    "max_objectives_per_day_per_org": {
+      "invalid": "Use a whole number in the allowed range."
+    },
+    "max_planning_per_org": {
+      "invalid": "Use a whole number in the allowed range."
+    },
+    "max_parallel_tasks_per_org": {
+      "invalid": "Use a whole number in the allowed range."
     }
   },
   "credits": {
@@ -1167,5 +1177,38 @@
     "saving": "Saving…",
     "add": "Add template",
     "saved": "Saved."
+  },
+  "workforce": {
+    "title": "AI Workforce",
+    "intro": "How organizations' AI workforces are running, the limits each organization has, and how much agent memory they keep. Only numbers are shown here: never goals, results or memories.",
+    "runtime": "Runtime",
+    "runtimeIntro": "Last 30 days, except what is running or waiting now.",
+    "sessionsRunning": "Agents working now",
+    "approvalsPending": "Approvals waiting",
+    "avgTask": "Average task",
+    "seconds": "{n} s",
+    "credits": "Credits",
+    "goals": "Goals",
+    "tasks": "Tasks",
+    "failures": "Why tasks failed",
+    "topOrgs": "Organizations using it most",
+    "noUse": "No organization used it in the last 30 days.",
+    "organization": "Organization",
+    "limits": "Limits per organization",
+    "maxDaily": "Goals a day",
+    "maxDailyHint": "Goals one organization may start in 24 hours, 1 to 10,000.",
+    "maxPlanning": "Goals being planned at once",
+    "maxPlanningHint": "1 to 50.",
+    "maxParallel": "Tasks running at once",
+    "maxParallelHint": "Tasks of one organization agents work on at the same time, 1 to 20.",
+    "save": "Save limits",
+    "saving": "Saving…",
+    "saved": "Limits saved. They apply to new goals and tasks.",
+    "memory": "Agent memory",
+    "memoryIntro": "How many notes agents keep per organization. Organizations can read and remove their agents' notes themselves.",
+    "noMemory": "No agent has notes yet.",
+    "agents": "Agents",
+    "notes": "Notes",
+    "characters": "Characters"
   }
 }
