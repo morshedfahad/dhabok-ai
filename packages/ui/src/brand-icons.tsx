@@ -41,7 +41,7 @@ export function shareImage(name: string, tagline: string): ImageResponse {
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- rendered to PNG, not a page */}
       <img
-        src={markDataUri({ tile: "#0B6577" })}
+        src={markDataUri({ tile: "#1A3B55" })}
         width={260}
         height={260}
         alt=""
