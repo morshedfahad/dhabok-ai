@@ -13,6 +13,15 @@ import { getSite } from "@/lib/site";
 
 import "./globals.css";
 
+/** Tab and iPhone icons from the Dhabok mark (see apple-icon.tsx). */
+const BRAND_ICONS = {
+  icon: [
+    { url: "/brand-icon/mark.svg", type: "image/svg+xml" },
+    { url: "/favicon.ico", sizes: "48x48" },
+  ],
+  apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
+};
+
 const notoSans = Noto_Sans({
   subsets: ["latin"],
   variable: "--font-noto-sans",
@@ -30,7 +39,23 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: { default: name, template: `%s · ${name}` },
     description: t("tagline"),
+    metadataBase: await siteOrigin(),
+    icons: BRAND_ICONS,
+    openGraph: { siteName: name, title: name, description: t("tagline"), type: "website" },
   };
+}
+
+/** The address people reached the site on, so share links are absolute. */
+async function siteOrigin(): Promise<URL | undefined> {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  if (!host) return undefined;
+  const local = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+  try {
+    return new URL(`${local ? "http" : "https"}://${host}`);
+  } catch {
+    return undefined;
+  }
 }
 
 export const viewport: Viewport = {

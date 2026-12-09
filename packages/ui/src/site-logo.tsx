@@ -1,28 +1,27 @@
 import type { Logos } from "./brand";
 import { cn } from "./cn";
+import { LogoMark, MARK_COLORS } from "./logo-mark";
 
 /**
- * The site's logo, switching with the light or dark theme; the first letter
- * of the site name when there is none. Decorative: the site name is always
+ * The site's logo, switching with the light or dark theme; the built-in
+ * Dhabok mark when none is uploaded in the Admin Portal. Decorative: the site name is always
  * written next to it.
  */
 export function SiteLogo({
   logos,
-  siteName,
   className,
 }: {
   logos: Logos;
-  siteName: string;
+  /** Written next to the logo by the caller; kept for compatibility. */
+  siteName?: string;
   className?: string;
 }) {
   const box = cn("grid size-9 shrink-0 place-items-center", className);
   if (!logos.light && !logos.dark) {
     return (
-      <span
-        aria-hidden="true"
-        className={cn(box, "rounded-ui bg-primary text-primary-fg text-sm font-bold")}
-      >
-        {siteName.trim().charAt(0).toUpperCase() || "D"}
+      <span aria-hidden="true" className={box}>
+        <LogoMark className="logo-light size-9" />
+        <LogoMark className="logo-dark size-9" tile={MARK_COLORS.tileDark} />
       </span>
     );
   }
