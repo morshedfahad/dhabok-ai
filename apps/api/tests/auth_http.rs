@@ -7726,3 +7726,185 @@ async fn artifacts_keep_every_version() {
     assert_eq!(s, StatusCode::NOT_FOUND);
     h.drop().await;
 }
+
+/// Executor load (workforce Phase 10): many goals at once run to the end,
+/// never more tasks of one organization at a time than its limit, every
+/// task once.
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn workforce_executor_load() {
+    const GOALS: usize = 12;
+    const CAP: i64 = 3;
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Load School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let base = format!("/api/v1/tenants/{tenant}/workspaces/{}", id(&workspaces[0]));
+    for module in ["agents", "workforce"] {
+        let (s, _, b) = h
+            .send(admin(
+                "PUT",
+                &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+                None,
+            ))
+            .await;
+        assert!(s.is_success(), "{b}");
+    }
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(json!({
+                "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "gpt-5-mini",
+                "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+                "max_output_tokens": 4000,
+            })),
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/workforce/settings",
+            Some(
+                json!({ "max_objectives_per_day_per_org": 100, "max_planning_per_org": 3,
+                         "max_parallel_tasks_per_org": CAP }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/agents"),
+            Some(
+                json!({ "name": "Researcher", "instructions": "Research.", "role": "Researcher",
+                         "capability_keys": ["research.web"] }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
+    let env = dhabok_api::workflow_runner::ToolEnv {
+        policy: ai::endpoint::EndpointPolicy::AllowLocalForTests,
+        google: ai::google::Endpoints::google(),
+        browser: None,
+    };
+
+    // Goals that plan and start by themselves (autonomy 3, with a budget).
+    let started = std::time::Instant::now();
+    let mut ids = Vec::new();
+    for i in 0..GOALS {
+        let (s, _, o) = h
+            .send(as_alice(
+                "POST",
+                &format!("{base}/objectives"),
+                Some(
+                    json!({ "goal": format!("Launch an IELTS course {i}"), "autonomy": 3,
+                             "budget": 50 }),
+                ),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{o}");
+        ids.push(o["objective"]["id"].as_str().unwrap_or_default().to_owned());
+        let planned =
+            dhabok_api::objective_runner::run_pass(&h.pool, &h.admin_pool, &secrets, &http, 5)
+                .await;
+        assert_eq!(planned, 1);
+    }
+    let planned_in = started.elapsed();
+
+    // The executor: 8 slots for the whole platform, CAP per organization.
+    let started = std::time::Instant::now();
+    let mut ran = 0;
+    for _ in 0..50 {
+        let n = dhabok_api::task_runner::run_pass(
+            &h.pool,
+            &h.admin_pool,
+            &secrets,
+            &http,
+            &env,
+            8,
+            100,
+        )
+        .await;
+        if n == 0 {
+            break;
+        }
+        ran += n;
+    }
+    let ran_in = started.elapsed();
+    let tasks: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks WHERE tenant_id = $1::uuid")
+        .bind(&tenant)
+        .fetch_one(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        i64::try_from(ran).unwrap_or_default(),
+        tasks,
+        "every task ran once"
+    );
+    for oid in &ids {
+        let (_, _, d) = h
+            .send(get(&format!("{base}/objectives/{oid}"), &alice))
+            .await;
+        assert_eq!(d["objective"]["status"], "completed", "{d}");
+    }
+    // Never more than CAP sessions of the organization at the same time.
+    let most: i64 = sqlx::query_scalar(
+        "SELECT coalesce(max(n), 0) FROM (
+            SELECT (SELECT count(*) FROM agent_sessions o
+                     WHERE o.tenant_id = s.tenant_id AND o.started_at <= s.started_at
+                       AND coalesce(o.ended_at, 'infinity') > s.started_at) AS n
+              FROM agent_sessions s WHERE s.tenant_id = $1::uuid) x",
+    )
+    .bind(&tenant)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(most <= CAP, "{most} sessions at once");
+    let tries: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM agent_sessions WHERE tenant_id = $1::uuid")
+            .bind(&tenant)
+            .fetch_one(&h.owner)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(tries, tasks, "no task ran twice");
+    println!(
+        "executor load: {GOALS} goals planned in {planned_in:?}; {tasks} tasks in {ran_in:?} \
+         ({:.1} tasks/s); at most {most} at once (limit {CAP})",
+        tasks as f64 / ran_in.as_secs_f64()
+    );
+    h.drop().await;
+}
