@@ -55,6 +55,8 @@ pub struct SignUpSettingsView {
     /// `open` (anyone) or `invite_only` (only with a valid invitation for
     /// the same email address).
     pub mode: String,
+    /// People may sign in with a code sent by email.
+    pub email_code: bool,
 }
 
 /// All settings on the settings page.
@@ -120,6 +122,7 @@ pub async fn get(
         site: SiteSettingsView { name: site.name },
         sign_up: SignUpSettingsView {
             mode: sign_up.mode.as_str().to_owned(),
+            email_code: sign_up.email_code,
         },
         email,
     })
@@ -197,11 +200,13 @@ pub async fn update_sign_up(
     tx: &mut Transaction<'_, Postgres>,
     access: &PlatformAccess,
     mode: &str,
+    email_code: Option<bool>,
     meta: &RequestMeta,
 ) -> Result<(), AdminError> {
     access.require(AdminPermission::SettingsManage)?;
     let mode = settings::SignUpMode::parse(mode).ok_or_else(|| invalid("mode"))?;
     let before = settings::sign_up(&mut **tx).await.map_err(map_settings)?;
+    let email_code = email_code.unwrap_or(before.email_code);
     sqlx::query(
         "INSERT INTO platform_settings (key, value, updated_at, updated_by)
          VALUES ($1, $2, now(), $3)
@@ -209,7 +214,7 @@ pub async fn update_sign_up(
             SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by",
     )
     .bind(keys::SIGN_UP)
-    .bind(json!({ "mode": mode.as_str() }))
+    .bind(json!({ "mode": mode.as_str(), "email_code": email_code }))
     .bind(access.user_id)
     .execute(&mut **tx)
     .await?;
@@ -218,7 +223,10 @@ pub async fn update_sign_up(
         Actor::Staff(access.user_id),
         "settings.sign_up.updated",
         ("settings", keys::SIGN_UP),
-        json!({ "mode": { "from": before.mode.as_str(), "to": mode.as_str() } }),
+        json!({
+            "mode": { "from": before.mode.as_str(), "to": mode.as_str() },
+            "email_code": { "from": before.email_code, "to": email_code },
+        }),
         meta,
     )
     .await?;

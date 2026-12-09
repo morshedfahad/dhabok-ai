@@ -14,6 +14,8 @@ export interface SiteConfig {
   logos: Logos;
   /** People may sign in with Google (switched on in the Admin Portal). */
   googleSignIn: boolean;
+  /** People may sign in with a code sent by email. */
+  emailCode: boolean;
 }
 
 const shippedNames: Record<Locale, string> = { en: "English", "bn-BD": "বাংলা" };
@@ -27,6 +29,7 @@ export const fallbackSite: SiteConfig = {
   brand: { light: null, dark: null },
   logos: { light: null, dark: null },
   googleSignIn: false,
+  emailCode: false,
 };
 
 const isLocale = (value: unknown): value is Locale =>
@@ -60,6 +63,7 @@ export function parseSite(body: unknown): SiteConfig {
     brand: parseBrand(b.brand),
     logos: parseLogos(b.logo),
     googleSignIn: b.google_sign_in === true,
+    emailCode: b.email_code === true,
   };
 }
 

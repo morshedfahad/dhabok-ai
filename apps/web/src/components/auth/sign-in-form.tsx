@@ -11,6 +11,9 @@ import { Alert } from "@dhabok/ui/alert";
 import { Button } from "@dhabok/ui/button";
 import { TextField } from "@dhabok/ui/field";
 import { apiCall } from "@dhabok/ui/api-client";
+import type { SessionView } from "@dhabok/ui/types";
+
+import { twoStepUrl } from "@/lib/safe-next";
 
 export function SignInForm({ next }: { next: string }) {
   const t = useTranslations("auth");
@@ -25,11 +28,14 @@ export function SignInForm({ next }: { next: string }) {
     const address = formString(data, "email");
     setEmail(address);
     setResent(false);
-    const ok = await form.submit(() =>
-      apiCall("POST", "/auth/sign-in", { email: address, password: formRaw(data, "password") }),
+    const res = await form.submit(() =>
+      apiCall<SessionView>("POST", "/auth/sign-in", {
+        email: address,
+        password: formRaw(data, "password"),
+      }),
     );
-    if (ok) {
-      router.replace(next);
+    if (res) {
+      router.replace(res.data.mfa_required ? twoStepUrl(next) : next);
       router.refresh();
     }
   }

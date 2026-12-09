@@ -66,6 +66,17 @@ pub struct CurrentSession {
     pub user: CurrentUser,
     pub csrf_hash: Vec<u8>,
     pub mfa_verified: bool,
+    /// The account has an authenticator app set up, so every session must
+    /// pass two-step verification before using the site.
+    pub mfa_enrolled: bool,
+}
+
+impl CurrentSession {
+    /// Two-step verification is set up but this session hasn't passed it.
+    #[must_use]
+    pub const fn mfa_pending(&self) -> bool {
+        self.mfa_enrolled && !self.mfa_verified
+    }
 }
 
 impl CurrentSession {
@@ -134,7 +145,9 @@ pub async fn authenticate(
         "SELECT s.id, s.user_id, s.csrf_hash, s.mfa_verified_at IS NOT NULL AS mfa_verified,
                 s.last_seen_at < now() - interval '60 seconds' AS needs_touch,
                 u.email::text AS email, u.display_name, u.locale,
-                u.email_verified_at IS NOT NULL AS verified
+                u.email_verified_at IS NOT NULL AS verified,
+                EXISTS (SELECT 1 FROM user_mfa_totp m
+                         WHERE m.user_id = s.user_id AND m.confirmed_at IS NOT NULL) AS mfa_enrolled
            FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = $1 AND s.revoked_at IS NULL
             AND s.expires_at > now() AND s.idle_expires_at > now()
@@ -171,6 +184,7 @@ pub async fn authenticate(
         },
         csrf_hash: row.try_get("csrf_hash")?,
         mfa_verified: row.try_get("mfa_verified")?,
+        mfa_enrolled: row.try_get("mfa_enrolled")?,
     })
 }
 

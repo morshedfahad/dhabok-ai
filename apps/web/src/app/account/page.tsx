@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 
 import { SignOutButton } from "@/components/auth/token-forms";
+import { EnrollFlow, TurnOffForm } from "@/components/auth/two-step";
 import { Card, PageHeader } from "@dhabok/ui/card";
-import { requireSession } from "@/lib/server-api";
+import { apiGet, requireSession } from "@/lib/server-api";
+import type { MfaStatusView } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,8 @@ export default async function AccountPage() {
   const { user } = await requireSession("/account");
   const t = await getTranslations("account");
   const tp = await getTranslations("preferences");
+  const ts = await getTranslations("twoStep");
+  const mfa = await apiGet<MfaStatusView>("/auth/mfa");
   const rows = [
     { label: t("name"), value: user.display_name },
     { label: t("email"), value: user.email },
@@ -35,6 +39,26 @@ export default async function AccountPage() {
             </div>
           ))}
         </dl>
+      </Card>
+      <Card>
+        <h2 className="text-lg font-semibold">{ts("sectionTitle")}</h2>
+        <div className="mt-3 flex flex-col gap-4">
+          {!mfa.ok ? (
+            <p role="alert">{ts("loadFailed")}</p>
+          ) : mfa.data.enrolled ? (
+            <>
+              <p>
+                <span className="font-medium">{ts("on")}</span>{" "}
+                <span className="text-text-muted">
+                  {ts("recoveryLeft", { count: mfa.data.recovery_codes_left })}
+                </span>
+              </p>
+              <TurnOffForm />
+            </>
+          ) : (
+            <EnrollFlow />
+          )}
+        </div>
       </Card>
       <Card>
         <h2 className="text-lg font-semibold">{t("signOutTitle")}</h2>

@@ -10,8 +10,8 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
 
-import { QrCode } from "@/components/qr-code";
-import { groupSecret } from "@/lib/secret";
+import { QrCode } from "@dhabok/ui/qr-code";
+import { groupSecret } from "@dhabok/ui/secret";
 import type { EnrollmentView, RecoveryCodesView } from "@/lib/types";
 
 function useContinue(next: string) {

@@ -172,7 +172,8 @@ fn field_error(field: &'static str, code: &'static str) -> AdminError {
 /// # Errors
 /// `NotFound` for an unknown template; `Validation` naming the field:
 /// `invalid` (empty, too long, or a line break in the subject),
-/// `unknown_placeholder`, or `missing_link` (a body without `{{link}}`).
+/// `unknown_placeholder`, `missing_link` (a body without `{{link}}`), or
+/// `missing_code` (a sign-in code body without `{{code}}`).
 pub fn validate(key: &str, draft: &TemplateDraft) -> Result<(), AdminError> {
     let allowed = allowed_placeholders(key).ok_or(AdminError::NotFound)?;
     let subject = draft.subject.trim();
@@ -195,8 +196,14 @@ pub fn validate(key: &str, draft: &TemplateDraft) -> Result<(), AdminError> {
         if used.iter().any(|p| !allowed.contains(p)) {
             return Err(field_error(field, "unknown_placeholder"));
         }
-        if field != "subject" && !used.iter().any(|p| p == "link") {
-            return Err(field_error(field, "missing_link"));
+        let required = identity::email::required_placeholder(key);
+        if field != "subject" && !used.iter().any(|p| p == required) {
+            let code = if required == "code" {
+                "missing_code"
+            } else {
+                "missing_link"
+            };
+            return Err(field_error(field, code));
         }
     }
     Ok(())
@@ -212,6 +219,7 @@ fn sample_values(site_name: &str) -> HashMap<String, String> {
         ("inviter_name", "Rahima Akter"),
         ("tenant_name", "Example Ltd"),
         ("alert_text", "5 runs failed in the last hour (limit 3)."),
+        ("code", "482913"),
         (SITE_NAME_PLACEHOLDER, site_name),
     ]
     .into_iter()

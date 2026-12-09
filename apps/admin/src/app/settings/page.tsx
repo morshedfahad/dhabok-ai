@@ -40,7 +40,11 @@ export default async function SettingsPage() {
       </Card>
       <Card className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold">{t("signUp")}</h2>
-        <SignUpForm mode={res.data.sign_up.mode} canManage={canManage} />
+        <SignUpForm
+          mode={res.data.sign_up.mode}
+          emailCode={res.data.sign_up.email_code}
+          canManage={canManage}
+        />
       </Card>
       <Card className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold">{t("email")}</h2>

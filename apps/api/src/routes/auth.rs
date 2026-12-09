@@ -11,12 +11,12 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use identity::accounts::SignUp;
-use identity::session::CurrentUser;
+use identity::session::{CurrentUser, IssuedSession};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::auth::{
-    ClientMeta, Limit, RequireSession, auth_state, enforce, hashed_key, with_cookies,
+    AnySession, AuthState, ClientMeta, Limit, auth_state, enforce, hashed_key, with_cookies,
 };
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -109,6 +109,9 @@ pub struct SessionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub csrf_token: Option<String>,
     pub mfa_verified: bool,
+    /// The account has two-step verification set up and this session hasn't
+    /// passed it: send the person to enter a code before anything else.
+    pub mfa_required: bool,
 }
 
 /// Create an account. A verification email follows.
@@ -241,13 +244,120 @@ pub async fn sign_in(
         .accounts
         .sign_in(&body.email, body.password, &meta.client_info())
         .await?;
+    signed_in(auth, issued, user).await
+}
+
+/// The answer to a successful sign-in: the session cookies and who it is.
+async fn signed_in(
+    auth: &AuthState,
+    issued: IssuedSession,
+    user: CurrentUser,
+) -> Result<Response, ApiError> {
     let cookies = auth.session_cookies(&issued);
+    let mfa_required = auth.mfa.status(user.id).await?.enrolled;
     let body = SessionView {
         user: user.into(),
         csrf_token: Some(issued.csrf_token),
         mfa_verified: false,
+        mfa_required,
     };
     Ok(with_cookies(Json(body).into_response(), &cookies))
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct EmailCodeRequest {
+    pub email: String,
+    /// A language that is turned on, for the email and a new account.
+    #[serde(default)]
+    pub locale: Option<String>,
+    /// The token from the invitation link the person followed, if any.
+    #[serde(default)]
+    pub invitation_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct EmailCodeSignInRequest {
+    pub email: String,
+    /// The 6 digits from the email.
+    pub code: String,
+}
+
+/// Email a one-time sign-in code. The answer is the same whether or not the
+/// address has an account; someone without one gets a code only when
+/// sign-up allows them. `403` when signing in with a code is switched off.
+#[utoipa::path(post, path = "/api/v1/auth/email-code", tag = "auth", request_body = EmailCodeRequest,
+    responses(
+        (status = 202, description = "Accepted; check your email", body = Accepted),
+        (status = 403, description = "Signing in with a code is switched off", body = platform_core::ErrorEnvelope),
+        (status = 422, description = "Invalid email", body = platform_core::ErrorEnvelope),
+        (status = 429, description = "Too many requests", body = platform_core::ErrorEnvelope)))]
+pub async fn send_email_code(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    Json(body): Json<EmailCodeRequest>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    enforce(
+        auth,
+        &[
+            Limit {
+                key: format!("code-mail-ip:{}", meta.ip_key()),
+                max: 10,
+                window: HOUR,
+            },
+            Limit {
+                key: format!("code-mail-email:{}", hashed_key(&body.email)),
+                max: 5,
+                window: HOUR,
+            },
+        ],
+    )
+    .await?;
+    auth.accounts
+        .send_sign_in_code(identity::accounts::EmailCodeRequest {
+            email: body.email,
+            locale: body.locale,
+            invitation_token: body.invitation_token,
+        })
+        .await?;
+    Ok(accepted())
+}
+
+/// Sign in with the code from the email. Sets the session and CSRF cookies.
+/// A code works once, for 10 minutes; five wrong tries spend it.
+#[utoipa::path(post, path = "/api/v1/auth/email-code/sign-in", tag = "auth", request_body = EmailCodeSignInRequest,
+    responses(
+        (status = 200, description = "Signed in", body = SessionView),
+        (status = 401, description = "Wrong, used or expired code", body = platform_core::ErrorEnvelope),
+        (status = 403, description = "Signing in with a code is switched off", body = platform_core::ErrorEnvelope),
+        (status = 429, description = "Too many attempts", body = platform_core::ErrorEnvelope)))]
+pub async fn sign_in_with_email_code(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    Json(body): Json<EmailCodeSignInRequest>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    enforce(
+        auth,
+        &[
+            Limit {
+                key: format!("code-ip:{}", meta.ip_key()),
+                max: 20,
+                window: 5 * MINUTE,
+            },
+            Limit {
+                key: format!("code-email:{}", hashed_key(&body.email)),
+                max: 10,
+                window: 15 * MINUTE,
+            },
+        ],
+    )
+    .await?;
+    let (issued, user) = auth
+        .accounts
+        .sign_in_with_code(&body.email, &body.code, &meta.client_info())
+        .await?;
+    signed_in(auth, issued, user).await
 }
 
 /// Sign out the current session. Requires the CSRF header.
@@ -259,7 +369,7 @@ pub async fn sign_in(
 pub async fn sign_out(
     State(state): State<AppState>,
     meta: ClientMeta,
-    RequireSession(current): RequireSession,
+    AnySession(current): AnySession,
 ) -> Result<Response, ApiError> {
     let auth = auth_state(&state)?;
     auth.accounts
@@ -276,11 +386,13 @@ pub async fn sign_out(
     responses(
         (status = 200, description = "Signed in", body = SessionView),
         (status = 401, description = "Not signed in", body = platform_core::ErrorEnvelope)))]
-pub async fn current_session(RequireSession(current): RequireSession) -> Json<SessionView> {
+pub async fn current_session(AnySession(current): AnySession) -> Json<SessionView> {
+    let mfa_required = current.mfa_pending();
     Json(SessionView {
         user: current.user.into(),
         csrf_token: None,
         mfa_verified: current.mfa_verified,
+        mfa_required,
     })
 }
 

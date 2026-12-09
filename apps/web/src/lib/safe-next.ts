@@ -9,3 +9,8 @@ export function safeNext(value: string | string[] | null | undefined, fallback =
 export function signInUrl(path: string): string {
   return `/sign-in?next=${encodeURIComponent(safeNext(path, "/orgs"))}`;
 }
+
+/** The two-step verification page, returning to `path` afterwards. */
+export function twoStepUrl(path: string): string {
+  return `/two-step?next=${encodeURIComponent(safeNext(path, "/orgs"))}`;
+}

@@ -4,7 +4,7 @@ import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
 import { parseApiError } from "@dhabok/ui/api-error";
-import { signInUrl } from "./safe-next";
+import { signInUrl, twoStepUrl } from "./safe-next";
 import type { ApiResult, SessionView } from "./types";
 
 function baseUrl(): string {
@@ -48,10 +48,14 @@ export async function getSession(): Promise<SessionView | null> {
   return res.ok ? res.data : null;
 }
 
-/** The session, or a redirect to sign-in that returns to `returnTo`. */
+/**
+ * The session, or a redirect that returns to `returnTo`: to sign-in when
+ * signed out, to two-step verification when it is set up and not yet passed.
+ */
 export async function requireSession(returnTo: string): Promise<SessionView> {
   const session = await getSession();
   if (!session) redirect(signInUrl(returnTo));
+  if (session.mfa_required) redirect(twoStepUrl(returnTo));
   return session;
 }
 
@@ -64,6 +68,7 @@ export async function loadForPage<T>(path: string, returnTo: string): Promise<Ap
   const res = await apiGet<T>(path);
   if (!res.ok) {
     if (res.error.status === 401) redirect(signInUrl(returnTo));
+    if (res.error.code === "mfa_required") redirect(twoStepUrl(returnTo));
     if (res.error.status === 404 || res.error.status === 403) notFound();
   }
   return res;

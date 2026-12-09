@@ -818,3 +818,21 @@ export interface MemoryList {
   memories: MemoryView[];
   max_per_agent: number;
 }
+
+/** Two-step verification status of the signed-in account and session. */
+export interface MfaStatusView {
+  enrolled: boolean;
+  session_verified: boolean;
+  recovery_codes_left: number;
+}
+
+/** Shown once: add it to an authenticator app. */
+export interface EnrollmentView {
+  secret: string;
+  otpauth_uri: string;
+}
+
+/** Shown once: each works once. */
+export interface RecoveryCodesView {
+  recovery_codes: string[];
+}

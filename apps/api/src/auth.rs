@@ -295,11 +295,14 @@ pub async fn enforce(auth: &AuthState, limits: &[Limit]) -> Result<(), ApiError>
 
 // ---------- session extractor ----------
 
-/// A request with a valid session. On state-changing methods it also requires
-/// a matching `X-CSRF-Token` header.
-pub struct RequireSession(pub CurrentSession);
+/// A request with a valid session, whether or not it has passed two-step
+/// verification yet. On state-changing methods it also requires a matching
+/// `X-CSRF-Token` header. Only for signing out, reading the session and the
+/// two-step endpoints themselves (and staff routes, which check two-step
+/// on their own); everything else uses [`RequireSession`].
+pub struct AnySession(pub CurrentSession);
 
-impl FromRequestParts<AppState> for RequireSession {
+impl FromRequestParts<AppState> for AnySession {
     type Rejection = ApiError;
 
     async fn from_request_parts(
@@ -328,6 +331,28 @@ impl FromRequestParts<AppState> for RequireSession {
     }
 }
 
+/// A request with a valid session that has passed two-step verification
+/// when the account has it set up (`403 mfa_required` otherwise). On
+/// state-changing methods it also requires a matching `X-CSRF-Token` header.
+pub struct RequireSession(pub CurrentSession);
+
+impl FromRequestParts<AppState> for RequireSession {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let AnySession(current) = AnySession::from_request_parts(parts, state).await?;
+        if current.mfa_pending() {
+            return Err(
+                ApiError::new(ErrorCode::MfaRequired).with_details(json!({ "enrolled": true }))
+            );
+        }
+        Ok(Self(current))
+    }
+}
+
 // ---------- error mapping ----------
 
 impl From<IdentityError> for ApiError {
@@ -348,6 +373,7 @@ impl From<IdentityError> for ApiError {
             IdentityError::Unauthenticated => Self::new(ErrorCode::Unauthenticated),
             IdentityError::InvalidMfaCode => Self::new(ErrorCode::InvalidMfaCode),
             IdentityError::SignUpClosed => Self::new(ErrorCode::SignUpClosed),
+            IdentityError::MethodDisabled => Self::new(ErrorCode::Forbidden),
             IdentityError::MfaAlreadyEnrolled | IdentityError::MfaNotEnrolled => {
                 Self::new(ErrorCode::Conflict)
             }

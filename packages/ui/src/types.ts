@@ -14,6 +14,8 @@ export interface UserView {
 export interface SessionView {
   user: UserView;
   mfa_verified: boolean;
+  /** Two-step verification is set up and this session hasn't passed it yet. */
+  mfa_required: boolean;
   csrf_token?: string | null;
 }
 

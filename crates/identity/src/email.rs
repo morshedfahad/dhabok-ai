@@ -19,6 +19,8 @@ pub mod templates {
     pub const RESET_PASSWORD: &str = "reset_password";
     pub const ACCOUNT_EXISTS: &str = "account_exists";
     pub const PASSWORD_CHANGED: &str = "password_changed";
+    /// A one-time sign-in code (no link: the code is the point).
+    pub const SIGN_IN_CODE: &str = "sign_in_code";
     /// Sent by the tenancy module.
     pub const INVITATION: &str = "invitation";
     /// Sent by the monitoring alerts (database function `fire_alerts`).
@@ -31,13 +33,14 @@ pub mod templates {
 pub const SITE_NAME_PLACEHOLDER: &str = "site_name";
 
 /// The placeholders each template may use, besides [`SITE_NAME_PLACEHOLDER`].
-/// `None` for an unknown template. Every template has `link`, and it must
-/// stay in both bodies, or the email would be useless.
+/// `None` for an unknown template. Every template has a required
+/// placeholder (see [`required_placeholder`]) that must stay in both bodies,
+/// or the email would be useless.
 #[must_use]
 pub fn placeholders(template_key: &str) -> Option<&'static [&'static str]> {
     use templates::{
         ACCOUNT_EXISTS, ALERT, INVITATION, PASSWORD_CHANGED, PLATFORM_ALERT, RESET_PASSWORD,
-        VERIFY_EMAIL,
+        SIGN_IN_CODE, VERIFY_EMAIL,
     };
     match template_key {
         VERIFY_EMAIL | RESET_PASSWORD => Some(&["display_name", "link", "expires_minutes"]),
@@ -45,7 +48,19 @@ pub fn placeholders(template_key: &str) -> Option<&'static [&'static str]> {
         INVITATION => Some(&["inviter_name", "tenant_name", "link", "expires_days"]),
         ALERT => Some(&["tenant_name", "alert_text", "link"]),
         PLATFORM_ALERT => Some(&["alert_text", "link"]),
+        SIGN_IN_CODE => Some(&["code", "expires_minutes"]),
         _ => None,
+    }
+}
+
+/// The placeholder both bodies must keep: `code` for the sign-in code,
+/// `link` for every other email.
+#[must_use]
+pub fn required_placeholder(template_key: &str) -> &'static str {
+    if template_key == templates::SIGN_IN_CODE {
+        "code"
+    } else {
+        "link"
     }
 }
 

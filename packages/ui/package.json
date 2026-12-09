@@ -18,8 +18,10 @@
     "./form-alert": "./src/form-alert.tsx",
     "./i18n-dynamic": "./src/i18n-dynamic.ts",
     "./localized": "./src/localized.ts",
+    "./qr-code": "./src/qr-code.tsx",
     "./safe-next": "./src/safe-next.ts",
     "./scroll-region": "./src/scroll-region.tsx",
+    "./secret": "./src/secret.ts",
     "./secure-cookie": "./src/secure-cookie.ts",
     "./site-logo": "./src/site-logo.tsx",
     "./types": "./src/types.ts",
@@ -36,7 +38,8 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "lucide-react": "1.72.0",
-    "tailwind-merge": "3.7.1"
+    "tailwind-merge": "3.7.1",
+    "uqr": "0.1.3"
   },
   "peerDependencies": {
     "next": "16.4.6",

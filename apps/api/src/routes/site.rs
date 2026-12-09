@@ -38,6 +38,8 @@ pub struct SiteView {
     pub logo: SiteLogos,
     /// People may sign in with Google.
     pub google_sign_in: bool,
+    /// People may sign in with a code sent by email.
+    pub email_code: bool,
 }
 
 /// Brand colour for one theme, with the text colour for buttons filled with it.
@@ -117,6 +119,7 @@ pub async fn site(State(state): State<AppState>) -> Result<Response, ApiError> {
             dark: logos.url(settings::branding::LogoVariant::Dark),
         },
         google_sign_in: crate::routes::google_sign_in::available(auth).await?,
+        email_code: sign_up.email_code,
     };
     Ok(([(CACHE_CONTROL, "public, max-age=15")], Json(view)).into_response())
 }
