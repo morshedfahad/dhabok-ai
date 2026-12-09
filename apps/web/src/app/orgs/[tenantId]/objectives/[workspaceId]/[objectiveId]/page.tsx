@@ -4,11 +4,12 @@ import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
-import { AskForChanges } from "@/components/objectives/conversation";
+import { AskForChanges, HireRequest } from "@/components/objectives/conversation";
 import { ApprovalActions, ObjectiveActions } from "@/components/objectives/objective-actions";
+import { StepThread } from "@/components/objectives/step-thread";
 import { RefreshWhileActive } from "@/components/workflows/run-actions";
 import { apiGet, loadForPage } from "@/lib/server-api";
-import type { ApprovalView, ArtifactList, ObjectiveDetail, PlanTask } from "@/lib/types";
+import type { AgentList, ApprovalView, ArtifactList, ObjectiveDetail, PlanTask } from "@/lib/types";
 
 import { ObjectiveStatusLabel, objectiveErrorKey, taskStateKey } from "../../status";
 
@@ -53,6 +54,23 @@ export default async function ObjectivePage({ params }: { params: Params }) {
   );
   const d = res.data;
   const o = d.objective;
+  const team =
+    d.tasks.length > 0
+      ? await apiGet<AgentList>(`/tenants/${tenantId}/workspaces/${workspaceId}/agents`)
+      : null;
+  const members =
+    team?.ok === true
+      ? team.data.agents
+          .filter((x) => x.run_state !== "stopped")
+          .map((x) => ({ id: x.id, name: x.name }))
+      : [];
+  const newMembers = [
+    ...new Set(
+      (d.plan?.tasks ?? []).flatMap((task) =>
+        "create" in task.agent ? [task.agent.create.name] : [],
+      ),
+    ),
+  ];
   const agentName = (id: string) => d.agents.find((a) => a.id === id)?.name ?? t("agentGone");
   const who = (task: PlanTask) =>
     "use" in task.agent
@@ -154,6 +172,17 @@ export default async function ObjectivePage({ params }: { params: Params }) {
           {o.autonomy < 2 ? t("suggestOnly") : t("reviewPlan")}
           {d.needs_agent_manage ? ` ${t("needsAgentManage")}` : ""}
         </Alert>
+      ) : null}
+      {o.status === "awaiting_confirmation" && d.hires && newMembers.length > 0 ? (
+        <Card className="max-w-3xl">
+          <HireRequest
+            tenantId={tenantId}
+            workspaceId={workspaceId}
+            objectiveId={objectiveId}
+            names={newMembers}
+            canDecide={d.can_replan}
+          />
+        </Card>
       ) : null}
       {o.status === "confirmed" ? <Alert tone="success">{t("confirmedNote")}</Alert> : null}
       {o.status === "running" ? <Alert tone="info">{t("runningNote")}</Alert> : null}
@@ -321,6 +350,15 @@ export default async function ObjectivePage({ params }: { params: Params }) {
                       <p className="mt-2 text-sm break-words whitespace-pre-wrap">{task.output}</p>
                     </details>
                   ) : null}
+                  <StepThread
+                    tenantId={tenantId}
+                    workspaceId={workspaceId}
+                    objectiveId={objectiveId}
+                    taskId={task.id}
+                    state={task.state}
+                    agentId={task.agent_id ?? null}
+                    members={members}
+                  />
                 </Card>
               </li>
             ))}

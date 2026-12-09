@@ -173,6 +173,27 @@ export interface AgentView {
   updated_at: string;
   can_manage: boolean;
   can_chat: boolean;
+  /** `paused`: its steps wait; `stopped`: no new work. */
+  run_state: "active" | "paused" | "stopped";
+  /** Credits it may use per calendar month (UTC); null: no limit. */
+  monthly_limit?: number | null;
+  /** Credits used this month. */
+  month_spent: number;
+}
+
+/** One comment on a goal's step. */
+export interface TaskComment {
+  id: string;
+  /** `system`: a control action (step moved). */
+  author: "person" | "system";
+  author_name?: string | null;
+  body: string;
+  created_at: string;
+}
+
+export interface TaskComments {
+  can_comment: boolean;
+  comments: TaskComment[];
 }
 
 export interface AgentList {
@@ -661,6 +682,8 @@ export interface ObjectiveDetail {
   can_run_again: boolean;
   can_confirm: boolean;
   needs_agent_manage: boolean;
+  /** The plan proposes new team members: confirming says yes to them. */
+  hires: boolean;
   can_cancel: boolean;
   can_replan: boolean;
   /** The conversation with the AI CEO after the goal, oldest first. */

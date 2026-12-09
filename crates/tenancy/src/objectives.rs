@@ -287,6 +287,8 @@ pub struct ObjectiveDetail {
     pub can_confirm: bool,
     /// Confirming sets up new agents, which the caller may not do.
     pub needs_agent_manage: bool,
+    /// The plan proposes new team members: confirming it says yes to them.
+    pub hires: bool,
     pub can_cancel: bool,
     pub can_replan: bool,
     /// The conversation with the Master AI CEO after the goal, oldest first.
@@ -656,6 +658,7 @@ async fn detail(
         approvals,
         can_confirm: awaiting && objective.autonomy >= 2 && mine && !needs_agent_manage,
         needs_agent_manage,
+        hires: plan.as_ref().is_some_and(creates_agents),
         can_cancel: mine
             && matches!(
                 objective.status.as_str(),
@@ -818,7 +821,7 @@ pub async fn create(
 type Locked = (String, Option<Uuid>, i16, Option<sqlx::types::Json<PlanV1>>);
 
 /// Locks an objective; returns its status, who started it and its plan.
-async fn lock(
+pub(crate) async fn lock(
     tx: &mut Transaction<'static, Postgres>,
     tenant_id: Uuid,
     workspace_id: Uuid,
@@ -1053,6 +1056,12 @@ async fn confirm_as(
             .await?;
         }
         ids.insert(t.key.clone(), id);
+    }
+    // Adding a team member is always a person's decision: when the factory
+    // would set one up, nothing is kept and the plan waits for confirmation,
+    // even at autonomy 3.
+    if automatic && !created.is_empty() {
+        return Err(TenancyError::Conflict("hire_needs_approval"));
     }
     // Running from now: tasks that wait for nothing are queued for the worker.
     sqlx::query(

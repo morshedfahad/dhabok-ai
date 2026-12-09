@@ -8,9 +8,10 @@ import { Card } from "@dhabok/ui/card";
 import { pickText } from "@dhabok/ui/localized";
 import { AgentForm, RestoreButton } from "@/components/agents/agent-form";
 import { AgentMemory } from "@/components/agents/agent-memory";
+import { TeamControls } from "@/components/agents/team-controls";
 import { apiGet, loadForPage } from "@/lib/server-api";
 import { getSite } from "@/lib/site";
-import type { AgentOptions, AgentVersionView, AgentView, MemoryList } from "@/lib/types";
+import type { AgentList, AgentOptions, AgentVersionView, AgentView, MemoryList } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -32,12 +33,14 @@ export default async function AgentPage({ params }: { params: Params }) {
   const format = await getFormatter();
   const base = `/tenants/${tenantId}/workspaces/${workspaceId}/agents/${agentId}`;
   const here = `/orgs/${tenantId}/agents/${workspaceId}/${agentId}`;
-  const [agent, versions, options, memory] = await Promise.all([
+  const [agent, versions, options, memory, team] = await Promise.all([
     loadForPage<AgentView>(base, here),
     loadForPage<AgentVersionView[]>(`${base}/versions`, here),
     apiGet<AgentOptions>(`/tenants/${tenantId}/agent-options`),
     apiGet<MemoryList>(`${base}/memories`),
+    apiGet<AgentList>(`/tenants/${tenantId}/workspaces/${workspaceId}/agents`),
   ]);
+  const tt = await getTranslations("team");
   const tm = await getTranslations("memory");
   if (!agent.ok) {
     return <Alert tone="danger">{t("unavailable")}</Alert>;
@@ -89,6 +92,24 @@ export default async function AgentPage({ params }: { params: Params }) {
           </div>
         ) : null}
       </div>
+
+      <section aria-labelledby="team-title" className="flex max-w-3xl flex-col gap-3">
+        <h2 id="team-title" className="text-lg font-semibold">
+          {tt("title")}
+        </h2>
+        <Card>
+          <TeamControls
+            tenantId={tenantId}
+            workspaceId={workspaceId}
+            agent={a}
+            others={
+              team.ok
+                ? team.data.agents.map((x) => ({ id: x.id, name: x.name, run_state: x.run_state }))
+                : []
+            }
+          />
+        </Card>
+      </section>
 
       {a.model_unavailable ? (
         <Alert tone="info">{t("modelOffWarning", { name: a.model_name ?? "" })}</Alert>
