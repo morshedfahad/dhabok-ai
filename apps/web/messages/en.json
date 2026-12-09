@@ -451,7 +451,8 @@
     },
     "body": {
       "required": "Write some text.",
-      "invalid": "Use 200,000 characters or fewer."
+      "invalid": "Use 200,000 characters or fewer.",
+      "too_long": "Use 4,000 characters or fewer."
     },
     "category": {
       "invalid": "Use 40 characters or fewer, on one line."
@@ -461,6 +462,13 @@
     },
     "changes": {
       "invalid": "Use 4,000 characters or fewer."
+    },
+    "monthly_limit": {
+      "invalid": "Enter a number of credits above 0, or leave it empty for no limit."
+    },
+    "agent_id": {
+      "invalid": "Choose another member of this workspace.",
+      "stopped": "That member is stopped. Choose an active or paused member."
     }
   },
   "chat": {
@@ -969,7 +977,8 @@
       "agent_missing": "The task's agent was removed.",
       "timeout": "The task took too long.",
       "approval_expired": "Nobody approved the tool call in time.",
-      "other": "Planning failed."
+      "other": "Planning failed.",
+      "member_stopped": "The team member doing this step was stopped."
     },
     "conflict": {
       "too_many_planning": "Three goals are being planned already. Wait for one to finish.",
@@ -1167,5 +1176,59 @@
     "turnOffConfirm": "Turn off two-step verification",
     "cancel": "Cancel",
     "loadFailed": "Two-step verification settings couldn't be loaded. Please refresh the page."
+  },
+  "team": {
+    "title": "Status and limits",
+    "status": "Status:",
+    "state": {
+      "active": "Working",
+      "paused": "Paused",
+      "stopped": "Stopped"
+    },
+    "stateHint": {
+      "active": "Takes on steps as goals need it.",
+      "paused": "Its steps wait. A step already running finishes its current round first.",
+      "stopped": "Gets no new steps and isn't picked for new plans. Its history, versions and memory are kept."
+    },
+    "spentNoLimit": "{spent} credits used this month. No monthly limit.",
+    "spentOf": "{spent} of {limit} credits used this month ({percent}%).",
+    "spentLabel": "Monthly limit used",
+    "nearLimit": "{name} has used 80% or more of its monthly limit. Its steps pause when it reaches the limit.",
+    "overLimit": "{name} has reached its monthly limit. Its steps wait until you raise or remove the limit, or the next month starts.",
+    "pause": "Pause",
+    "resume": "Resume",
+    "restart": "Start again",
+    "stop": "Stop",
+    "stopConfirm": "Stop {name}? Its open steps are cancelled, which can end goals that depend on them. To keep the work going, give its steps to another member instead.",
+    "limit": "Monthly limit (credits)",
+    "limitHint": "Leave empty for no limit. You get an email at 80%; at 100% its steps wait. Months follow UTC.",
+    "saveLimit": "Save limit",
+    "removeLimit": "Remove limit",
+    "replaceWith": "Give its open steps to",
+    "replaceHint": "Steps of {name} that haven't started move to this member, and {name} is paused.",
+    "replace": "Move steps",
+    "conflict": {
+      "no_change": "Nothing changed: it is already in that state.",
+      "member_stopped": "A stopped member can't be paused. Start it again first.",
+      "step_started": "This step has already started, so it can't move now."
+    },
+    "comments": "Comments",
+    "commentsCount": "{count, plural, one {# comment} other {# comments}}",
+    "commentsFailed": "Comments couldn't be loaded. Try again.",
+    "loading": "Loading…",
+    "noComments": "No comments yet.",
+    "formerMember": "Former member",
+    "moved": "Step moved: {change}",
+    "addComment": "Add a comment",
+    "commentHint": "The team member reads recent comments before it works on this step again.",
+    "send": "Send",
+    "giveTo": "Give this step to",
+    "giveToHint": "Only for steps that haven't started yet.",
+    "move": "Move step",
+    "hireTitle": "The AI CEO wants to add team members",
+    "hireBody": "New members for this plan: {names}.",
+    "hireHint": "Confirming the plan adds them (an existing member with the same skills is used instead where there is one). Goals that start by themselves always wait for you before adding members.",
+    "notNow": "Not now: use my current team",
+    "notNowMessage": "Please use only the team members we already have. Don't add new members."
   }
 }

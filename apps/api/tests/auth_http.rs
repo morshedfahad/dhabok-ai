@@ -7145,6 +7145,214 @@ async fn objectives_are_planned_confirmed_and_staffed() {
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(automatic, Some(true));
 
+    // Team controls. A member's monthly limit pauses its steps when used up;
+    // removing it lets them run on. Pausing a member makes its steps wait;
+    // a step can be given to another member and commented on, and the
+    // member reads the comments. Stopping takes it out of new plans, and a
+    // plan that must add a member waits for a person even at autonomy 3.
+    let member = |name: &str, list: &Value| {
+        list["agents"]
+            .as_array()
+            .and_then(|a| a.iter().find(|x| x["name"] == name).cloned())
+            .unwrap_or_default()
+    };
+    let (_, _, list) = h.send(get(&format!("{base}/agents"), &alice)).await;
+    let r = member("Researcher", &list);
+    assert_eq!(r["run_state"], "active", "{r}");
+    assert_eq!(r["monthly_limit"], Value::Null);
+    let used = r["month_spent"].as_f64().unwrap_or(0.0);
+    assert!(used > 0.0, "{r}");
+    let copywriter = id(&member("Copywriter", &list));
+    let limit = |agent: &str, value: Value| {
+        as_alice(
+            "PUT",
+            &format!("{base}/agents/{agent}/limit"),
+            Some(json!({ "monthly_limit": value })),
+        )
+    };
+    let (s, _, b) = h.send(limit(&researcher, json!(0))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, r) = h.send(limit(&researcher, json!(used))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert!(r["monthly_limit"].as_f64().is_some(), "{r}");
+    let (s, _, o) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "Plan the open day", "budget": 50 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{o}");
+    let lid = o["objective"]["id"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(pass().await, 1);
+    let (s, _, d) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{lid}/confirm"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    let step = d["tasks"][0]["id"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(run().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{lid}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "waiting", "{d}");
+    assert_eq!(d["tasks"][0]["state"], "suspended", "at its limit: {d}");
+    let comments = format!("{base}/objectives/{lid}/tasks/{step}/comments");
+    let (s, _, b) = h
+        .send(as_alice("POST", &comments, Some(json!({ "body": "  " }))))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, c) = h
+        .send(as_alice(
+            "POST",
+            &comments,
+            Some(json!({ "body": "Use only 12 seats" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["comments"][0]["author"], "person", "{c}");
+    let (outsider, outsider_csrf) = h.signed_in("mallory@example.com").await;
+    let (s, _, _) = h.send(get(&comments, &outsider)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "other people can't read them");
+    let (s, _, _) = h
+        .send(authed(
+            "POST",
+            &format!("{base}/agents/{researcher}/pause"),
+            None,
+            &outsider,
+            Some(&outsider_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "or pause members");
+    let (s, _, r) = h.send(limit(&researcher, Value::Null)).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{lid}"), &alice))
+        .await;
+    assert_eq!(d["tasks"][0]["state"], "queued", "limit removed: {d}");
+    assert_eq!(d["objective"]["status"], "running", "{d}");
+    let control = |agent: &str, action: &str| {
+        as_alice("POST", &format!("{base}/agents/{agent}/{action}"), None)
+    };
+    let (s, _, r) = h.send(control(&researcher, "pause")).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["run_state"], "paused");
+    let (s, _, _) = h.send(control(&researcher, "pause")).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, _, _) = h.send(control(&researcher, "nap")).await;
+    assert!(s.is_client_error());
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{lid}"), &alice))
+        .await;
+    assert_eq!(d["tasks"][0]["state"], "suspended", "member paused: {d}");
+    let (s, _, c) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{lid}/tasks/{step}/reassign"),
+            Some(json!({ "agent_id": copywriter })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["comments"][1]["author"], "system", "{c}");
+    assert!(
+        c["comments"][1]["body"]
+            .as_str()
+            .is_some_and(|b| b.contains("Researcher") && b.contains("Copywriter")),
+        "{c}"
+    );
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{lid}"), &alice))
+        .await;
+    assert_eq!(d["tasks"][0]["agent_id"], json!(copywriter), "{d}");
+    assert_eq!(d["tasks"][0]["state"], "queued", "{d}");
+    let (s, _, r) = h.send(control(&researcher, "resume")).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(run().await, 3);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{lid}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "completed", "{d}");
+    let out = d["tasks"][0]["output"].as_str().unwrap_or_default();
+    assert!(
+        out.contains("USE ONLY 12 SEATS"),
+        "the member read the comment: {out}"
+    );
+    let (s, _, _) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{lid}/tasks/{step}/reassign"),
+            Some(json!({ "agent_id": researcher })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "already done");
+
+    let (s, _, r) = h.send(control(&copywriter, "stop")).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["run_state"], "stopped");
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/agents/{researcher}/replace"),
+            Some(json!({ "agent_id": copywriter })),
+        ))
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "stopped members take no work: {b}"
+    );
+    let (s, _, hire) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "Write the brochure", "autonomy": 3, "budget": 50 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{hire}");
+    let hid = hire["objective"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(pass().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{hid}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "awaiting_confirmation", "{d}");
+    assert_eq!(d["hires"], true, "{d}");
+    let (s, _, d) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{hid}/confirm"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["tasks"][2]["agent_name"], "Copywriter 2", "{d}");
+    assert_eq!(run().await, 3);
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE tenant_id = $1::uuid
+            AND action IN ('agent.limit_changed', 'agent.paused', 'agent.resumed', 'agent.stopped',
+                           'task.commented', 'task.reassigned')
+          ORDER BY created_at, action",
+    )
+    .bind(&tenant)
+    .fetch_all(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    for a in [
+        "agent.limit_changed",
+        "agent.paused",
+        "agent.resumed",
+        "agent.stopped",
+        "task.commented",
+        "task.reassigned",
+    ] {
+        assert!(actions.iter().any(|x| x == a), "{a}: {actions:?}");
+    }
+
     // A tool that needs approval: the task stops before the call and saves
     // where it was; approved, it goes on from there and the call is made;
     // declined, the agent is told and goes on without it.
@@ -7939,6 +8147,18 @@ async fn workforce_executor_load() {
             Some(
                 json!({ "name": "Researcher", "instructions": "Research.", "role": "Researcher",
                          "capability_keys": ["research.web"] }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    // A copywriter too: goals that start by themselves never add members.
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/agents"),
+            Some(
+                json!({ "name": "Copywriter", "instructions": "Write.", "role": "Copywriter",
+                         "capability_keys": ["content.write"] }),
             ),
         ))
         .await;

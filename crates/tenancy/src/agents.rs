@@ -150,6 +150,12 @@ pub struct AgentView {
     pub can_manage: bool,
     /// The caller may chat with it.
     pub can_chat: bool,
+    /// `active`, `paused` (its steps wait) or `stopped` (no new work).
+    pub run_state: String,
+    /// Credits it may use per calendar month (UTC); `None`: no limit.
+    pub monthly_limit: Option<f64>,
+    /// Credits it has used this month.
+    pub month_spent: f64,
 }
 
 /// A workspace's agents, and whether the caller may add or change them.
@@ -338,7 +344,7 @@ async fn check_model(conn: &mut PgConnection, model_id: Option<Uuid>) -> Result<
 
 /// Opens a transaction for one workspace's agents and checks the module and
 /// `agent.read` there. Unknown or unreadable workspaces are `NotFound`.
-async fn open(
+pub(crate) async fn open(
     pool: &PgPool,
     actor: Uuid,
     tenant_id: Uuid,
@@ -378,7 +384,12 @@ macro_rules! agent_select {
         concat!(
             "SELECT a.id, a.workspace_id, a.name, a.description, a.current_version, a.updated_at,
                     v.instructions, v.model_id, v.use_knowledge, v.tool_ids,
-                    v.role, v.goal, v.background, v.capability_keys, v.kind, ",
+                    v.role, v.goal, v.background, v.capability_keys, v.kind,
+                    a.run_state, a.monthly_limit::float8 AS monthly_limit,
+                    (SELECT coalesce(-sum(c.amount), 0)::float8
+                       FROM credit_entries c JOIN ai_usage u ON u.id = c.usage_id
+                      WHERE c.tenant_id = a.tenant_id AND u.agent_id = a.id
+                        AND c.created_at >= date_trunc('month', now(), 'UTC')) AS month_spent, ",
             model_columns!(),
             " FROM agents a
               JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version ",
@@ -417,10 +428,13 @@ fn agent_view(r: &PgRow, can_manage: bool) -> Result<AgentView, sqlx::Error> {
         // Every role that manages agents also chats with them.
         can_chat: can_manage,
         can_manage,
+        run_state: r.try_get("run_state")?,
+        monthly_limit: r.try_get("monthly_limit")?,
+        month_spent: r.try_get("month_spent")?,
     })
 }
 
-async fn load(
+pub(crate) async fn load(
     conn: &mut PgConnection,
     tenant_id: Uuid,
     workspace_id: Uuid,
@@ -647,7 +661,7 @@ async fn check_tools(
     Ok(ids)
 }
 
-fn forbid_unless(access: &Access, workspace_id: Uuid) -> Result<(), TenancyError> {
+pub(crate) fn forbid_unless(access: &Access, workspace_id: Uuid) -> Result<(), TenancyError> {
     if access.can_in(Permission::AgentManage, workspace_id) {
         Ok(())
     } else {
@@ -1085,7 +1099,7 @@ pub(crate) async fn candidates(
     sqlx::query(
         "SELECT a.id, a.name, v.role, v.capability_keys, v.kind
            FROM agents a JOIN agent_versions v ON v.agent_id = a.id AND v.version = a.current_version
-          WHERE a.tenant_id = $1 AND a.workspace_id = $2
+          WHERE a.tenant_id = $1 AND a.workspace_id = $2 AND a.run_state <> 'stopped'
           ORDER BY a.name",
     )
     .bind(tenant_id)

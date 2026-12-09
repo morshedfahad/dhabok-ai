@@ -7,7 +7,7 @@ use utoipa::OpenApi;
 use crate::routes::{
     admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts, auth,
     capabilities, connections, credits, departments, google_sign_in, health, knowledge, mfa,
-    monitoring, objectives, payments, site, tenancy, tools, workflows,
+    monitoring, objectives, payments, site, team, tenancy, tools, workflows,
 };
 
 #[derive(OpenApi)]
@@ -76,6 +76,12 @@ use crate::routes::{
         agents::update_agent,
         agents::agent_versions,
         agents::restore_version,
+        team::set_limit,
+        team::control,
+        team::replace,
+        team::comments,
+        team::add_comment,
+        team::reassign,
         agent_chat::list_conversations,
         agent_chat::get_conversation,
         agent_chat::send_message,

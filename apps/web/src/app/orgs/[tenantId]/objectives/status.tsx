@@ -39,6 +39,7 @@ const ERRORS = [
   "agent_missing",
   "timeout",
   "approval_expired",
+  "member_stopped",
 ] as const;
 
 /** The message key for an objective's error code. */

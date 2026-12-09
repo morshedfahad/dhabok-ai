@@ -6,6 +6,7 @@ import { getTranslations } from "next-intl/server";
 import { Alert } from "@dhabok/ui/alert";
 import { buttonVariants } from "@dhabok/ui/button";
 import { Card } from "@dhabok/ui/card";
+import { MemberState, SpendBar } from "@/components/agents/team-controls";
 import { apiGet, loadForPage } from "@/lib/server-api";
 import type { AgentList, WorkspaceView } from "@/lib/types";
 
@@ -107,6 +108,12 @@ export default async function AgentsPage({ params }: { params: Promise<{ tenantI
                         {" · "}
                         {t("versionLine", { version: a.version })}
                       </p>
+                      {a.run_state !== "active" ? (
+                        <div>
+                          <MemberState state={a.run_state} />
+                        </div>
+                      ) : null}
+                      <SpendBar spent={a.month_spent} limit={a.monthly_limit} />
                     </Card>
                   </li>
                 ))}

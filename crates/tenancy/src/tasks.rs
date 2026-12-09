@@ -179,6 +179,20 @@ async fn settle(conn: &mut PgConnection, claim: &Claim) -> Result<(), sqlx::Erro
         .map(|_| ())
 }
 
+/// Pauses a claimed step (`suspended`) without counting the try.
+async fn suspend(conn: &mut PgConnection, claim: &Claim) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE tasks SET state = 'suspended', attempts = greatest(attempts - 1, 0),
+                lease_until = NULL, lease_token = NULL, updated_at = now()
+          WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(claim.tenant_id)
+    .bind(claim.task_id)
+    .execute(&mut *conn)
+    .await?;
+    settle(conn, claim).await
+}
+
 async fn fail_now(conn: &mut PgConnection, claim: &Claim, code: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
         "UPDATE tasks SET state = 'failed', error_code = $3, finished_at = now(), updated_at = now(),
@@ -210,13 +224,14 @@ type TaskState = (
 );
 
 /// A task's agent: version, instructions, model, knowledge, tools.
-type AgentSetup = (i32, String, Option<Uuid>, bool, Vec<Uuid>);
+type AgentSetup = (i32, String, Option<Uuid>, bool, Vec<Uuid>, String, bool);
 
 /// Starts a claimed task: opens its session and loads what its agent needs.
 /// `None` when there is nothing to run: the task was cancelled or taken over
 /// meanwhile, or it can't run, in which case it is failed (`agent_missing`,
-/// `insufficient_credits`, `module_not_enabled`) or paused (`suspended`: the
-/// objective's budget is spent).
+/// `insufficient_credits`, `module_not_enabled`, `member_stopped`) or paused
+/// (`suspended`: the objective's budget is spent, or the member is paused or
+/// at its monthly limit).
 ///
 /// # Errors
 /// Database errors.
@@ -262,16 +277,7 @@ pub async fn start(pool: &PgPool, claim: &Claim) -> Result<Option<TaskJob>, Tena
     }
     if over_budget {
         // Paused until the budget is raised; this try isn't counted.
-        sqlx::query(
-            "UPDATE tasks SET state = 'suspended', attempts = greatest(attempts - 1, 0),
-                    lease_until = NULL, lease_token = NULL, updated_at = now()
-              WHERE tenant_id = $1 AND id = $2",
-        )
-        .bind(claim.tenant_id)
-        .bind(claim.task_id)
-        .execute(&mut *tx)
-        .await?;
-        settle(&mut tx, claim).await?;
+        suspend(&mut tx, claim).await?;
         tx.commit().await?;
         return Ok(None);
     }
@@ -287,7 +293,13 @@ pub async fn start(pool: &PgPool, claim: &Claim) -> Result<Option<TaskJob>, Tena
         None => None,
         Some(agent_id) => {
             sqlx::query_as(
-                "SELECT v.version, v.instructions, v.model_id, v.use_knowledge, v.tool_ids
+                "SELECT v.version, v.instructions, v.model_id, v.use_knowledge, v.tool_ids,
+                        a.run_state,
+                        (a.monthly_limit IS NOT NULL AND a.monthly_limit <=
+                         (SELECT coalesce(-sum(c.amount), 0)
+                            FROM credit_entries c JOIN ai_usage u ON u.id = c.usage_id
+                           WHERE c.tenant_id = a.tenant_id AND u.agent_id = a.id
+                             AND c.created_at >= date_trunc('month', now(), 'UTC')))
                    FROM agents a
                    JOIN agent_versions v ON v.agent_id = a.id
                                         AND v.version = coalesce($4, a.current_version)
@@ -301,13 +313,26 @@ pub async fn start(pool: &PgPool, claim: &Claim) -> Result<Option<TaskJob>, Tena
             .await?
         }
     };
-    let (Some(agent_id), Some((agent_version, instructions, model_id, use_knowledge, tool_ids))) =
-        (agent_id, agent)
+    let (
+        Some(agent_id),
+        Some((agent_version, instructions, model_id, use_knowledge, tool_ids, run_state, at_limit)),
+    ) = (agent_id, agent)
     else {
         fail_now(&mut tx, claim, "agent_missing").await?;
         tx.commit().await?;
         return Ok(None);
     };
+    if run_state == "stopped" {
+        fail_now(&mut tx, claim, "member_stopped").await?;
+        tx.commit().await?;
+        return Ok(None);
+    }
+    if run_state == "paused" || at_limit {
+        // Waits until the member is resumed or its limit raised.
+        suspend(&mut tx, claim).await?;
+        tx.commit().await?;
+        return Ok(None);
+    }
     let earlier: Vec<(String, String)> = sqlx::query_as(
         "SELECT b.title, coalesce(b.output, '')
            FROM task_dependencies d JOIN tasks b ON b.tenant_id = d.tenant_id AND b.id = d.depends_on
@@ -327,6 +352,9 @@ pub async fn start(pool: &PgPool, claim: &Claim) -> Result<Option<TaskJob>, Tena
     )
     .await?;
     message.push_str(&crate::memory::section(&notes));
+    if let Some(c) = crate::team::for_agent(&mut tx, claim.tenant_id, claim.task_id).await? {
+        message.push_str(&c);
+    }
     let tool_ids = if enabled.iter().any(|k| k == keys::TOOLS) {
         tool_ids
     } else {

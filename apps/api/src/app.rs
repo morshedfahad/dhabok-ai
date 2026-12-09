@@ -18,7 +18,7 @@ use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
     auth as auth_routes, capabilities, connections, credits, departments, google_sign_in, health,
-    knowledge, mfa, monitoring, objectives, payments, site, tenancy, tools, workflows,
+    knowledge, mfa, monitoring, objectives, payments, site, team, tenancy, tools, workflows,
 };
 use crate::state::AppState;
 
@@ -302,6 +302,30 @@ fn tenancy_router() -> Router<AppState> {
                 "{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/versions/{{version}}/restore"
             ),
             post(agents::restore_version),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/limit"),
+            put(team::set_limit),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/replace"),
+            post(team::replace),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/{{action}}"),
+            post(team::control),
+        )
+        .route(
+            &format!(
+                "{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/tasks/{{task_id}}/comments"
+            ),
+            get(team::comments).post(team::add_comment),
+        )
+        .route(
+            &format!(
+                "{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/tasks/{{task_id}}/reassign"
+            ),
+            post(team::reassign),
         )
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/conversations"),

@@ -62,3 +62,52 @@ export function AskForChanges({
     </form>
   );
 }
+
+/**
+ * The AI CEO wants to add team members: confirming the plan says yes;
+ * "Not now" asks for a plan with the current team only.
+ */
+export function HireRequest({
+  tenantId,
+  workspaceId,
+  objectiveId,
+  names,
+  canDecide,
+}: {
+  tenantId: string;
+  workspaceId: string;
+  objectiveId: string;
+  names: string[];
+  canDecide: boolean;
+}) {
+  const t = useTranslations("team");
+  const router = useRouter();
+  const form = useApiForm({ fieldCodes: webFieldCodes });
+
+  async function notNow() {
+    const res = await form.submit(() =>
+      apiCall(
+        "POST",
+        `/tenants/${tenantId}/workspaces/${workspaceId}/objectives/${objectiveId}/replan`,
+        { changes: t("notNowMessage") },
+      ),
+    );
+    if (res) router.refresh();
+  }
+
+  return (
+    <div className="flex flex-col gap-3" data-testid="hire-request">
+      <h2 className="text-lg font-semibold">{t("hireTitle")}</h2>
+      <p className="text-sm">{t("hireBody", { names: names.join(", ") })}</p>
+      <p className="text-text-muted text-sm">{t("hireHint")}</p>
+      <FormAlert message={form.message} error={form.error} />
+      {canDecide ? (
+        <div>
+          <Button variant="outline" onClick={notNow} disabled={form.pending}>
+            {t("notNow")}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
