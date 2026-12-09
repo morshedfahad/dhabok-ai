@@ -17,8 +17,8 @@ type Theme = "light" | "dark";
 
 /** The built-in colours (packages/ui/src/theme.css). */
 const BUILT_IN: Record<Theme, BrandColor> = {
-  light: { primary: "#1f5fd1", primaryFg: "#ffffff" },
-  dark: { primary: "#7aa7ff", primaryFg: "#0b1020" },
+  light: { primary: "#234e70", primaryFg: "#ffffff" },
+  dark: { primary: "#9cc3e4", primaryFg: "#0b1020" },
 };
 const TEXT: Record<Theme, string> = { light: "#14171f", dark: "#eef1f6" };
 

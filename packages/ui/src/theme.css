@@ -13,16 +13,16 @@
  * Text/background pairs meet WCAG 2.2 AA contrast (4.5:1 or better).
  */
 :root {
-  --bg: #f7f8fa;
+  --bg: #fdfcf3; /* warm cream, a whisper of the brand's pale yellow */
   --surface: #ffffff;
-  --surface-muted: #eef0f4;
+  --surface-muted: #f6f3e4;
   --text: #14171f;
   --text-muted: #4a5263;
-  --border: #d5d9e1;
-  --primary: #1f5fd1;
-  --primary-hover: #194fb0;
+  --border: #e2ddc8;
+  --primary: #234e70; /* brand blue; white on it is 8.8:1 */
+  --primary-hover: #1a3b55;
   --primary-fg: #ffffff;
-  --focus: #1f5fd1;
+  --focus: #234e70;
   --success: #12733f;
   --success-bg: #e3f4ea;
   --danger: #b42318;
@@ -38,16 +38,16 @@
 
 /* Dark tokens: chosen explicitly, or via "system" when the OS is dark. */
 :root[data-theme="dark"] {
-  --bg: #0f1218;
-  --surface: #171b23;
-  --surface-muted: #202633;
+  --bg: #0e1b26; /* deep navy, the brand blue at night */
+  --surface: #142636;
+  --surface-muted: #1c3246;
   --text: #eef1f6;
   --text-muted: #a9b1c2;
-  --border: #2e3646;
-  --primary: #7aa7ff;
-  --primary-hover: #9bbcff;
+  --border: #2a4258;
+  --primary: #9cc3e4; /* light tint of the brand blue */
+  --primary-hover: #b9d6ee;
   --primary-fg: #0b1020;
-  --focus: #9bbcff;
+  --focus: #b9d6ee;
   --success: #6fd49a;
   --success-bg: #12301f;
   --danger: #ff8a80;
@@ -57,16 +57,16 @@
 
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-    --bg: #0f1218;
-    --surface: #171b23;
-    --surface-muted: #202633;
+    --bg: #0e1b26;
+    --surface: #142636;
+    --surface-muted: #1c3246;
     --text: #eef1f6;
     --text-muted: #a9b1c2;
-    --border: #2e3646;
-    --primary: #7aa7ff;
-    --primary-hover: #9bbcff;
+    --border: #2a4258;
+    --primary: #9cc3e4;
+    --primary-hover: #b9d6ee;
     --primary-fg: #0b1020;
-    --focus: #9bbcff;
+    --focus: #b9d6ee;
     --success: #6fd49a;
     --success-bg: #12301f;
     --danger: #ff8a80;

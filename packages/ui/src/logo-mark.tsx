@@ -5,12 +5,12 @@
  */
 
 export const MARK_COLORS = {
-  /** Tile on light backgrounds. White on it is 4.8:1. */
-  tile: "#0E7C93",
-  /** Tile on dark backgrounds. */
-  tileDark: "#1FA2BB",
-  /** Head and spark. */
-  accent: "#FFD23F",
+  /** Brand blue: the tile on light backgrounds. White on it is 8.8:1. */
+  tile: "#234E70",
+  /** A lighter shade of the brand blue, so the tile stands out on dark backgrounds. */
+  tileDark: "#3A73A0",
+  /** Brand pale yellow: head and spark. */
+  accent: "#FBF8BE",
 } as const;
 
 export type MarkOptions = {
