@@ -402,7 +402,11 @@ export interface GoogleClientPage {
   client_id: string;
   has_secret: boolean;
   enabled: boolean;
+  /** People may sign in to the site with Google. */
+  sign_in_enabled: boolean;
   redirect_uri: string;
+  /** The second redirect address, for signing in. */
+  sign_in_redirect_uri: string;
 }
 
 /** Platform monitoring (roadmap step 9, part B). Decimal amounts are strings. */

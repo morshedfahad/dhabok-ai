@@ -63,14 +63,30 @@ pub enum GoogleError {
     Unavailable,
 }
 
+/// 32 random bytes, URL-safe.
+#[must_use]
+pub fn random() -> String {
+    let mut bytes = [0u8; 32];
+    rand::fill(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
 /// A random PKCE verifier and its challenge.
 #[must_use]
 pub fn pkce() -> (String, String) {
-    let mut bytes = [0u8; 32];
-    rand::fill(&mut bytes);
-    let verifier = URL_SAFE_NO_PAD.encode(bytes);
+    let verifier = random();
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     (verifier, challenge)
+}
+
+/// What signing in asks for: who the person is, nothing more.
+pub const SIGN_IN_SCOPES: &str = "openid email profile";
+
+fn base_url(ep: &Endpoints) -> url::Url {
+    url::Url::parse(&ep.auth).unwrap_or_else(|_| {
+        url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
+            .unwrap_or_else(|_| unreachable!())
+    })
 }
 
 /// The consent page address.
@@ -82,10 +98,7 @@ pub fn auth_url(
     state: &str,
     challenge: &str,
 ) -> String {
-    let mut url = url::Url::parse(&ep.auth).unwrap_or_else(|_| {
-        url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
-            .unwrap_or_else(|_| unreachable!())
-    });
+    let mut url = base_url(ep);
     url.query_pairs_mut()
         .append_pair("client_id", client_id)
         .append_pair("redirect_uri", redirect)
@@ -98,6 +111,87 @@ pub fn auth_url(
         .append_pair("code_challenge", challenge)
         .append_pair("code_challenge_method", "S256");
     url.into()
+}
+
+/// The address of Google's sign-in page: no offline access, and the person
+/// picks which account to use.
+#[must_use]
+pub fn sign_in_url(
+    ep: &Endpoints,
+    client_id: &str,
+    redirect: &str,
+    state: &str,
+    challenge: &str,
+    nonce: &str,
+) -> String {
+    let mut url = base_url(ep);
+    url.query_pairs_mut()
+        .append_pair("client_id", client_id)
+        .append_pair("redirect_uri", redirect)
+        .append_pair("response_type", "code")
+        .append_pair("scope", SIGN_IN_SCOPES)
+        .append_pair("prompt", "select_account")
+        .append_pair("state", state)
+        .append_pair("nonce", nonce)
+        .append_pair("code_challenge", challenge)
+        .append_pair("code_challenge_method", "S256");
+    url.into()
+}
+
+/// Who signed in, from the ID token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Profile {
+    /// Google's stable account ID.
+    pub subject: String,
+    /// Verified by Google.
+    pub email: String,
+    /// May be empty.
+    pub name: String,
+}
+
+fn claims(id_token: &str) -> Option<Value> {
+    let payload = id_token.split('.').nth(1)?;
+    let bytes = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn verified_email(claims: &Value) -> Option<String> {
+    let verified = claims["email_verified"].as_bool() == Some(true)
+        || claims["email_verified"].as_str() == Some("true");
+    let email = claims["email"].as_str()?;
+    (verified && email.len() <= 320).then(|| email.to_owned())
+}
+
+/// The person in an ID token straight from Google's token endpoint (over
+/// TLS, so its signature needn't be checked here). The token must be for
+/// this client, carry the nonce we sent, and have a verified email.
+#[must_use]
+pub fn profile_from_id_token(id_token: &str, client_id: &str, nonce: &str) -> Option<Profile> {
+    let c = claims(id_token)?;
+    let aud_ok = match &c["aud"] {
+        Value::String(a) => a == client_id,
+        Value::Array(list) => list.iter().any(|a| a.as_str() == Some(client_id)),
+        _ => false,
+    };
+    let iss_ok = matches!(
+        c["iss"].as_str(),
+        Some("https://accounts.google.com" | "accounts.google.com")
+    );
+    if !aud_ok || !iss_ok || c["nonce"].as_str() != Some(nonce) {
+        return None;
+    }
+    let subject = c["sub"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 255)?;
+    let name = c["name"]
+        .as_str()
+        .map(|n| n.trim().chars().take(100).collect::<String>())
+        .unwrap_or_default();
+    Some(Profile {
+        subject: subject.to_owned(),
+        email: verified_email(&c)?,
+        name,
+    })
 }
 
 /// Tokens from Google.
@@ -197,13 +291,7 @@ pub async fn revoke(http: &reqwest::Client, ep: &Endpoints, token: &str) {
 /// endpoint (over TLS, so its signature needn't be checked here).
 #[must_use]
 pub fn email_from_id_token(id_token: &str) -> Option<String> {
-    let payload = id_token.split('.').nth(1)?;
-    let bytes = URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
-    let claims: Value = serde_json::from_slice(&bytes).ok()?;
-    let verified = claims["email_verified"].as_bool() == Some(true)
-        || claims["email_verified"].as_str() == Some("true");
-    let email = claims["email"].as_str()?;
-    (verified && email.len() <= 320).then(|| email.to_owned())
+    verified_email(&claims(id_token)?)
 }
 
 fn failed(code: &'static str, started: Instant, text: &str) -> CallOutcome {
@@ -469,6 +557,50 @@ mod tests {
             None
         );
         assert_eq!(email_from_id_token("nonsense"), None);
+    }
+
+    #[test]
+    fn sign_in_link_asks_only_who_you_are() {
+        let url = sign_in_url(
+            &Endpoints::google(),
+            "cid",
+            "https://x.test/cb",
+            "st",
+            "ch",
+            "n1",
+        );
+        assert!(url.contains("scope=openid+email+profile"));
+        assert!(url.contains("prompt=select_account"));
+        assert!(url.contains("nonce=n1"));
+        assert!(!url.contains("access_type=offline"));
+    }
+
+    #[test]
+    fn sign_in_profile_checks_audience_issuer_nonce_and_email() {
+        let token = |claims: Value| format!("h.{}.s", URL_SAFE_NO_PAD.encode(claims.to_string()));
+        let good = json!({
+            "iss": "https://accounts.google.com", "aud": "cid", "nonce": "n1", "sub": "123",
+            "email": "a@b.com", "email_verified": true, "name": "  Rahim Uddin "
+        });
+        assert_eq!(
+            profile_from_id_token(&token(good.clone()), "cid", "n1"),
+            Some(Profile {
+                subject: "123".into(),
+                email: "a@b.com".into(),
+                name: "Rahim Uddin".into()
+            })
+        );
+        let with = |key: &str, value: Value| {
+            let mut c = good.clone();
+            c[key] = value;
+            profile_from_id_token(&token(c), "cid", "n1")
+        };
+        assert_eq!(with("aud", json!("other")), None);
+        assert_eq!(with("iss", json!("https://evil.test")), None);
+        assert_eq!(with("nonce", json!("n2")), None);
+        assert_eq!(with("email_verified", json!(false)), None);
+        assert_eq!(with("sub", json!("")), None);
+        assert!(with("aud", json!(["x", "cid"])).is_some());
     }
 
     #[test]

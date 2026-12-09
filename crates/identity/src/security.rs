@@ -21,6 +21,8 @@ pub mod actions {
     pub const SIGN_OUT: &str = "auth.sign_out";
     pub const EMAIL_VERIFIED: &str = "auth.email_verified";
     pub const PASSWORD_RESET: &str = "auth.password_reset";
+    pub const GOOGLE_SIGN_IN: &str = "auth.google_sign_in";
+    pub const GOOGLE_LINKED: &str = "auth.google_linked";
 }
 
 /// Records one event.

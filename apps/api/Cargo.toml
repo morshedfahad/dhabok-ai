@@ -28,6 +28,7 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "time"] }
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["set-header", "catch-panic"] }
+url = "2.5.9"
 base64 = "0.23.1"
 time = "0.3.55"
 tracing = "0.1.44"
@@ -41,7 +42,6 @@ workspace = true
 [dev-dependencies]
 admin = { path = "../../crates/admin" }
 http-body-util = "0.1.5"
-url = "2.5.9"
 identity = { path = "../../crates/identity" }
 opentelemetry_sdk = { version = "0.33.1", features = ["testing", "rt-tokio"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "test-util"] }

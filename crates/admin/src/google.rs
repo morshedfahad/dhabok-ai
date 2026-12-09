@@ -24,6 +24,8 @@ pub struct GoogleClientView {
     pub has_secret: bool,
     /// Organizations may connect.
     pub enabled: bool,
+    /// People may sign in with Google.
+    pub sign_in_enabled: bool,
 }
 
 /// Changes to the Google client.
@@ -35,6 +37,8 @@ pub struct GoogleClientInput {
     pub client_secret: Option<String>,
     #[serde(default)]
     pub enabled: bool,
+    #[serde(default)]
+    pub sign_in_enabled: bool,
 }
 
 fn invalid(field: &'static str) -> AdminError {
@@ -44,9 +48,12 @@ fn invalid(field: &'static str) -> AdminError {
     }
 }
 
-async fn read(conn: &mut PgConnection) -> Result<Option<(String, Vec<u8>, bool)>, sqlx::Error> {
+type Row = (String, Vec<u8>, bool, bool);
+
+async fn read(conn: &mut PgConnection) -> Result<Option<Row>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT client_id, secret_sealed, enabled FROM oauth_clients WHERE provider = 'google'",
+        "SELECT client_id, secret_sealed, enabled, sign_in_enabled
+           FROM oauth_clients WHERE provider = 'google'",
     )
     .fetch_optional(conn)
     .await
@@ -63,11 +70,14 @@ pub async fn get(
     access.require(AdminPermission::AiRead)?;
     Ok(read(conn)
         .await?
-        .map(|(client_id, _, enabled)| GoogleClientView {
-            client_id,
-            has_secret: true,
-            enabled,
-        })
+        .map(
+            |(client_id, _, enabled, sign_in_enabled)| GoogleClientView {
+                client_id,
+                has_secret: true,
+                enabled,
+                sign_in_enabled,
+            },
+        )
         .unwrap_or_default())
 }
 
@@ -110,7 +120,7 @@ pub async fn update(
         (Some(s), _) => secrets
             .seal(s.as_bytes(), SECRET_CONTEXT)
             .map_err(|_| invalid("client_secret"))?,
-        (None, Some((_, old, _))) => old.clone(),
+        (None, Some((_, old, _, _))) => old.clone(),
         (None, None) => {
             return Err(AdminError::Validation {
                 field: "client_secret",
@@ -119,15 +129,18 @@ pub async fn update(
         }
     };
     sqlx::query(
-        "INSERT INTO oauth_clients (provider, client_id, secret_sealed, enabled, updated_at, updated_by)
-         VALUES ('google', $1, $2, $3, now(), $4)
+        "INSERT INTO oauth_clients (provider, client_id, secret_sealed, enabled, sign_in_enabled,
+                                    updated_at, updated_by)
+         VALUES ('google', $1, $2, $3, $4, now(), $5)
          ON CONFLICT (provider) DO UPDATE
             SET client_id = EXCLUDED.client_id, secret_sealed = EXCLUDED.secret_sealed,
-                enabled = EXCLUDED.enabled, updated_at = now(), updated_by = EXCLUDED.updated_by",
+                enabled = EXCLUDED.enabled, sign_in_enabled = EXCLUDED.sign_in_enabled,
+                updated_at = now(), updated_by = EXCLUDED.updated_by",
     )
     .bind(&client_id)
     .bind(&sealed)
     .bind(input.enabled)
+    .bind(input.sign_in_enabled)
     .bind(access.user_id)
     .execute(&mut **tx)
     .await?;
@@ -139,6 +152,7 @@ pub async fn update(
         json!({
             "client_id": client_id, "secret_changed": secret.is_some(),
             "enabled": { "from": before.as_ref().map(|b| b.2), "to": input.enabled },
+            "sign_in_enabled": { "from": before.as_ref().map(|b| b.3), "to": input.sign_in_enabled },
         }),
         meta,
     )
@@ -147,6 +161,7 @@ pub async fn update(
         client_id,
         has_secret: true,
         enabled: input.enabled,
+        sign_in_enabled: input.sign_in_enabled,
     })
 }
 
@@ -159,17 +174,29 @@ pub async fn runtime_client(
     conn: &mut PgConnection,
     secrets: &SecretBox,
 ) -> Result<Option<(String, String)>, AdminError> {
-    let Some((client_id, sealed, enabled)) = read(conn).await? else {
-        return Ok(None);
-    };
-    if !enabled {
-        return Ok(None);
-    }
+    let row = read(conn).await?.filter(|r| r.2);
+    Ok(row.and_then(|r| open(secrets, r)))
+}
+
+/// The Google client with its secret opened, when signing in with Google
+/// is switched on (`None` otherwise).
+///
+/// # Errors
+/// Database errors.
+pub async fn sign_in_client(
+    conn: &mut PgConnection,
+    secrets: &SecretBox,
+) -> Result<Option<(String, String)>, AdminError> {
+    let row = read(conn).await?.filter(|r| r.3);
+    Ok(row.and_then(|r| open(secrets, r)))
+}
+
+fn open(secrets: &SecretBox, (client_id, sealed, _, _): Row) -> Option<(String, String)> {
     let secret = secrets
         .open(&sealed, SECRET_CONTEXT)
         .ok()
-        .and_then(|b| String::from_utf8(b).ok());
-    Ok(secret.map(|s| (client_id, s)))
+        .and_then(|b| String::from_utf8(b).ok())?;
+    Some((client_id, secret))
 }
 
 #[cfg(test)]

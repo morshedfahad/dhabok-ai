@@ -12,6 +12,7 @@ pub mod capabilities;
 pub mod connections;
 pub mod credits;
 pub mod departments;
+pub mod google_sign_in;
 pub mod health;
 pub mod knowledge;
 pub mod mfa;

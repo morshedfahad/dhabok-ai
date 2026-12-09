@@ -4217,6 +4217,98 @@
         }
       }
     },
+    "/api/v1/auth/google/callback": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Google sends the browser back here. Signs the person in and goes on to\nwhere they started; otherwise back to the sign-in page with\n`?google=denied`, `closed` (invitation-only and no account),\n`unavailable` or `failed`.",
+        "operationId": "callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Signed in and on to the site, or back to sign-in"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/google/start": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start signing in with Google: sends the browser to Google. Goes back to\nthe sign-in page with `?google=unavailable` when it is switched off.",
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "next",
+            "in": "query",
+            "description": "Site path to go to afterwards",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "Language for a new account",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "On to Google, or back to sign-in"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/mfa": {
       "get": {
         "tags": [
@@ -13876,6 +13968,9 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "sign_in_enabled": {
+            "type": "boolean"
           }
         }
       },
@@ -13887,12 +13982,17 @@
           {
             "type": "object",
             "required": [
-              "redirect_uri"
+              "redirect_uri",
+              "sign_in_redirect_uri"
             ],
             "properties": {
               "redirect_uri": {
                 "type": "string",
                 "description": "The redirect URI to add to the OAuth client at Google."
+              },
+              "sign_in_redirect_uri": {
+                "type": "string",
+                "description": "The second redirect URI to add, for signing in with Google."
               }
             }
           }
@@ -13905,7 +14005,8 @@
         "required": [
           "client_id",
           "has_secret",
-          "enabled"
+          "enabled",
+          "sign_in_enabled"
         ],
         "properties": {
           "client_id": {
@@ -13918,6 +14019,10 @@
           },
           "has_secret": {
             "type": "boolean"
+          },
+          "sign_in_enabled": {
+            "type": "boolean",
+            "description": "People may sign in with Google."
           }
         }
       },
@@ -16831,7 +16936,8 @@
           "default_language",
           "sign_up",
           "brand",
-          "logo"
+          "logo",
+          "google_sign_in"
         ],
         "properties": {
           "brand": {
@@ -16840,6 +16946,10 @@
           },
           "default_language": {
             "type": "string"
+          },
+          "google_sign_in": {
+            "type": "boolean",
+            "description": "People may sign in with Google."
           },
           "languages": {
             "type": "array",

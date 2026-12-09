@@ -12,6 +12,7 @@ describe("site configuration", () => {
       ],
       default_language: "fr",
       sign_up: "invite_only",
+      google_sign_in: true,
     });
     expect(site).toEqual({
       name: "Acme",
@@ -20,6 +21,7 @@ describe("site configuration", () => {
       signUp: "invite_only",
       brand: { light: null, dark: null },
       logos: { light: null, dark: null },
+      googleSignIn: true,
     });
   });
 

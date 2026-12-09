@@ -5162,6 +5162,21 @@ async fn fake_google() -> String {
             }))
             .into_response();
         }
+        // Signing in: the code is `si.` and the ID token's claims, so a test
+        // decides who Google says signed in (and with which nonce).
+        if grant == Some("authorization_code")
+            && form.get("code_verifier").is_some_and(|v| v.len() == 43)
+            && form
+                .get("redirect_uri")
+                .is_some_and(|r| r.ends_with("/api/v1/auth/google/callback"))
+            && let Some(claims) = form.get("code").and_then(|c| c.strip_prefix("si."))
+        {
+            return axum::Json(json!({
+                "access_token": "acc-si", "expires_in": 3600,
+                "id_token": format!("h.{claims}.s"), "scope": "openid email profile",
+            }))
+            .into_response();
+        }
         if grant == Some("refresh_token")
             && form.get("refresh_token").map(String::as_str) == Some("ref-1")
         {
@@ -7906,5 +7921,321 @@ async fn workforce_executor_load() {
          ({:.1} tasks/s); at most {most} at once (limit {CAP})",
         tasks as f64 / ran_in.as_secs_f64()
     );
+    h.drop().await;
+}
+
+// ---------- signing in with Google ----------
+
+/// Starts signing in with Google; returns (state, nonce, browser cookie).
+async fn google_start(h: &Harness, next: &str) -> (String, String, String) {
+    let path = format!(
+        "/api/v1/auth/google/start?next={}&locale=bn-BD",
+        url::form_urlencoded::byte_serialize(next.as_bytes()).collect::<String>()
+    );
+    let (s, headers, _) = h
+        .send(Request::get(&path).body(Body::empty()).unwrap_or_default())
+        .await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    let to = headers
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let url = url::Url::parse(to).unwrap_or_else(|e| panic!("{e}: {to}"));
+    assert!(
+        url.as_str()
+            .starts_with(&format!("{}/auth?", h.google_base))
+    );
+    let param = |k: &str| {
+        url.query_pairs()
+            .find(|(n, _)| n == k)
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default()
+    };
+    assert_eq!(param("scope"), "openid email profile");
+    assert!(
+        param("redirect_uri").ends_with("/api/v1/auth/google/callback"),
+        "{to}"
+    );
+    let bind = cookie_value(&headers, "dhabok_google_sign_in")
+        .unwrap_or_else(|| panic!("no browser cookie"));
+    (param("state"), param("nonce"), bind)
+}
+
+/// Google's reply: who signed in. Returns (where to, session cookie).
+async fn google_finish(
+    h: &Harness,
+    state: &str,
+    bind: Option<&str>,
+    claims: &Value,
+) -> (String, Option<String>) {
+    use base64::Engine as _;
+    let code = format!(
+        "si.{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(claims.to_string())
+    );
+    let path = format!("/api/v1/auth/google/callback?code={code}&state={state}");
+    let mut req = Request::get(&path);
+    if let Some(b) = bind {
+        req = req.header(header::COOKIE, format!("dhabok_google_sign_in={b}"));
+    }
+    let (s, headers, _) = h.send(req.body(Body::empty()).unwrap_or_default()).await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    let to = headers
+        .get(header::LOCATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    (
+        to,
+        cookie_value(&headers, "dhabok_session").filter(|c| !c.is_empty()),
+    )
+}
+
+fn google_claims(nonce: &str, sub: &str, email: &str) -> Value {
+    json!({
+        "iss": "https://accounts.google.com", "aud": "cid.apps", "nonce": nonce,
+        "sub": sub, "email": email, "email_verified": true, "name": "Gina Google",
+    })
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn people_sign_in_with_google() {
+    let h = Harness::new().await;
+    let site = || async {
+        h.send(
+            Request::get("/api/v1/site")
+                .body(Body::empty())
+                .unwrap_or_default(),
+        )
+        .await
+        .2
+    };
+    assert_eq!(site().await["google_sign_in"], false);
+    // Switched off: straight back to the sign-in page.
+    let (s, headers, _) = h
+        .send(
+            Request::get("/api/v1/auth/google/start?next=/orgs")
+                .body(Body::empty())
+                .unwrap_or_default(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    assert_eq!(
+        headers.get(header::LOCATION).and_then(|v| v.to_str().ok()),
+        Some(format!("{ORIGIN}/sign-in?google=unavailable&next=%2Forgs").as_str())
+    );
+
+    // Staff switch signing in on (organizations connecting stays off).
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let (s, _, b) = h
+        .send(authed(
+            "PUT",
+            "/api/v1/admin/connectors/google",
+            Some(json!({ "client_id": "cid.apps", "client_secret": "gsecret",
+                         "enabled": false, "sign_in_enabled": true })),
+            &staff,
+            Some(&staff_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["sign_in_enabled"], true);
+    assert!(
+        b["sign_in_redirect_uri"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with("/api/v1/auth/google/callback")
+    );
+    assert_eq!(site().await["google_sign_in"], true);
+
+    // A new person: an account is made, verified, in the language they used.
+    let (state, nonce, bind) = google_start(&h, "/orgs?welcome=1").await;
+    // Another browser can't finish it.
+    let (to, session) = google_finish(
+        &h,
+        &state,
+        None,
+        &google_claims(&nonce, "g-1", "gina@example.com"),
+    )
+    .await;
+    assert!(
+        to.starts_with(&format!("{ORIGIN}/sign-in?google=failed")),
+        "{to}"
+    );
+    assert!(session.is_none());
+    // Nor can a reply carrying another nonce.
+    let (to, _) = google_finish(
+        &h,
+        &state,
+        Some(&bind),
+        &google_claims("other", "g-1", "gina@example.com"),
+    )
+    .await;
+    assert!(to.contains("google=failed"), "{to}");
+    let (to, session) = google_finish(
+        &h,
+        &state,
+        Some(&bind),
+        &google_claims(&nonce, "g-1", "gina@example.com"),
+    )
+    .await;
+    assert_eq!(to, format!("{ORIGIN}/orgs?welcome=1"));
+    let gina = session.unwrap_or_else(|| panic!("no session"));
+    let (s, _, me) = h.send(get("/api/v1/auth/session", &gina)).await;
+    assert_eq!(s, StatusCode::OK, "{me}");
+    assert_eq!(me["user"]["email"], "gina@example.com");
+    assert_eq!(me["user"]["display_name"], "Gina Google");
+    assert_eq!(me["user"]["locale"], "bn-BD");
+    assert_eq!(me["user"]["email_verified"], true);
+    let gina_id = me["user"]["id"].clone();
+    // She has no password to sign in with.
+    let (s, _, _) = h
+        .post(
+            "/api/v1/auth/sign-in",
+            json!({ "email": "gina@example.com", "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // Next time, the same Google account finds the same person, even after
+    // the Gmail address changed.
+    let (state, nonce, bind) = google_start(&h, "/orgs").await;
+    let (_, session) = google_finish(
+        &h,
+        &state,
+        Some(&bind),
+        &google_claims(&nonce, "g-1", "gina.new@example.com"),
+    )
+    .await;
+    let (_, _, me) = h
+        .send(get("/api/v1/auth/session", &session.unwrap_or_default()))
+        .await;
+    assert_eq!(me["user"]["id"], gina_id);
+
+    // Someone with a verified account: Google is linked, the password still works.
+    let (alice, _) = h.signed_in("alice@example.com").await;
+    let (_, _, alice_me) = h.send(get("/api/v1/auth/session", &alice)).await;
+    let (state, nonce, bind) = google_start(&h, "/orgs").await;
+    let (_, session) = google_finish(
+        &h,
+        &state,
+        Some(&bind),
+        &google_claims(&nonce, "g-2", "alice@example.com"),
+    )
+    .await;
+    let (_, _, me) = h
+        .send(get("/api/v1/auth/session", &session.unwrap_or_default()))
+        .await;
+    assert_eq!(me["user"]["id"], alice_me["user"]["id"]);
+    let (s, _, _) = h
+        .post(
+            "/api/v1/auth/sign-in",
+            json!({ "email": "alice@example.com", "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // An account nobody verified: the owner of the address takes it over,
+    // and the password whoever made it set no longer works.
+    let (s, _, _) = h
+        .post("/api/v1/auth/sign-up", sign_up_body("victim@example.com"))
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let (state, nonce, bind) = google_start(&h, "/orgs").await;
+    let (_, session) = google_finish(
+        &h,
+        &state,
+        Some(&bind),
+        &google_claims(&nonce, "g-3", "victim@example.com"),
+    )
+    .await;
+    assert!(session.is_some());
+    let (s, _, _) = h
+        .post(
+            "/api/v1/auth/sign-in",
+            json!({ "email": "victim@example.com", "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // Saying no at Google.
+    let (state, _, bind) = google_start(&h, "/orgs").await;
+    let (s, headers, _) = h
+        .send(
+            Request::get(format!(
+                "/api/v1/auth/google/callback?error=access_denied&state={state}"
+            ))
+            .header(header::COOKIE, format!("dhabok_google_sign_in={bind}"))
+            .body(Body::empty())
+            .unwrap_or_default(),
+        )
+        .await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    assert!(
+        headers
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|l| l.contains("google=denied"))
+    );
+
+    // Invitation-only: no new accounts, but existing people still get in.
+    let (s, _, _) = h
+        .send(authed(
+            "PUT",
+            "/api/v1/admin/settings/sign-up",
+            Some(json!({ "mode": "invite_only" })),
+            &staff,
+            Some(&staff_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (state, nonce, bind) = google_start(&h, "/orgs").await;
+    let (to, session) = google_finish(
+        &h,
+        &state,
+        Some(&bind),
+        &google_claims(&nonce, "g-9", "stranger@example.com"),
+    )
+    .await;
+    assert!(to.contains("google=closed"), "{to}");
+    assert!(session.is_none());
+    let (state, nonce, bind) = google_start(&h, "/orgs").await;
+    let (_, session) = google_finish(
+        &h,
+        &state,
+        Some(&bind),
+        &google_claims(&nonce, "g-1", "gina@example.com"),
+    )
+    .await;
+    assert!(session.is_some());
+
+    // A disabled account can't.
+    sqlx::query("UPDATE users SET status = 'disabled' WHERE email = 'alice@example.com'")
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let (state, nonce, bind) = google_start(&h, "/orgs").await;
+    let (to, session) = google_finish(
+        &h,
+        &state,
+        Some(&bind),
+        &google_claims(&nonce, "g-2", "alice@example.com"),
+    )
+    .await;
+    assert!(to.contains("google=failed"), "{to}");
+    assert!(session.is_none());
+
+    // Signing in through Google is recorded.
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM security_events WHERE action IN ('auth.google_sign_in', 'auth.google_linked')",
+    )
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(events >= 6, "{events}");
     h.drop().await;
 }

@@ -17,8 +17,8 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
-    auth as auth_routes, capabilities, connections, credits, departments, health, knowledge, mfa,
-    monitoring, objectives, payments, site, tenancy, tools, workflows,
+    auth as auth_routes, capabilities, connections, credits, departments, google_sign_in, health,
+    knowledge, mfa, monitoring, objectives, payments, site, tenancy, tools, workflows,
 };
 use crate::state::AppState;
 
@@ -48,6 +48,8 @@ fn auth_router() -> Router<AppState> {
         .route("/sign-in", post(auth_routes::sign_in))
         .route("/sign-out", post(auth_routes::sign_out))
         .route("/session", get(auth_routes::current_session))
+        .route("/google/start", get(google_sign_in::start))
+        .route("/google/callback", get(google_sign_in::callback))
         .route("/password/forgot", post(auth_routes::forgot_password))
         .route("/password/reset", post(auth_routes::reset_password))
         .route("/mfa", get(mfa::status))
