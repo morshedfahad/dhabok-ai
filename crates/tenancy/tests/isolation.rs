@@ -535,3 +535,30 @@ async fn every_tenant_owned_table_has_forced_row_level_security() {
     );
     db.drop().await;
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn security_definer_functions_are_locked_down() {
+    let db = Db::new().await;
+    // Functions that run with their owner's rights must pin search_path
+    // (no hijacking through a schema the caller controls) and must not be
+    // callable by everyone (PUBLIC); each is granted to the roles that need it.
+    let loose: Vec<String> = sqlx::query_scalar(
+        "SELECT p.proname::text FROM pg_proc p
+           JOIN pg_namespace n ON n.oid = p.pronamespace AND n.nspname = 'public'
+          WHERE p.prosecdef
+            AND (NOT coalesce(p.proconfig::text LIKE '%search_path=%', false)
+                 OR p.proacl IS NULL
+                 OR EXISTS (SELECT 1 FROM aclexplode(p.proacl) x
+                             WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE'))
+          ORDER BY 1",
+    )
+    .fetch_all(&db.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        loose.is_empty(),
+        "definer functions not locked down: {loose:?}"
+    );
+    db.drop().await;
+}
