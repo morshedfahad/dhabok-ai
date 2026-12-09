@@ -1667,8 +1667,8 @@ async fn branding_colours_and_logos() {
     assert_eq!(
         body["surfaces"],
         json!({
-            "light": { "background": "#fdfcf3", "card": "#ffffff" },
-            "dark": { "background": "#0e1b26", "card": "#142636" }
+            "light": { "background": "#ffffff", "card": "#fdfcf3" },
+            "dark": { "background": "#142636", "card": "#0e1b26" }
         })
     );
     assert_eq!(
@@ -1736,7 +1736,7 @@ async fn branding_colours_and_logos() {
     );
     let (s, _, body) = h
         .send(all(json!({
-            "background_light": "#FFFFFF",
+            "background_light": "#F7F7F2",
             "card_dark": "#1A2B3C",
             "icon_tile": "#1E3A8A",
             "icon_accent": "#FDE68A"
@@ -1744,7 +1744,7 @@ async fn branding_colours_and_logos() {
         .await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
     let body = site().await;
-    assert_eq!(body["surfaces"]["light"]["background"], "#ffffff");
+    assert_eq!(body["surfaces"]["light"]["background"], "#f7f7f2");
     assert_eq!(body["surfaces"]["dark"]["card"], "#1a2b3c");
     assert_eq!(body["icon"]["tile"], "#1e3a8a");
     assert_eq!(body["icon"]["tile_dark"], "#3a73a0");

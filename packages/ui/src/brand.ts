@@ -41,8 +41,8 @@ export interface IconBrand {
 
 /** Built-in backgrounds (theme.css); matches the API. */
 export const DEFAULT_SURFACES: Surfaces = {
-  light: { background: "#fdfcf3", card: "#ffffff" },
-  dark: { background: "#0e1b26", card: "#142636" },
+  light: { background: "#ffffff", card: "#fdfcf3" },
+  dark: { background: "#142636", card: "#0e1b26" },
 };
 
 /** Built-in icon colours (logo-mark.tsx); matches the API. */

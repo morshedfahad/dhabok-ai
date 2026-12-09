@@ -470,7 +470,7 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await expect(page.getByText("This colour is hard to read on light backgrounds")).toBeVisible();
   await buttons.fill("#0b7a4b");
   await page.getByLabel("Tile", { exact: true }).fill("#1e3a8a");
-  await page.getByLabel("Page, light mode", { exact: true }).fill("#ffffff");
+  await page.getByLabel("Page, light mode", { exact: true }).fill("#f7f7f2");
   await page.getByRole("button", { name: "Save colours" }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   const saved = (await site()) as Awaited<ReturnType<typeof site>> & {
@@ -479,7 +479,7 @@ test("staff set up two-step verification, then manage accounts, organizations an
   };
   expect(saved.brand.light?.primary).toBe("#0b7a4b");
   expect(saved.icon.tile).toBe("#1e3a8a");
-  expect(saved.surfaces.light.background).toBe("#ffffff");
+  expect(saved.surfaces.light.background).toBe("#f7f7f2");
   // The tab icon follows the icon colour (the site re-reads settings every 15 s).
   const markSvg = async () => (await page.request.get(`${WEB_URL}/brand-icon/mark.svg`)).text();
   await expect.poll(markSvg, { timeout: 30_000 }).toContain("#1e3a8a");

@@ -10,10 +10,10 @@ use crate::{SettingsError, keys};
 
 /// Built-in colours (`packages/ui/src/theme.css` and `logo-mark.tsx`).
 pub mod defaults {
-    pub const BACKGROUND_LIGHT: &str = "#fdfcf3";
-    pub const CARD_LIGHT: &str = "#ffffff";
-    pub const BACKGROUND_DARK: &str = "#0e1b26";
-    pub const CARD_DARK: &str = "#142636";
+    pub const BACKGROUND_LIGHT: &str = "#ffffff";
+    pub const CARD_LIGHT: &str = "#fdfcf3";
+    pub const BACKGROUND_DARK: &str = "#142636";
+    pub const CARD_DARK: &str = "#0e1b26";
     pub const ICON_TILE: &str = "#234e70";
     pub const ICON_TILE_DARK: &str = "#3a73a0";
     pub const ICON_ACCENT: &str = "#fbf8be";
@@ -313,13 +313,13 @@ mod tests {
     #[test]
     fn saved_colours_are_used_and_normalised() {
         let r = BrandColors {
-            background_light: Some("#FFFFFF".into()),
+            background_light: Some("#F7F7F2".into()),
             icon_tile: Some("#1E3A8A".into()),
             icon_accent: Some("#FDE68A".into()),
             ..BrandColors::default()
         }
         .resolved();
-        assert_eq!(r.surfaces_light.background, "#ffffff");
+        assert_eq!(r.surfaces_light.background, "#f7f7f2");
         assert_eq!(r.icon.tile, "#1e3a8a");
         assert_eq!(r.icon.accent, "#fde68a");
     }
