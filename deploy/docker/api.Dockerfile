@@ -25,7 +25,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM debian:trixie-slim AS libc
 WORKDIR /tmp/libc
 RUN apt-get update \
- && apt-get download libc6 \
+ && apt-get install -y --no-install-recommends --reinstall --download-only libc6 \
+ && mv /var/cache/apt/archives/libc6_*.deb . \
  && mkdir -p /out/var/lib/dpkg/status.d \
  && dpkg-deb -x libc6_*.deb /out \
  && dpkg-deb -f libc6_*.deb > /out/var/lib/dpkg/status.d/libc6 \
