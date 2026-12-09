@@ -17,8 +17,9 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
-    auth as auth_routes, capabilities, connections, credits, departments, google_sign_in, health,
-    knowledge, mfa, monitoring, objectives, payments, site, team, tenancy, tools, workflows,
+    auth as auth_routes, capabilities, connections, credits, customer_chat, departments,
+    google_sign_in, health, knowledge, mfa, monitoring, objectives, payments, site, team, tenancy,
+    tools, workflows,
 };
 use crate::state::AppState;
 
@@ -29,6 +30,22 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/ready", get(health::ready))
         .route("/api/v1/openapi.json", get(openapi::openapi_json))
         .route("/api/v1/site", get(site::site))
+        .route(
+            "/api/v1/public/chat/{key}",
+            get(customer_chat::public_widget),
+        )
+        .route(
+            "/api/v1/public/chat/{key}/conversations",
+            post(customer_chat::start),
+        )
+        .route(
+            "/api/v1/public/chat/{key}/conversations/{conversation_id}",
+            get(customer_chat::thread),
+        )
+        .route(
+            "/api/v1/public/chat/{key}/conversations/{conversation_id}/messages",
+            post(customer_chat::send),
+        )
         .route("/api/v1/site/logo/{variant}", get(site::logo))
         .nest("/api/v1/auth", auth_router())
         .merge(tenancy_router())
@@ -326,6 +343,34 @@ fn tenancy_router() -> Router<AppState> {
                 "{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/tasks/{{task_id}}/reassign"
             ),
             post(team::reassign),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/chat-widgets"),
+            get(customer_chat::list_widgets).post(customer_chat::create_widget),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/chat-widgets/{{widget_id}}"),
+            put(customer_chat::update_widget),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/visitor-conversations"),
+            get(customer_chat::inbox),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/visitor-conversations/{{conversation_id}}"),
+            get(customer_chat::get_conversation),
+        )
+        .route(
+            &format!(
+                "{T}/workspaces/{{workspace_id}}/visitor-conversations/{{conversation_id}}/reply"
+            ),
+            post(customer_chat::reply),
+        )
+        .route(
+            &format!(
+                "{T}/workspaces/{{workspace_id}}/visitor-conversations/{{conversation_id}}/{{action}}"
+            ),
+            post(customer_chat::act),
         )
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/conversations"),

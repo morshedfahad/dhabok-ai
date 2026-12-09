@@ -18,6 +18,7 @@ pub mod chat;
 pub mod connections;
 pub mod context;
 pub mod credits;
+pub mod customer_chat;
 pub mod departments;
 pub mod error;
 pub mod invitations;

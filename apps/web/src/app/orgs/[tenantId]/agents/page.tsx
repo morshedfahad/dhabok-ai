@@ -40,6 +40,14 @@ export default async function AgentsPage({ params }: { params: Promise<{ tenantI
       <div className="flex flex-col gap-2">
         <h1 className="text-xl font-semibold">{t("title")}</h1>
         <p className="text-text-muted max-w-prose">{t("intro")}</p>
+        <div>
+          <Link
+            href={`/orgs/${tenantId}/customer-chat`}
+            className="text-primary text-sm underline underline-offset-4"
+          >
+            {t("customerChatLink")}
+          </Link>
+        </div>
       </div>
       {!workspaces.ok ? (
         <Alert tone="danger">{te("generic")}</Alert>

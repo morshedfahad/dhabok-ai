@@ -8844,3 +8844,290 @@ async fn customers_with_two_step_must_pass_it() {
     assert_eq!(body["mfa_required"], false);
     h.drop().await;
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn visitors_chat_on_the_business_website() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Nusrat's Shop" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let base = format!("/api/v1/tenants/{tenant}/workspaces/{}", id(&workspaces[0]));
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/agents"),
+            None,
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(json!({
+                "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "gpt-5-mini",
+                "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+                "max_output_tokens": 4000,
+            })),
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (s, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/agents"),
+            Some(json!({ "name": "Helper", "instructions": "Help shop customers." })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{agent}");
+
+    // Setting up a chat box: the sites are checked.
+    let widget = |origins: Value, cap: f64| {
+        json!({ "agent_id": id(&agent), "name": "Shop help", "greeting": "Hi! Ask about orders.",
+                 "allowed_origins": origins, "daily_credit_cap": cap })
+    };
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/chat-widgets"),
+            Some(widget(json!(["http://shop.example.com"]), 50.0)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, w) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/chat-widgets"),
+            Some(widget(json!(["https://Shop.Example.com/"]), 50.0)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{w}");
+    assert_eq!(w["allowed_origins"], json!(["https://shop.example.com"]));
+    let key = w["public_key"].as_str().unwrap_or_default().to_owned();
+    assert_eq!(key.len(), 43);
+
+    // Visitors: no sign-in, a token per conversation.
+    let public = |method: &str, path: &str, token: Option<&str>, body: Option<Value>| {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", ORIGIN)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(t) = token {
+            req = req.header("x-visitor-token", t);
+        }
+        req.body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap_or_default()
+    };
+    let (s, _, p) = h
+        .send(public(
+            "GET",
+            &format!("/api/v1/public/chat/{key}"),
+            None,
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(p["greeting"], "Hi! Ask about orders.");
+    assert_eq!(p["allowed_origins"], json!(["https://shop.example.com"]));
+    let (s, _, _) = h
+        .send(public(
+            "GET",
+            "/api/v1/public/chat/not-a-real-key-at-all-xx",
+            None,
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, v) = h
+        .send(public(
+            "POST",
+            &format!("/api/v1/public/chat/{key}/conversations"),
+            None,
+            Some(json!({ "name": "Rina", "page_url": "https://shop.example.com/cart" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let conv = v["conversation_id"].as_str().unwrap_or_default().to_owned();
+    let token = v["token"].as_str().unwrap_or_default().to_owned();
+    let path = format!("/api/v1/public/chat/{key}/conversations/{conv}");
+    let (s, _, _) = h.send(public("GET", &path, None, None)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "the token is needed");
+    let (s, _, _) = h
+        .send(public("GET", &path, Some(&"x".repeat(43)), None))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "and must match");
+    let say = |text: &str| {
+        public(
+            "POST",
+            &format!("{path}/messages"),
+            Some(&token),
+            Some(json!({ "body": text })),
+        )
+    };
+    let (s, _, t) = h.send(say("When does my order come?")).await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    assert_eq!(t["status"], "open");
+    assert_eq!(t["messages"][1]["author"], "agent", "{t}");
+    assert!(
+        t["messages"][1]["body"]
+            .as_str()
+            .is_some_and(|b| b.contains("WHEN DOES MY ORDER COME?")),
+        "{t}"
+    );
+    let (s, _, _) = h.send(say("  ")).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    // Usage is charged to the organization, as the chat box's.
+    let charged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM ai_usage WHERE purpose = 'widget' AND source_id = $1::uuid",
+    )
+    .bind(&conv)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(charged, 1);
+
+    // The member hands over when it can't help; a person answers in the
+    // inbox and the member stays quiet until handed back.
+    let (_, _, t) = h.send(say("Refund please [PERSON]")).await;
+    assert_eq!(t["status"], "needs_person", "{t}");
+    let (_, _, inbox) = h
+        .send(get(&format!("{base}/visitor-conversations"), &alice))
+        .await;
+    assert_eq!(
+        inbox["conversations"][0]["status"], "needs_person",
+        "{inbox}"
+    );
+    assert_eq!(inbox["conversations"][0]["visitor_name"], "Rina");
+    let (s, _, b) = h
+        .send(get(
+            &format!("{base}/visitor-conversations?status=bogus"),
+            &alice,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let inbox_path = format!("{base}/visitor-conversations/{conv}");
+    let (s, _, c) = h
+        .send(as_alice(
+            "POST",
+            &format!("{inbox_path}/reply"),
+            Some(json!({ "body": "Hi Rina, I'll refund it today." })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["mine"], true);
+    assert_eq!(c["item"]["status"], "open");
+    let (_, _, t) = h.send(say("Thanks!")).await;
+    let n = t["messages"].as_array().map_or(0, Vec::len);
+    assert_eq!(
+        t["messages"][n - 1]["author"],
+        "visitor",
+        "no member answer: {t}"
+    );
+    assert_eq!(t["messages"][n - 2]["author"], "person", "{t}");
+    assert_eq!(t["with_person"], true);
+    assert!(
+        t["messages"][n - 2]["author_name"].is_null(),
+        "names stay private"
+    );
+    let (s, _, c) = h
+        .send(as_alice("POST", &format!("{inbox_path}/hand_back"), None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    let (_, _, t) = h.send(say("One more thing")).await;
+    let n = t["messages"].as_array().map_or(0, Vec::len);
+    assert_eq!(t["messages"][n - 1]["author"], "agent", "{t}");
+    let (s, _, c) = h
+        .send(as_alice("POST", &format!("{inbox_path}/solve"), None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["item"]["status"], "solved");
+
+    // Others can't see the inbox; a turned-off chat box is gone for visitors.
+    let (mallory, _) = h.signed_in("mallory@example.com").await;
+    let (s, _, _) = h
+        .send(get(&format!("{base}/visitor-conversations"), &mallory))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let mut off = widget(json!(["https://shop.example.com"]), 50.0);
+    off["enabled"] = json!(false);
+    let (s, _, b) = h
+        .send(as_alice(
+            "PUT",
+            &format!("{base}/chat-widgets/{}", id(&w)),
+            Some(off),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (s, _, _) = h.send(say("Hello?")).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // The daily cap: once reached, messages wait for a person.
+    let (_, _, w2) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/chat-widgets"),
+            Some(widget(json!([]), 0.0001)),
+        ))
+        .await;
+    let key2 = w2["public_key"].as_str().unwrap_or_default().to_owned();
+    let (_, _, v2) = h
+        .send(public(
+            "POST",
+            &format!("/api/v1/public/chat/{key2}/conversations"),
+            None,
+            Some(json!({})),
+        ))
+        .await;
+    let path2 = format!(
+        "/api/v1/public/chat/{key2}/conversations/{}/messages",
+        v2["conversation_id"].as_str().unwrap_or_default()
+    );
+    let token2 = v2["token"].as_str().unwrap_or_default().to_owned();
+    let say2 = || public("POST", &path2, Some(&token2), Some(json!({ "body": "Hi" })));
+    let (s, _, _) = h.send(say2()).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, b) = h.send(say2()).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    assert!(b.to_string().contains("daily_cap_reached"), "{b}");
+    let actions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE tenant_id = $1::uuid
+            AND action IN ('chat_widget.created', 'visitor_conversation.replied',
+                           'visitor_conversation.handed_back', 'visitor_conversation.solved')",
+    )
+    .bind(&tenant)
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(actions, 5);
+}

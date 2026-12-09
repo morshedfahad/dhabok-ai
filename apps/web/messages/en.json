@@ -295,7 +295,8 @@
     "capabilities": "Capabilities",
     "capabilitiesHint": "What it can do. Choose up to {max}.",
     "needsApproval": "needs approval on every use",
-    "capabilityOff": "{key} (no longer offered; untick to remove)"
+    "capabilityOff": "{key} (no longer offered; untick to remove)",
+    "customerChatLink": "Customer chat: chat boxes for your website and the inbox"
   },
   "roles": {
     "tenant_owner": "Owner",
@@ -469,6 +470,15 @@
     "agent_id": {
       "invalid": "Choose another member of this workspace.",
       "stopped": "That member is stopped. Choose an active or paused member."
+    },
+    "greeting": {
+      "invalid": "Use 500 characters or fewer."
+    },
+    "allowed_origins": {
+      "invalid": "Enter up to 10 site addresses like https://shop.example.com (https, no path)."
+    },
+    "daily_credit_cap": {
+      "invalid": "Enter a number of credits above 0."
     }
   },
   "chat": {
@@ -1230,5 +1240,81 @@
     "hireHint": "Confirming the plan adds them (an existing member with the same skills is used instead where there is one). Goals that start by themselves always wait for you before adding members.",
     "notNow": "Not now: use my current team",
     "notNowMessage": "Please use only the team members we already have. Don't add new members."
+  },
+  "customerChat": {
+    "title": "Customer chat",
+    "back": "Back to agents",
+    "backToInbox": "Back to customer chat",
+    "intro": "Put a chat box on your website. Visitors talk to one of your team members, which answers from your documents. When it can't help, or a visitor asks, the chat comes to this inbox for a person.",
+    "notEnabled": "Customer chat needs the Agents module. Ask your administrator to switch it on.",
+    "inbox": "Inbox",
+    "inboxEmpty": "No conversations yet.",
+    "visitor": "Visitor",
+    "teamMember": "Team member",
+    "formerMember": "Former member",
+    "status": {
+      "open": "Open",
+      "needs_person": "Needs a person",
+      "solved": "Solved"
+    },
+    "handledBy": "handled by {name}",
+    "widgets": "Chat boxes",
+    "widgetsEmpty": "No chat boxes yet.",
+    "on": "On",
+    "off": "Off",
+    "answeredBy": "Answered by {name}",
+    "usedToday": "{used} of {cap} credits used today",
+    "shownOn": "Shown on: {sites}",
+    "noSites": "Not shown on any site yet: add your website's address.",
+    "embed": "Embed code",
+    "embedHint": "Paste this just before </body> on every page where the chat box should appear.",
+    "edit": "Change",
+    "newWidget": "New chat box",
+    "needAgent": "Add a team member (agent) first; it will answer visitors.",
+    "name": "Name",
+    "nameHint": "Shown at the top of the chat box.",
+    "agent": "Answered by",
+    "agentHint": "It answers from your documents; it can't use tools here.",
+    "greeting": "Greeting",
+    "greetingHint": "The first message visitors see.",
+    "origins": "Websites",
+    "originsHint": "One per line, like https://shop.example.com. Only these sites can show the chat box.",
+    "cap": "Daily credit limit",
+    "capHint": "When visitors have used this much today (UTC), new messages wait for a person.",
+    "enabled": "Switched on",
+    "save": "Save",
+    "create": "Create chat box",
+    "conversation": "Conversation",
+    "messages": "Messages",
+    "needsPersonNote": "The visitor is waiting for a person. Answer below; the team member stays quiet while you have the conversation.",
+    "handledNote": "{name} is answering this conversation; the team member stays quiet until it is handed back.",
+    "answerFailed": "The team member couldn't answer this message.",
+    "reply": "Your answer",
+    "replyHint": "Sending takes the conversation over from the team member.",
+    "send": "Send",
+    "action": {
+      "take_over": "Take over",
+      "hand_back": "Hand back to the team member",
+      "solve": "Mark solved",
+      "reopen": "Reopen"
+    }
+  },
+  "visitorChat": {
+    "title": "Chat",
+    "unavailable": "This chat isn't available right now.",
+    "aiNote": "An AI assistant answers. Ask for a person any time.",
+    "waitingPerson": "Waiting for someone from the team. You can close this and come back.",
+    "withPerson": "Someone from the team is answering.",
+    "team": "Team",
+    "typing": "Writing an answer…",
+    "message": "Your message",
+    "placeholder": "Write a message…",
+    "send": "Send",
+    "askPerson": "Talk to a person",
+    "failed": "That didn't go through. Try again.",
+    "tooMany": "Too many messages. Please wait a little.",
+    "busy": "The team will answer your message soon.",
+    "tooLong": "Please write 4,000 characters or fewer.",
+    "answerFailed": "Sorry, this message couldn't be answered. Someone from the team will reply."
   }
 }

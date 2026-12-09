@@ -21,8 +21,23 @@ export function makeNonce(): string {
 
 const NONCE = /^[A-Za-z0-9+/]{22}==$/;
 
+const ORIGIN = /^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/;
+
+/**
+ * Who may show the page in a frame: nobody, or (for a business's chat box)
+ * the sites it lists. Anything that isn't a plain origin is dropped.
+ */
+export function frameAncestors(origins: readonly string[] = []): string {
+  const ok = origins.filter((o) => ORIGIN.test(o));
+  return ok.length > 0 ? `frame-ancestors ${ok.join(" ")}` : "frame-ancestors 'none'";
+}
+
 /** The policy for one page. Throws if `nonce` is not one from `makeNonce`. */
-export function contentSecurityPolicy(nonce: string, dev = false): string {
+export function contentSecurityPolicy(
+  nonce: string,
+  dev = false,
+  embedOrigins: readonly string[] = [],
+): string {
   if (!NONCE.test(nonce)) throw new Error("invalid CSP nonce");
   return [
     "default-src 'self'",
@@ -35,7 +50,7 @@ export function contentSecurityPolicy(nonce: string, dev = false): string {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    frameAncestors(embedOrigins),
     "frame-src 'none'",
     "worker-src 'self'",
     "manifest-src 'self'",

@@ -28,4 +28,14 @@ describe("content security policy", () => {
     expect(() => contentSecurityPolicy("x'; script-src *")).toThrow();
     expect(() => contentSecurityPolicy("")).toThrow();
   });
+
+  it("lets only listed sites frame a chat box", () => {
+    const n = makeNonce();
+    expect(contentSecurityPolicy(n, false, ["https://shop.example.com"])).toContain(
+      "frame-ancestors https://shop.example.com",
+    );
+    expect(contentSecurityPolicy(n, false, ["*", "https://a.com/x;script-src *"])).toContain(
+      "frame-ancestors 'none'",
+    );
+  });
 });

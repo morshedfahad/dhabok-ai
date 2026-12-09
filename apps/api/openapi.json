@@ -5214,6 +5214,263 @@
         }
       }
     },
+    "/api/v1/public/chat/{key}": {
+      "get": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "A chat box for its visitors' page (no sign-in).",
+        "operationId": "public_widget",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicWidgetView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/chat/{key}/conversations": {
+      "post": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "Start a visitor conversation. The token comes back once; send it as\n`x-visitor-token` afterwards.",
+        "operationId": "start",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitorStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitorSession"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/chat/{key}/conversations/{conversation_id}": {
+      "get": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "A visitor's conversation (needs its token).",
+        "operationId": "thread",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "x-visitor-token",
+            "in": "header",
+            "description": "The token from starting the conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitorThread"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/chat/{key}/conversations/{conversation_id}/messages": {
+      "post": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "A visitor writes, or asks for a person. The team member answers within\nthe request unless a person has the conversation; returns the thread.",
+        "operationId": "send",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "x-visitor-token",
+            "in": "header",
+            "description": "The token from starting the conversation",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitorInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitorThread"
+                }
+              }
+            }
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ready": {
       "get": {
         "tags": [
@@ -8887,6 +9144,225 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/chat-widgets": {
+      "get": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "A workspace's chat boxes (needs `agent.read`).",
+        "operationId": "list_widgets",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WidgetList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "Set up a chat box for a website (needs `agent.manage`).",
+        "operationId": "create_widget",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WidgetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WidgetView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/chat-widgets/{widget_id}": {
+      "put": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "Change a chat box, or turn it off (needs `agent.manage`).",
+        "operationId": "update_widget",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "widget_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WidgetInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WidgetView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/departments": {
       "get": {
         "tags": [
@@ -11024,6 +11500,314 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/visitor-conversations": {
+      "get": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "Visitor conversations, people-needed first, then newest (needs `agent.read`).",
+        "operationId": "inbox",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "path",
+            "description": "`open`, `needs_person` or `solved`.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inbox"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/visitor-conversations/{conversation_id}": {
+      "get": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "One visitor conversation with its messages (needs `agent.read`).",
+        "operationId": "get_conversation",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxConversation"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/visitor-conversations/{conversation_id}/reply": {
+      "post": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "Answer a visitor yourself; you take the conversation over (needs `agent.chat`).",
+        "operationId": "reply",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonReply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxConversation"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/visitor-conversations/{conversation_id}/{action}": {
+      "post": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "Take over, hand back to the team member, solve or reopen (needs `agent.chat`).",
+        "operationId": "act",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "description": "`take_over`, `hand_back`, `solve` or `reopen`",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ConversationAction"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxConversation"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -14989,32 +15773,110 @@
           }
         }
       },
-      "InboxItem": {
+      "Inbox": {
         "type": "object",
-        "description": "A call waiting for approval, with the goal it belongs to.",
+        "description": "The inbox: newest first.",
         "required": [
-          "objective_id",
-          "goal",
-          "task_title",
-          "approval",
-          "can_decide"
+          "can_answer",
+          "conversations"
         ],
         "properties": {
-          "approval": {
-            "$ref": "#/components/schemas/ApprovalView"
-          },
-          "can_decide": {
+          "can_answer": {
             "type": "boolean",
-            "description": "The caller may approve or decline it."
+            "description": "The caller may answer, take over and solve."
           },
-          "goal": {
-            "type": "string"
+          "conversations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            }
+          }
+        }
+      },
+      "InboxConversation": {
+        "type": "object",
+        "description": "One conversation with its messages, for the inbox.",
+        "required": [
+          "item",
+          "mine",
+          "can_answer",
+          "messages"
+        ],
+        "properties": {
+          "can_answer": {
+            "type": "boolean"
           },
-          "objective_id": {
+          "item": {
+            "$ref": "#/components/schemas/InboxItem"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitorMessage"
+            }
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "The caller has taken it over."
+          },
+          "page_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "InboxItem": {
+        "type": "object",
+        "description": "One conversation in the inbox list.",
+        "required": [
+          "id",
+          "widget_id",
+          "widget_name",
+          "status",
+          "preview",
+          "last_message_at"
+        ],
+        "properties": {
+          "id": {
             "type": "string",
             "format": "uuid"
           },
-          "task_title": {
+          "last_message_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "preview": {
+            "type": "string",
+            "description": "The latest message, shortened."
+          },
+          "status": {
+            "type": "string"
+          },
+          "taken_over_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitor_contact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "visitor_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "widget_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "widget_name": {
             "type": "string"
           }
         }
@@ -16503,6 +17365,18 @@
           }
         }
       },
+      "PersonReply": {
+        "type": "object",
+        "description": "A person's answer in the inbox.",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          }
+        }
+      },
       "PlanAgent": {
         "type": "object",
         "description": "An agent a plan names, with what is known of it now.",
@@ -16987,6 +17861,44 @@
             "format": "date-time"
           }
         }
+      },
+      "PublicWidget": {
+        "type": "object",
+        "description": "What a visitor's page shows before the first message.",
+        "required": [
+          "name",
+          "greeting"
+        ],
+        "properties": {
+          "greeting": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicWidgetView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PublicWidget"
+          },
+          {
+            "type": "object",
+            "required": [
+              "allowed_origins"
+            ],
+            "properties": {
+              "allowed_origins": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ],
+        "description": "A chat box for its visitors' page, with the sites that may show it."
       },
       "PublishRequest": {
         "type": "object",
@@ -19428,6 +20340,244 @@
           "locale": {
             "type": "string",
             "description": "`en` or `bn-BD`."
+          }
+        }
+      },
+      "VisitorInput": {
+        "type": "object",
+        "description": "A visitor's message; `ask_person` asks for someone of the business.",
+        "properties": {
+          "ask_person": {
+            "type": "boolean"
+          },
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "VisitorMessage": {
+        "type": "object",
+        "description": "One message of a visitor conversation.",
+        "required": [
+          "id",
+          "author",
+          "body",
+          "created_at"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "`visitor`, `agent` or `person`."
+          },
+          "author_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person's name (inbox only)."
+          },
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VisitorSession": {
+        "type": "object",
+        "description": "A new conversation: the token is shown once, to the visitor's browser.",
+        "required": [
+          "conversation_id",
+          "token"
+        ],
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "VisitorStart": {
+        "type": "object",
+        "description": "A visitor starts a conversation (all optional).",
+        "properties": {
+          "contact": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "page_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "VisitorThread": {
+        "type": "object",
+        "description": "A conversation as the visitor sees it.",
+        "required": [
+          "status",
+          "with_person",
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisitorMessage"
+            }
+          },
+          "status": {
+            "type": "string",
+            "description": "`open`, `needs_person` or `solved`."
+          },
+          "with_person": {
+            "type": "boolean",
+            "description": "A person is answering."
+          }
+        }
+      },
+      "WidgetInput": {
+        "type": "object",
+        "description": "A new or changed chat box.",
+        "required": [
+          "agent_id",
+          "name"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "allowed_origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "daily_credit_cap": {
+            "type": "number",
+            "format": "double"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "greeting": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "WidgetList": {
+        "type": "object",
+        "description": "A workspace's chat boxes, and whether the caller may change them.",
+        "required": [
+          "can_manage",
+          "widgets"
+        ],
+        "properties": {
+          "can_manage": {
+            "type": "boolean"
+          },
+          "widgets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WidgetView"
+            }
+          }
+        }
+      },
+      "WidgetView": {
+        "type": "object",
+        "description": "A chat box as its organization sees it.",
+        "required": [
+          "id",
+          "workspace_id",
+          "agent_id",
+          "agent_name",
+          "public_key",
+          "name",
+          "greeting",
+          "allowed_origins",
+          "daily_credit_cap",
+          "used_today",
+          "enabled",
+          "created_at"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "allowed_origins": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Sites that may show it (`https://shop.example.com`)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "daily_credit_cap": {
+            "type": "number",
+            "format": "double"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "greeting": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "public_key": {
+            "type": "string",
+            "description": "Goes in the embed code; not a secret."
+          },
+          "used_today": {
+            "type": "number",
+            "format": "double",
+            "description": "Credits visitors used today (UTC)."
+          },
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

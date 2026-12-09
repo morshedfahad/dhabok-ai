@@ -11,6 +11,7 @@ pub mod auth;
 pub mod capabilities;
 pub mod connections;
 pub mod credits;
+pub mod customer_chat;
 pub mod departments;
 pub mod google_sign_in;
 pub mod health;
