@@ -36,6 +36,8 @@ pub struct SiteView {
     pub brand: SiteBrand,
     /// Logo addresses (versioned, so they can be cached); absent for none.
     pub logo: SiteLogos,
+    /// People may sign in with Google.
+    pub google_sign_in: bool,
 }
 
 /// Brand colour for one theme, with the text colour for buttons filled with it.
@@ -71,7 +73,8 @@ fn settings_error(err: settings::SettingsError) -> ApiError {
 #[utoipa::path(get, path = "/api/v1/site", tag = "system",
     responses((status = 200, description = "Site configuration (cache up to 15 seconds)", body = SiteView)))]
 pub async fn site(State(state): State<AppState>) -> Result<Response, ApiError> {
-    let pool = &auth_state(&state)?.pool;
+    let auth = auth_state(&state)?;
+    let pool = &auth.pool;
     let site = settings::site(pool).await.map_err(settings_error)?;
     let languages = settings::enabled_languages(pool)
         .await
@@ -113,6 +116,7 @@ pub async fn site(State(state): State<AppState>) -> Result<Response, ApiError> {
             light: logos.url(settings::branding::LogoVariant::Light),
             dark: logos.url(settings::branding::LogoVariant::Dark),
         },
+        google_sign_in: crate::routes::google_sign_in::available(auth).await?,
     };
     Ok(([(CACHE_CONTROL, "public, max-age=15")], Json(view)).into_response())
 }
@@ -133,7 +137,8 @@ pub async fn logo(
     use axum::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
     let not_found = || ApiError::new(platform_core::ErrorCode::NotFound);
     let variant = settings::branding::LogoVariant::parse(&variant).ok_or_else(not_found)?;
-    let pool = &auth_state(&state)?.pool;
+    let auth = auth_state(&state)?;
+    let pool = &auth.pool;
     let logo = settings::branding::logo(pool, variant)
         .await
         .map_err(settings_error)?

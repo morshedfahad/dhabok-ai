@@ -12,6 +12,8 @@ export interface SiteConfig {
   /** Brand colours chosen in the Admin Portal; null keeps the built-in ones. */
   brand: Brand;
   logos: Logos;
+  /** People may sign in with Google (switched on in the Admin Portal). */
+  googleSignIn: boolean;
 }
 
 const shippedNames: Record<Locale, string> = { en: "English", "bn-BD": "বাংলা" };
@@ -24,6 +26,7 @@ export const fallbackSite: SiteConfig = {
   signUp: "open",
   brand: { light: null, dark: null },
   logos: { light: null, dark: null },
+  googleSignIn: false,
 };
 
 const isLocale = (value: unknown): value is Locale =>
@@ -56,6 +59,7 @@ export function parseSite(body: unknown): SiteConfig {
     signUp: b.sign_up === "invite_only" ? "invite_only" : "open",
     brand: parseBrand(b.brand),
     logos: parseLogos(b.logo),
+    googleSignIn: b.google_sign_in === true,
   };
 }
 

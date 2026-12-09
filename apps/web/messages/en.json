@@ -107,7 +107,13 @@
     "invitationSignIn": "Sign in or create an account with the email address the invitation was sent to, then come back to this page.",
     "acceptAs": "You're signed in as {email}.",
     "acceptInvitation": "Accept invitation",
-    "inviteOnly": "New accounts are by invitation only. If someone invited you, open the link in their invitation email to sign up. Already have an account? Sign in below."
+    "inviteOnly": "New accounts are by invitation only. If someone invited you, open the link in their invitation email to sign up. Already have an account? Sign in below.",
+    "continueWithGoogle": "Continue with Google",
+    "or": "or",
+    "googleFailed": "Signing in with Google didn't work. Please try again.",
+    "googleDenied": "Google sign-in was cancelled.",
+    "googleClosed": "There's no account for that Google address, and new accounts are by invitation only. Use the link in your invitation email.",
+    "googleUnavailable": "Signing in with Google isn't available right now. Use your email and password."
   },
   "account": {
     "title": "Your account",

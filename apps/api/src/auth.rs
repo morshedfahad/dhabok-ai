@@ -98,6 +98,13 @@ impl AuthState {
         ]
     }
 
+    /// A short-lived, HTTP-only cookie (for example, tying a Google sign-in
+    /// to the browser that started it). An empty value with zero age clears it.
+    #[must_use]
+    pub fn short_cookie(&self, name: &str, value: &str, max_age: Duration) -> String {
+        self.cookie(name, value, max_age, true)
+    }
+
     /// Cookies that clear the session.
     #[must_use]
     pub fn clearing_cookies(&self) -> [String; 2] {

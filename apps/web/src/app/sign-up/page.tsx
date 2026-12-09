@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
+import { GoogleSignIn } from "@/components/auth/google-sign-in";
 import { SignUpForm } from "@/components/auth/sign-up-form";
 import { AuthPanel, Card, PageHeader } from "@dhabok/ui/card";
 import { safeNext } from "@/lib/safe-next";
@@ -27,7 +28,8 @@ export default async function SignUpPage({
   if (await getSession()) redirect(next);
   const t = await getTranslations("auth");
   const token = invitationToken(next);
-  const closed = (await getSite()).signUp === "invite_only" && token === null;
+  const site = await getSite();
+  const closed = site.signUp === "invite_only" && token === null;
   return (
     <AuthPanel>
       <PageHeader title={t("signUpTitle")} intro={closed ? undefined : t("signUpIntro")} />
@@ -35,7 +37,10 @@ export default async function SignUpPage({
         {closed ? (
           <Alert tone="info">{t("inviteOnly")}</Alert>
         ) : (
-          <SignUpForm invitationToken={token} />
+          <div className="flex flex-col gap-4">
+            {site.googleSignIn ? <GoogleSignIn next={next} /> : null}
+            <SignUpForm invitationToken={token} />
+          </div>
         )}
       </Card>
       <p className="text-text-muted text-center text-sm">

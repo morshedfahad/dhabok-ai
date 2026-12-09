@@ -6,8 +6,8 @@ use utoipa::OpenApi;
 
 use crate::routes::{
     admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts, auth,
-    capabilities, connections, credits, departments, health, knowledge, mfa, monitoring,
-    objectives, payments, site, tenancy, tools, workflows,
+    capabilities, connections, credits, departments, google_sign_in, health, knowledge, mfa,
+    monitoring, objectives, payments, site, tenancy, tools, workflows,
 };
 
 #[derive(OpenApi)]
@@ -155,6 +155,8 @@ use crate::routes::{
         connections::disconnect,
         connections::admin_get,
         connections::admin_update,
+        google_sign_in::start,
+        google_sign_in::callback,
         monitoring::summary,
         monitoring::runs,
         monitoring::trace,

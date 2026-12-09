@@ -37,6 +37,7 @@ export function GoogleClientForm({
         client_id: String(data.get("google-client-id") ?? "").trim(),
         client_secret: secret || null,
         enabled: data.get("google-enabled") === "on",
+        sign_in_enabled: data.get("google-sign-in") === "on",
       }),
     );
     if (ok) {
@@ -55,6 +56,9 @@ export function GoogleClientForm({
         <p className="text-text-muted text-sm">{t("googleRedirectHint")}</p>
         <code className="bg-surface-muted rounded-ui p-2 text-sm break-all" dir="ltr">
           {client.redirect_uri}
+        </code>
+        <code className="bg-surface-muted rounded-ui p-2 text-sm break-all" dir="ltr">
+          {client.sign_in_redirect_uri}
         </code>
       </div>
       <fieldset disabled={!canManage} className="flex flex-col gap-4">
@@ -88,6 +92,18 @@ export function GoogleClientForm({
           <span className="flex flex-col">
             <span className="font-medium">{t("googleEnabled")}</span>
             <span className="text-text-muted text-sm">{t("googleEnabledHint")}</span>
+          </span>
+        </label>
+        <label className="flex items-start gap-3">
+          <input
+            type="checkbox"
+            name="google-sign-in"
+            defaultChecked={client.sign_in_enabled}
+            className="mt-1 size-4 accent-[var(--color-primary)]"
+          />
+          <span className="flex flex-col">
+            <span className="font-medium">{t("googleSignIn")}</span>
+            <span className="text-text-muted text-sm">{t("googleSignInHint")}</span>
           </span>
         </label>
       </fieldset>

@@ -55,6 +55,8 @@ pub struct GoogleClientPage {
     pub client: GoogleClientView,
     /// The redirect URI to add to the OAuth client at Google.
     pub redirect_uri: String,
+    /// The second redirect URI to add, for signing in with Google.
+    pub sign_in_redirect_uri: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -68,6 +70,13 @@ struct OauthState {
 fn redirect_uri(auth: &AuthState) -> String {
     format!(
         "{}/api/v1/connections/google/callback",
+        auth.public_url.trim_end_matches('/')
+    )
+}
+
+fn sign_in_redirect_uri(auth: &AuthState) -> String {
+    format!(
+        "{}/api/v1/auth/google/callback",
         auth.public_url.trim_end_matches('/')
     )
 }
@@ -297,6 +306,7 @@ pub async fn admin_get(
     Ok(Json(GoogleClientPage {
         client: admin::google::get(&mut conn, &staff.access).await?,
         redirect_uri: redirect_uri(auth),
+        sign_in_redirect_uri: sign_in_redirect_uri(auth),
     }))
 }
 
@@ -325,5 +335,6 @@ pub async fn admin_update(
     Ok(Json(GoogleClientPage {
         client,
         redirect_uri: redirect_uri(auth),
+        sign_in_redirect_uri: sign_in_redirect_uri(auth),
     }))
 }

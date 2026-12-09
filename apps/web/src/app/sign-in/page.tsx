@@ -3,10 +3,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
+import { GoogleOutcomeAlert, GoogleSignIn } from "@/components/auth/google-sign-in";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import { AuthPanel, Card, PageHeader } from "@dhabok/ui/card";
 import { safeNext } from "@/lib/safe-next";
+import { googleOutcome } from "@/lib/google-sign-in";
 import { getSession } from "@/lib/server-api";
+import { getSite } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -20,14 +23,20 @@ export default async function SignInPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const next = safeNext((await searchParams).next);
+  const params = await searchParams;
+  const next = safeNext(params.next);
   if (await getSession()) redirect(next);
   const t = await getTranslations("auth");
+  const site = await getSite();
   return (
     <AuthPanel>
       <PageHeader title={t("signInTitle")} intro={t("signInIntro")} />
       <Card>
-        <SignInForm next={next} />
+        <div className="flex flex-col gap-4">
+          <GoogleOutcomeAlert outcome={googleOutcome(params.google)} />
+          {site.googleSignIn ? <GoogleSignIn next={next} /> : null}
+          <SignInForm next={next} />
+        </div>
       </Card>
       <p className="text-text-muted text-center text-sm">
         {t("noAccount")}{" "}

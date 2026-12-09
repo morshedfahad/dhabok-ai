@@ -53,6 +53,21 @@ pub struct SignUp {
     pub invitation_token: Option<String>,
 }
 
+/// Someone Google vouched for, from the ID token.
+#[derive(Clone, Debug)]
+pub struct GoogleSignIn {
+    /// Google's stable account ID.
+    pub subject: String,
+    /// Verified by Google.
+    pub email: String,
+    /// May be empty.
+    pub name: String,
+    /// A language that is turned on, for a new account.
+    pub locale: Option<String>,
+    /// The invitation token from the link the person followed, if any.
+    pub invitation_token: Option<String>,
+}
+
 /// The account service.
 #[derive(Clone)]
 pub struct Accounts {
@@ -455,6 +470,172 @@ impl Accounts {
         security::record(&self.pool, Some(user_id), actions::SIGN_IN, true, client).await;
         tracing::info!(user_id = %user_id, session_id = %issued.session_id, "signed in");
         Ok((issued, user))
+    }
+
+    /// Signs in with Google. Finds the account by its Google identity, else
+    /// by the verified email (linking Google to it), else creates one, unless
+    /// sign-up is invitation-only and there is no invitation.
+    ///
+    /// Linking to an account whose email was never verified also drops its
+    /// password and signs out its sessions: whoever set them never proved
+    /// they own the address, and Google just did.
+    ///
+    /// # Errors
+    /// `InvalidCredentials` for a disabled account or an unusable email;
+    /// `SignUpClosed`; database errors.
+    pub async fn sign_in_google(
+        &self,
+        input: GoogleSignIn,
+        client: &ClientInfo,
+    ) -> Result<(IssuedSession, CurrentUser), IdentityError> {
+        let email = normalize_email(&input.email).ok_or(IdentityError::InvalidCredentials)?;
+        let mut tx = self.pool.begin().await?;
+        let by_subject: Option<Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM user_identities WHERE provider = 'google' AND provider_subject = $1",
+        )
+        .bind(&input.subject)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let mut linked = false;
+        let user_id = if let Some(id) = by_subject {
+            id
+        } else if let Some(existing) = find_user_by_email(&mut tx, &email).await? {
+            if !existing.email_verified {
+                sqlx::query(
+                    "DELETE FROM user_identities WHERE user_id = $1 AND provider = 'password'",
+                )
+                .bind(existing.id)
+                .execute(&mut *tx)
+                .await?;
+                session::revoke_all(&mut tx, existing.id, None).await?;
+            }
+            sqlx::query(
+                "INSERT INTO user_identities (id, user_id, provider, provider_subject)
+                 VALUES ($1, $2, 'google', $3)
+                 ON CONFLICT (user_id, provider)
+                 DO UPDATE SET provider_subject = EXCLUDED.provider_subject, updated_at = now()",
+            )
+            .bind(Uuid::now_v7())
+            .bind(existing.id)
+            .bind(&input.subject)
+            .execute(&mut *tx)
+            .await?;
+            linked = true;
+            existing.id
+        } else {
+            self.create_google_account(&mut tx, &email, &input).await?
+        };
+        // Google vouches for the address.
+        sqlx::query(
+            "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
+              WHERE id = $1",
+        )
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if linked {
+            security::record(
+                &self.pool,
+                Some(user_id),
+                actions::GOOGLE_LINKED,
+                true,
+                client,
+            )
+            .await;
+        }
+
+        let active: bool = sqlx::query_scalar("SELECT status = 'active' FROM users WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .unwrap_or(false);
+        if !active {
+            security::record(
+                &self.pool,
+                Some(user_id),
+                actions::GOOGLE_SIGN_IN,
+                false,
+                client,
+            )
+            .await;
+            return Err(IdentityError::InvalidCredentials);
+        }
+        let user = session::load_user(&self.pool, user_id)
+            .await?
+            .ok_or(IdentityError::InvalidCredentials)?;
+        let mut conn = self.pool.acquire().await?;
+        let issued = session::create(
+            &mut conn,
+            user_id,
+            client.ip,
+            client.user_agent.as_deref(),
+            self.config.sessions,
+        )
+        .await?;
+        security::record(
+            &self.pool,
+            Some(user_id),
+            actions::GOOGLE_SIGN_IN,
+            true,
+            client,
+        )
+        .await;
+        tracing::info!(user_id = %user_id, session_id = %issued.session_id, "signed in with Google");
+        Ok((issued, user))
+    }
+
+    async fn create_google_account(
+        &self,
+        tx: &mut PgConnection,
+        email: &str,
+        input: &GoogleSignIn,
+    ) -> Result<Uuid, IdentityError> {
+        let mode = settings::sign_up(&self.pool)
+            .await
+            .map_err(settings_error)?
+            .mode;
+        if mode == settings::SignUpMode::InviteOnly
+            && !self
+                .has_pending_invitation(email, input.invitation_token.as_deref())
+                .await?
+        {
+            return Err(IdentityError::SignUpClosed);
+        }
+        let languages = settings::enabled_languages(&self.pool)
+            .await
+            .map_err(settings_error)?;
+        let locale = languages
+            .iter()
+            .find(|l| input.locale.as_deref() == Some(l.code.as_str()))
+            .or_else(|| languages.iter().find(|l| l.is_default))
+            .or_else(|| languages.first())
+            .map_or_else(|| "en".to_owned(), |l| l.code.clone());
+        let display_name = validate_display_name(&input.name)
+            .or_else(|| validate_display_name(email.split('@').next().unwrap_or_default()))
+            .unwrap_or_else(|| "User".to_owned());
+        let user_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO users (id, email, display_name, locale, email_verified_at)
+             VALUES ($1, $2, $3, $4, now())",
+        )
+        .bind(user_id)
+        .bind(email)
+        .bind(&display_name)
+        .bind(&locale)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO user_identities (id, user_id, provider, provider_subject)
+             VALUES ($1, $2, 'google', $3)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(user_id)
+        .bind(&input.subject)
+        .execute(&mut *tx)
+        .await?;
+        tracing::info!(user_id = %user_id, "account created with Google");
+        Ok(user_id)
     }
 
     /// Queues a reset email if the account exists. Always `Ok` for a
