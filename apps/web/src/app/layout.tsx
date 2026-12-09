@@ -13,12 +13,13 @@ import { getSite } from "@/lib/site";
 
 import "./globals.css";
 
-/** Tab icons from the Dhabok mark; the iPhone icon comes from apple-icon.tsx. */
+/** Tab and iPhone icons from the Dhabok mark (see apple-icon.tsx). */
 const BRAND_ICONS = {
   icon: [
     { url: "/brand-icon/mark.svg", type: "image/svg+xml" },
     { url: "/favicon.ico", sizes: "48x48" },
   ],
+  apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
 };
 
 const notoSans = Noto_Sans({

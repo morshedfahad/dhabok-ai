@@ -26,7 +26,7 @@ export type MarkOptions = {
 
 const FIGURE = (accent: string) =>
   `<g opacity=".45"><path d="M6 45H12M8 51H14" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g>` +
-  `<path d="M36.5 28A9.5 9.5 0 1 0 27 37.5H18.5Q21 35.8 21.6 33" fill="none" stroke="#fff" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>` +
+  `<path d="M36.5 28A9.5 9.5 0 1 0 27 37.5H17" fill="none" stroke="#fff" stroke-width="6.5" stroke-linejoin="round" stroke-linecap="round"/>` +
   `<circle cx="27" cy="28" r="3.2" fill="${accent}"/>` +
   `<path d="M43 21L36 40" stroke="#fff" stroke-width="8" stroke-linecap="round"/>` +
   `<path d="M36 40L45 46L43 54M36 40L27 52" fill="none" stroke="#fff" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>` +
@@ -70,7 +70,7 @@ export function LogoMark({
         <path d="M6 45H12M8 51H14" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
       </g>
       <path
-        d="M36.5 28A9.5 9.5 0 1 0 27 37.5H18.5Q21 35.8 21.6 33"
+        d="M36.5 28A9.5 9.5 0 1 0 27 37.5H17"
         fill="none"
         stroke="#fff"
         strokeWidth="6.5"
