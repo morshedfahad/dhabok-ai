@@ -5,9 +5,9 @@ use platform_core::{ErrorBody, ErrorCode, ErrorEnvelope};
 use utoipa::OpenApi;
 
 use crate::routes::{
-    admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, auth, capabilities,
-    connections, credits, departments, health, knowledge, mfa, monitoring, objectives, payments,
-    site, tenancy, tools, workflows,
+    admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts, auth,
+    capabilities, connections, credits, departments, health, knowledge, mfa, monitoring,
+    objectives, payments, site, tenancy, tools, workflows,
 };
 
 #[derive(OpenApi)]
@@ -128,6 +128,18 @@ use crate::routes::{
         departments::create,
         departments::update,
         departments::set_members,
+        artifacts::list,
+        artifacts::create_text,
+        artifacts::upload_new,
+        artifacts::upload_version,
+        artifacts::get,
+        artifacts::update,
+        artifacts::save_text,
+        artifacts::download,
+        artifacts::memories,
+        artifacts::forget_all,
+        artifacts::forget_one,
+        artifacts::admin_memory,
         tools::list,
         tools::create,
         tools::update,

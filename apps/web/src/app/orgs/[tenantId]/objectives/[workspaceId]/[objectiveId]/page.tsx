@@ -6,8 +6,8 @@ import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
 import { ApprovalActions, ObjectiveActions } from "@/components/objectives/objective-actions";
 import { RefreshWhileActive } from "@/components/workflows/run-actions";
-import { loadForPage } from "@/lib/server-api";
-import type { ApprovalView, ObjectiveDetail, PlanTask } from "@/lib/types";
+import { apiGet, loadForPage } from "@/lib/server-api";
+import type { ApprovalView, ArtifactList, ObjectiveDetail, PlanTask } from "@/lib/types";
 
 import { ObjectiveStatusLabel, objectiveErrorKey, taskStateKey } from "../../status";
 
@@ -47,6 +47,9 @@ export default async function ObjectivePage({ params }: { params: Params }) {
     here,
   );
   if (!res.ok) return <Alert tone="danger">{te("generic")}</Alert>;
+  const results = await apiGet<ArtifactList>(
+    `/tenants/${tenantId}/workspaces/${workspaceId}/artifacts?objective_id=${objectiveId}&archived=true`,
+  );
   const d = res.data;
   const o = d.objective;
   const agentName = (id: string) => d.agents.find((a) => a.id === id)?.name ?? t("agentGone");
@@ -122,6 +125,27 @@ export default async function ObjectivePage({ params }: { params: Params }) {
       {o.status === "confirmed" ? <Alert tone="success">{t("confirmedNote")}</Alert> : null}
       {o.status === "running" ? <Alert tone="info">{t("runningNote")}</Alert> : null}
       {o.status === "waiting" ? <Alert tone="info">{t("waitingNote")}</Alert> : null}
+
+      {results.ok && results.data.artifacts.length > 0 ? (
+        <section aria-labelledby="results-title" className="flex flex-col gap-3">
+          <h2 id="results-title" className="text-lg font-semibold">
+            {t("results")}
+          </h2>
+          <ul className="flex flex-col gap-1">
+            {results.data.artifacts.map((a) => (
+              <li key={a.id} className="text-sm">
+                <Link
+                  href={`/orgs/${tenantId}/artifacts/${workspaceId}/${a.id}`}
+                  className="text-primary font-medium break-words underline-offset-4 hover:underline"
+                >
+                  {a.name}
+                </Link>
+                {a.agent_name ? <span className="text-text-muted"> · {a.agent_name}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {d.approvals.length > 0 ? (
         <section aria-labelledby="approvals-title" className="flex flex-col gap-3">

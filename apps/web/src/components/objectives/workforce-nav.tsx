@@ -7,12 +7,13 @@ export async function WorkforceNav({
   current,
 }: {
   tenantId: string;
-  current: "goals" | "departments";
+  current: "goals" | "departments" | "artifacts";
 }) {
   const t = await getTranslations("departments");
   const items = [
     { key: "goals", href: `/orgs/${tenantId}/objectives`, label: t("navGoals") },
     { key: "departments", href: `/orgs/${tenantId}/departments`, label: t("navDepartments") },
+    { key: "artifacts", href: `/orgs/${tenantId}/artifacts`, label: t("navArtifacts") },
   ] as const;
   return (
     <nav aria-label={t("navLabel")} className="flex flex-wrap gap-2">

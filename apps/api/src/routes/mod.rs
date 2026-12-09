@@ -6,6 +6,7 @@ pub mod admin_modules;
 pub mod admin_settings;
 pub mod agent_chat;
 pub mod agents;
+pub mod artifacts;
 pub mod auth;
 pub mod capabilities;
 pub mod connections;

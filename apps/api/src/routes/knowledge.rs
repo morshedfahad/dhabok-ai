@@ -187,7 +187,7 @@ pub async fn download_document(
 }
 
 /// `attachment` with the name as plain ASCII and in full (RFC 6266/5987).
-fn content_disposition(name: &str) -> String {
+pub(crate) fn content_disposition(name: &str) -> String {
     let ascii: String = name
         .chars()
         .map(|c| {
