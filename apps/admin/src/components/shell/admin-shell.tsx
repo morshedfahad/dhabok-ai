@@ -1,4 +1,5 @@
 import { cn } from "@dhabok/ui/cn";
+import { LogoMark, MARK_COLORS } from "@dhabok/ui/logo-mark";
 import { Settings2 } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
@@ -62,11 +63,9 @@ export async function AdminShell({ prefs, children }: { prefs: Prefs; children: 
       <header className="border-border bg-surface/95 sticky top-0 z-20 border-b backdrop-blur-sm">
         <div className="flex h-16 items-center justify-between gap-3 px-4 md:px-6">
           <Link href="/" className="flex min-w-0 items-center gap-2 font-semibold">
-            <span
-              aria-hidden="true"
-              className="rounded-ui bg-primary text-primary-fg grid size-9 shrink-0 place-items-center text-sm font-bold"
-            >
-              D
+            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center">
+              <LogoMark className="logo-light size-9" />
+              <LogoMark className="logo-dark size-9" tile={MARK_COLORS.tileDark} />
             </span>
             <span className="truncate">{t("app.name")}</span>
             <span className="rounded-ui border-border text-text-muted border px-2 py-0.5 text-xs font-medium">
