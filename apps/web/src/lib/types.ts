@@ -663,6 +663,29 @@ export interface ObjectiveDetail {
   needs_agent_manage: boolean;
   can_cancel: boolean;
   can_replan: boolean;
+  /** The conversation with the AI CEO after the goal, oldest first. */
+  messages: ObjectiveMessage[];
+}
+
+export interface ObjectiveMessage {
+  id: string;
+  author: "person" | "ceo";
+  body: string;
+  author_name: string | null;
+  plan_version: number | null;
+  created_at: string;
+}
+
+export interface InboxItem {
+  objective_id: string;
+  goal: string;
+  task_title: string;
+  approval: ApprovalView;
+  can_decide: boolean;
+}
+
+export interface ApprovalInbox {
+  items: InboxItem[];
 }
 
 export interface GoalScheduleView {

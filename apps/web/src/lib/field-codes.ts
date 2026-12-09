@@ -41,4 +41,5 @@ export const webFieldCodes: FieldCodes = {
   body: ["required", "invalid"],
   category: ["invalid"],
   note: ["invalid"],
+  changes: ["invalid"],
 };

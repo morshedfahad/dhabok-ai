@@ -190,6 +190,82 @@ pub struct PlanAgent {
     pub name: String,
 }
 
+/// A call waiting for approval, with the goal it belongs to.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct InboxItem {
+    pub objective_id: Uuid,
+    pub goal: String,
+    pub task_title: String,
+    pub approval: ApprovalView,
+    /// The caller may approve or decline it.
+    pub can_decide: bool,
+}
+
+/// Calls waiting for approval in a workspace.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ApprovalInbox {
+    pub items: Vec<InboxItem>,
+}
+
+/// Calls waiting for approval across a workspace's goals, oldest first
+/// (the first 100).
+///
+/// # Errors
+/// `NotFound`; `ModuleNotEnabled`; database errors.
+pub async fn inbox(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    workspace_id: Uuid,
+) -> Result<ApprovalInbox, TenancyError> {
+    let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
+    let rows = sqlx::query(
+        "SELECT a.id, a.task_id, a.tool_key, a.tool_name, a.arguments, a.status, a.requested_at,
+                a.expires_at, NULL::text AS decided_by_name, a.decided_at,
+                o.id AS objective_id, o.goal, o.started_by, o.status AS objective_status,
+                t.title AS task_title
+           FROM approvals a
+           JOIN objectives o ON o.tenant_id = a.tenant_id AND o.id = a.objective_id
+           JOIN tasks t ON t.tenant_id = a.tenant_id AND t.id = a.task_id
+          WHERE a.tenant_id = $1 AND o.workspace_id = $2 AND a.status = 'pending'
+            AND a.expires_at > now()
+          ORDER BY a.requested_at
+          LIMIT 100",
+    )
+    .bind(tenant_id)
+    .bind(workspace_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    let items = rows
+        .iter()
+        .map(|r| {
+            let started_by: Option<Uuid> = r.try_get("started_by")?;
+            let objective_status: String = r.try_get("objective_status")?;
+            Ok(InboxItem {
+                objective_id: r.try_get("objective_id")?,
+                goal: r.try_get("goal")?,
+                task_title: r.try_get("task_title")?,
+                can_decide: own_or_manage(&access, workspace_id, started_by)
+                    && matches!(objective_status.as_str(), "running" | "waiting"),
+                approval: ApprovalView {
+                    id: r.try_get("id")?,
+                    task_id: r.try_get("task_id")?,
+                    tool_key: r.try_get("tool_key")?,
+                    tool_name: r.try_get("tool_name")?,
+                    arguments: r.try_get("arguments")?,
+                    status: r.try_get("status")?,
+                    requested_at: r.try_get("requested_at")?,
+                    expires_at: r.try_get("expires_at")?,
+                    decided_by_name: r.try_get("decided_by_name")?,
+                    decided_at: r.try_get("decided_at")?,
+                },
+            })
+        })
+        .collect::<Result<_, sqlx::Error>>()?;
+    Ok(ApprovalInbox { items })
+}
+
 /// One objective with its plan and tasks.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct ObjectiveDetail {
@@ -213,6 +289,71 @@ pub struct ObjectiveDetail {
     pub needs_agent_manage: bool,
     pub can_cancel: bool,
     pub can_replan: bool,
+    /// The conversation with the Master AI CEO after the goal, oldest first.
+    pub messages: Vec<ObjectiveMessage>,
+}
+
+/// One message in the conversation about a goal.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ObjectiveMessage {
+    pub id: Uuid,
+    /// `person` (changes asked for) or `ceo` (the plan's understanding).
+    pub author: String,
+    pub body: String,
+    pub author_name: Option<String>,
+    pub plan_version: Option<i32>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// Asking for a new plan, optionally saying what to change.
+#[derive(Clone, Debug, Default, Deserialize, ToSchema)]
+pub struct ReplanInput {
+    /// What the person wants changed, up to 4,000 characters.
+    #[serde(default)]
+    pub changes: Option<String>,
+}
+
+/// Longest message in the conversation.
+pub const MESSAGE_MAX: usize = 4000;
+
+async fn messages(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    objective_id: Uuid,
+) -> Result<Vec<ObjectiveMessage>, sqlx::Error> {
+    type Row = (
+        Uuid,
+        String,
+        String,
+        Option<String>,
+        Option<i32>,
+        OffsetDateTime,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT m.id, m.author, m.body, u.display_name, m.plan_version, m.created_at
+           FROM objective_messages m LEFT JOIN users u ON u.id = m.user_id
+          WHERE m.tenant_id = $1 AND m.objective_id = $2
+          ORDER BY m.created_at, m.id
+          LIMIT 200",
+    )
+    .bind(tenant_id)
+    .bind(objective_id)
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, author, body, author_name, plan_version, created_at)| ObjectiveMessage {
+                id,
+                author,
+                body,
+                author_name,
+                plan_version,
+                created_at,
+            },
+        )
+        .collect())
 }
 
 /// A new objective.
@@ -497,6 +638,7 @@ async fn detail(
     .collect();
     let tasks = tasks(&mut *conn, tenant_id, objective_id).await?;
     let approvals = approvals(&mut *conn, tenant_id, objective_id).await?;
+    let messages = messages(&mut *conn, tenant_id, objective_id).await?;
     let mine = own_or_manage(access, workspace_id, objective.started_by);
     let awaiting = objective.status == "awaiting_confirmation";
     let needs_agent_manage = awaiting
@@ -529,6 +671,7 @@ async fn detail(
         issues: issues.0,
         agents,
         tasks,
+        messages,
     })
 }
 
@@ -1256,8 +1399,17 @@ pub async fn replan(
     tenant_id: Uuid,
     workspace_id: Uuid,
     objective_id: Uuid,
+    input: &ReplanInput,
     meta: &RequestMeta,
 ) -> Result<ObjectiveDetail, TenancyError> {
+    let message = input
+        .changes
+        .as_deref()
+        .map(str::trim)
+        .filter(|m| !m.is_empty());
+    if message.is_some_and(|m| m.chars().count() > MESSAGE_MAX || m.contains('\0')) {
+        return Err(TenancyError::field("changes", "invalid"));
+    }
     let (mut tx, access) = open(pool, actor, tenant_id, workspace_id).await?;
     let (status, started_by, _, _) = lock(&mut tx, tenant_id, workspace_id, objective_id).await?;
     if !own_or_manage(&access, workspace_id, started_by) {
@@ -1267,6 +1419,19 @@ pub async fn replan(
         return Err(TenancyError::Conflict("cannot_replan"));
     }
     crate::credits::require_credits(&mut tx, tenant_id).await?;
+    if let Some(m) = message {
+        sqlx::query(
+            "INSERT INTO objective_messages (id, tenant_id, objective_id, author, body, user_id)
+             VALUES ($1, $2, $3, 'person', $4, $5)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant_id)
+        .bind(objective_id)
+        .bind(m)
+        .bind(actor)
+        .execute(&mut *tx)
+        .await?;
+    }
     sqlx::query(
         "UPDATE objectives SET status = 'planning', plan = NULL, issues = '[]', error_code = NULL,
                 finished_at = NULL, attempts = 0, next_attempt_at = now(), lease_until = NULL,
@@ -1286,7 +1451,7 @@ pub async fn replan(
             action: "objective.replanned",
             target_type: "objective",
             target_id: Some(objective_id.to_string()),
-            metadata: json!({ "from": status }),
+            metadata: json!({ "from": status, "with_message": message.is_some() }),
         },
         meta,
     )
@@ -1340,6 +1505,8 @@ pub struct PlanJob {
     /// 3: the plan is confirmed without asking once it is ready.
     pub autonomy: i16,
     pub goal: String,
+    /// Changes the person asked for since the goal, oldest first.
+    pub changes: Vec<String>,
     pub budget: Option<f64>,
     pub capabilities: Vec<CapabilityInfo>,
     pub agents: Vec<AgentInfo>,
@@ -1406,11 +1573,21 @@ pub async fn load_job(pool: &PgPool, claim: &Claim) -> Result<Option<PlanJob>, T
         return Ok(None);
     }
     let k = known(&mut tx, claim.tenant_id, workspace_id).await?;
+    let changes: Vec<String> = sqlx::query_scalar(
+        "SELECT body FROM objective_messages
+          WHERE tenant_id = $1 AND objective_id = $2 AND author = 'person'
+          ORDER BY created_at, id LIMIT 20",
+    )
+    .bind(claim.tenant_id)
+    .bind(claim.objective_id)
+    .fetch_all(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(Some(PlanJob {
         workspace_id,
         autonomy,
         goal,
+        changes,
         budget,
         agents: k
             .agents
@@ -1549,6 +1726,21 @@ pub async fn finish(
             .bind(next)
             .execute(&mut *tx)
             .await?;
+            let reply: String = plan.understanding.chars().take(MESSAGE_MAX).collect();
+            if !reply.trim().is_empty() {
+                sqlx::query(
+                    "INSERT INTO objective_messages (id, tenant_id, objective_id, author, body,
+                                                     plan_version)
+                     VALUES ($1, $2, $3, 'ceo', $4, $5)",
+                )
+                .bind(Uuid::now_v7())
+                .bind(claim.tenant_id)
+                .bind(claim.objective_id)
+                .bind(reply.trim())
+                .bind(next)
+                .execute(&mut *tx)
+                .await?;
+            }
         }
         Err(_) if outcome.retryable && attempts + 1 < MAX_ATTEMPTS => {
             sqlx::query(

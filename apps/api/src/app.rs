@@ -356,6 +356,10 @@ fn tenancy_router() -> Router<AppState> {
             get(objectives::list).post(objectives::create),
         )
         .route(
+            &format!("{T}/workspaces/{{workspace_id}}/approvals"),
+            get(objectives::inbox),
+        )
+        .route(
             &format!("{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}"),
             get(objectives::get),
         )

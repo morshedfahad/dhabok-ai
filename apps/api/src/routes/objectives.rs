@@ -10,7 +10,8 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
 use tenancy::objective_schedules::{self, GoalScheduleInput, GoalScheduleList, GoalScheduleView};
 use tenancy::objectives::{
-    self, BudgetInput, DecisionInput, ObjectiveDetail, ObjectiveInput, ObjectiveList,
+    self, ApprovalInbox, BudgetInput, DecisionInput, ObjectiveDetail, ObjectiveInput,
+    ObjectiveList, ReplanInput,
 };
 use uuid::Uuid;
 
@@ -145,6 +146,7 @@ pub async fn cancel(
 /// Ask the Master AI CEO for a new plan (before confirming, or after
 /// planning failed).
 #[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/objectives/{objective_id}/replan", tag = "workforce",
+    request_body(content = Option<ReplanInput>, description = "Optional: what to change."),
     params(("tenant_id" = Uuid, Path), ("workspace_id" = Uuid, Path), ("objective_id" = Uuid, Path)),
     responses((status = 200, body = ObjectiveDetail), (status = 402, body = platform_core::ErrorEnvelope),
               (status = 403, body = platform_core::ErrorEnvelope), (status = 404, body = platform_core::ErrorEnvelope),
@@ -154,7 +156,15 @@ pub async fn replan(
     meta: ClientMeta,
     RequireSession(s): RequireSession,
     Path((tenant_id, workspace_id, objective_id)): Path<(Uuid, Uuid, Uuid)>,
+    body: axum::body::Bytes,
 ) -> Result<Json<ObjectiveDetail>, ApiError> {
+    // The body is optional: an empty one asks for a new plan without words.
+    let input: ReplanInput = if body.iter().all(u8::is_ascii_whitespace) {
+        ReplanInput::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|_| ApiError::new(platform_core::ErrorCode::BadRequest))?
+    };
     let auth = auth_state(&state)?;
     enforce(
         auth,
@@ -172,6 +182,7 @@ pub async fn replan(
             tenant_id,
             workspace_id,
             objective_id,
+            &input,
             &meta.request_meta(),
         )
         .await?,
@@ -365,4 +376,19 @@ pub async fn remove_schedule(
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Calls waiting for approval across a workspace's goals, oldest first.
+#[utoipa::path(get, path = "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/approvals", tag = "workforce",
+    params(("tenant_id" = Uuid, Path), ("workspace_id" = Uuid, Path)),
+    responses((status = 200, body = ApprovalInbox), (status = 404, body = platform_core::ErrorEnvelope)))]
+pub async fn inbox(
+    State(state): State<AppState>,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, workspace_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<ApprovalInbox>, ApiError> {
+    let auth = auth_state(&state)?;
+    Ok(Json(
+        objectives::inbox(&auth.pool, s.user.id, tenant_id, workspace_id).await?,
+    ))
 }

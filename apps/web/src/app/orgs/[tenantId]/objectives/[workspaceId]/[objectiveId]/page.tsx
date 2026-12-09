@@ -4,6 +4,7 @@ import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
+import { AskForChanges } from "@/components/objectives/conversation";
 import { ApprovalActions, ObjectiveActions } from "@/components/objectives/objective-actions";
 import { RefreshWhileActive } from "@/components/workflows/run-actions";
 import { apiGet, loadForPage } from "@/lib/server-api";
@@ -97,9 +98,41 @@ export default async function ObjectivePage({ params }: { params: Params }) {
         <ObjectiveActions tenantId={tenantId} workspaceId={workspaceId} detail={d} />
       </div>
 
-      <Card>
-        <p className="break-words whitespace-pre-wrap">{o.goal}</p>
-      </Card>
+      <section aria-labelledby="talk-title" className="flex max-w-3xl flex-col gap-3">
+        <h2 id="talk-title" className="sr-only">
+          {t("conversation")}
+        </h2>
+        <ol className="flex flex-col gap-3">
+          <li>
+            <Card className="flex flex-col gap-1">
+              <p className="text-text-muted text-xs font-medium">{t("you")}</p>
+              <p className="break-words whitespace-pre-wrap">{o.goal}</p>
+            </Card>
+          </li>
+          {d.messages.map((m) => (
+            <li key={m.id} className={m.author === "ceo" ? "sm:ms-8" : undefined}>
+              <Card
+                className={`flex flex-col gap-1 ${m.author === "ceo" ? "bg-surface-muted" : ""}`}
+              >
+                <p className="text-text-muted text-xs font-medium">
+                  {m.author === "ceo"
+                    ? t("ceoSays", { version: m.plan_version ?? 1 })
+                    : (m.author_name ?? t("you"))}
+                  {" · "}
+                  {format.dateTime(new Date(m.created_at), {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  })}
+                </p>
+                <p className="break-words whitespace-pre-wrap">{m.body}</p>
+              </Card>
+            </li>
+          ))}
+        </ol>
+        {d.can_replan ? (
+          <AskForChanges tenantId={tenantId} workspaceId={workspaceId} objectiveId={o.id} />
+        ) : null}
+      </section>
 
       {o.status === "planning" ? <Alert tone="info">{t("planningNow")}</Alert> : null}
       {o.status === "failed" ? (

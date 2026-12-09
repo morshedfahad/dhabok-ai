@@ -151,7 +151,13 @@ async fn plan_one(
         ai::Message::new(ai::Role::System, planner::system_prompt()),
         ai::Message::new(
             ai::Role::User,
-            planner::user_prompt(&job.goal, job.budget, &job.capabilities, &job.agents),
+            planner::user_prompt(
+                &job.goal,
+                &job.changes,
+                job.budget,
+                &job.capabilities,
+                &job.agents,
+            ),
         ),
     ];
     let mut out = PlanOutcome {
