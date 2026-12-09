@@ -13,8 +13,8 @@
  * Text/background pairs meet WCAG 2.2 AA contrast (4.5:1 or better).
  */
 :root {
-  --bg: #fdfcf3; /* warm cream, a whisper of the brand's pale yellow */
-  --surface: #ffffff;
+  --bg: #ffffff;
+  --surface: #fdfcf3; /* warm cream cards, a whisper of the brand's pale yellow */
   --surface-muted: #f6f3e4;
   --text: #14171f;
   --text-muted: #4a5263;
@@ -38,8 +38,8 @@
 
 /* Dark tokens: chosen explicitly, or via "system" when the OS is dark. */
 :root[data-theme="dark"] {
-  --bg: #0e1b26; /* deep navy, the brand blue at night */
-  --surface: #142636;
+  --bg: #142636;
+  --surface: #0e1b26; /* deep navy cards, the brand blue at night */
   --surface-muted: #1c3246;
   --text: #eef1f6;
   --text-muted: #a9b1c2;
@@ -57,8 +57,8 @@
 
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-    --bg: #0e1b26;
-    --surface: #142636;
+    --bg: #142636;
+    --surface: #0e1b26;
     --surface-muted: #1c3246;
     --text: #eef1f6;
     --text-muted: #a9b1c2;

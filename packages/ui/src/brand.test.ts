@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { brandCss, checkBrand, contrast, parseBrand, parseLogos } from "./brand";
+import {
+  brandCss,
+  checkBrand,
+  checkGraphic,
+  checkSurface,
+  contrast,
+  DEFAULT_SURFACES,
+  iconVersion,
+  DEFAULT_ICON,
+  parseBrand,
+  parseIcon,
+  parseLogos,
+} from "./brand";
 
 describe("parseBrand", () => {
   it("keeps well-formed colours only", () => {
@@ -51,5 +63,43 @@ describe("checkBrand", () => {
     expect(checkBrand("#1f2a44", "dark")).toBeNull();
     expect(checkBrand("blue", "light")).toBeNull();
     expect(contrast("#ffffff", "#000000")).toBeCloseTo(21);
+  });
+});
+
+describe("backgrounds and icon colours", () => {
+  it("adds background tokens only when they differ from the built-in ones", () => {
+    expect(brandCss({ light: null, dark: null }, DEFAULT_SURFACES)).toBe("");
+    const css = brandCss(
+      { light: null, dark: null },
+      { ...DEFAULT_SURFACES, light: { background: "#ffffff", card: "#fafafa" } },
+    );
+    expect(css).toContain(":root{--bg:#ffffff;--surface:#fafafa;");
+    expect(css).not.toContain("data-theme");
+  });
+
+  it("refuses backgrounds that make text hard to read", () => {
+    expect(checkSurface("#fdfcf3", "light")).toBe(true);
+    expect(checkSurface("#9ca3af", "light")).toBe(false);
+    expect(checkSurface("#0e1b26", "dark")).toBe(true);
+    expect(checkSurface("#64748b", "dark")).toBe(false);
+  });
+
+  it("needs icon parts to stand out from each other", () => {
+    expect(checkGraphic("#234e70", ["#ffffff"])).toBe(true);
+    expect(checkGraphic("#fbf8be", ["#ffffff"])).toBe(false);
+    expect(checkGraphic("#fbf8be", ["#234e70", "#3a73a0"])).toBe(true);
+  });
+
+  it("accepts only the API's own icon address", () => {
+    expect(parseIcon({ image: "https://evil.example/i.svg" }).image).toBeNull();
+    expect(parseIcon({ image: "/api/v1/site/logo/light?v=ab" }).image).toBeNull();
+    expect(parseIcon(null)).toEqual(DEFAULT_ICON);
+  });
+
+  it("changes the icon version when the icon changes", () => {
+    const a = iconVersion(DEFAULT_ICON, null, "Dhabok AI");
+    expect(a).toMatch(/^[0-9a-f]{8}$/);
+    expect(iconVersion({ ...DEFAULT_ICON, tile: "#1e3a8a" }, null, "Dhabok AI")).not.toBe(a);
+    expect(iconVersion(DEFAULT_ICON, null, "Dhabok AI")).toBe(a);
   });
 });

@@ -36,6 +36,12 @@ pub struct SiteView {
     pub brand: SiteBrand,
     /// Logo addresses (versioned, so they can be cached); absent for none.
     pub logo: SiteLogos,
+    /// Page and card backgrounds of each theme.
+    pub surfaces: SiteSurfaces,
+    /// The app icon: its colours, and an uploaded image if there is one.
+    pub icon: SiteIcon,
+    /// The uploaded share image's address; absent for the generated one.
+    pub share_image: Option<String>,
     /// People may sign in with Google.
     pub google_sign_in: bool,
     /// People may sign in with a code sent by email.
@@ -61,6 +67,28 @@ pub struct SiteLogos {
     pub dark: Option<String>,
 }
 
+/// Page and card background of one theme (`#rrggbb`).
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SiteSurface {
+    pub background: String,
+    pub card: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SiteSurfaces {
+    pub light: SiteSurface,
+    pub dark: SiteSurface,
+}
+
+/// App icon colours (`#rrggbb`), and the uploaded icon's address if any.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SiteIcon {
+    pub tile: String,
+    pub tile_dark: String,
+    pub accent: String,
+    pub image: Option<String>,
+}
+
 fn settings_error(err: settings::SettingsError) -> ApiError {
     match err {
         settings::SettingsError::Database(e) => ApiError::internal(&e),
@@ -82,7 +110,7 @@ pub async fn site(State(state): State<AppState>) -> Result<Response, ApiError> {
         .await
         .map_err(settings_error)?;
     let sign_up = settings::sign_up(pool).await.map_err(settings_error)?;
-    let (light, dark) = settings::branding::brand_colors(pool)
+    let brand = settings::branding::brand_colors(pool)
         .await
         .map_err(settings_error)?
         .resolved();
@@ -93,6 +121,11 @@ pub async fn site(State(state): State<AppState>) -> Result<Response, ApiError> {
         primary: c.primary,
         primary_fg: c.primary_fg,
     };
+    let surface = |s: settings::branding::Surfaces| SiteSurface {
+        background: s.background,
+        card: s.card,
+    };
+    use settings::branding::LogoVariant;
 
     let default_language = languages
         .iter()
@@ -111,25 +144,37 @@ pub async fn site(State(state): State<AppState>) -> Result<Response, ApiError> {
         default_language,
         sign_up: sign_up.mode.as_str().to_owned(),
         brand: SiteBrand {
-            light: light.map(color),
-            dark: dark.map(color),
+            light: brand.light.map(color),
+            dark: brand.dark.map(color),
         },
         logo: SiteLogos {
-            light: logos.url(settings::branding::LogoVariant::Light),
-            dark: logos.url(settings::branding::LogoVariant::Dark),
+            light: logos.url(LogoVariant::Light),
+            dark: logos.url(LogoVariant::Dark),
         },
+        surfaces: SiteSurfaces {
+            light: surface(brand.surfaces_light),
+            dark: surface(brand.surfaces_dark),
+        },
+        icon: SiteIcon {
+            tile: brand.icon.tile,
+            tile_dark: brand.icon.tile_dark,
+            accent: brand.icon.accent,
+            image: logos.url(LogoVariant::Icon),
+        },
+        share_image: logos.url(LogoVariant::Share),
         google_sign_in: crate::routes::google_sign_in::available(auth).await?,
         email_code: sign_up.email_code,
     };
     Ok(([(CACHE_CONTROL, "public, max-age=15")], Json(view)).into_response())
 }
 
-/// A logo image. Served with a strict sandbox policy, so even an SVG opened
-/// directly can't run anything (SVGs are also checked on upload).
+/// A brand image: a logo, the app icon or the share image. Served with a
+/// strict sandbox policy, so even an SVG opened directly can't run anything
+/// (SVGs are also checked on upload).
 #[utoipa::path(get, path = "/api/v1/site/logo/{variant}", tag = "system",
-    params(("variant" = String, Path, description = "`light` or `dark`")),
+    params(("variant" = String, Path, description = "`light`, `dark`, `icon` or `share`")),
     responses(
-        (status = 200, description = "The image: PNG, WebP or SVG", content_type = "image/png"),
+        (status = 200, description = "The image: PNG, WebP, JPEG or SVG", content_type = "image/png"),
         (status = 404, description = "No logo", body = platform_core::ErrorEnvelope)))]
 pub async fn logo(
     State(state): State<AppState>,

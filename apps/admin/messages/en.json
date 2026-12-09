@@ -432,32 +432,57 @@
   },
   "branding": {
     "title": "Branding",
-    "intro": "The logo and brand colour people see on the customer site. Changes appear within a few seconds.",
+    "intro": "Every colour, logo and icon of the customer site, in one place. The Admin Portal uses the same icon. Changes appear within a few seconds.",
     "logo": "Logo",
-    "logoIntro": "Shown next to the site name in the menu. Add a second logo if the first is hard to see on dark backgrounds; otherwise the same one is used for both.",
+    "logoIntro": "Shown next to the site name in the menu. Without a logo, the app icon below is shown.",
     "logoLight": "Logo for light mode",
     "logoDark": "Logo for dark mode",
     "logoHint": "PNG, WebP or SVG, up to {kb} KB. A square logo works best.",
-    "noLogo": "No logo: the first letter of the site name is shown.",
+    "noLogo": "No logo: the app icon is shown.",
     "currentLogo": "Current {which}",
     "upload": "Upload: {which}",
     "replace": "Replace: {which}",
     "remove": "Remove: {which}",
     "tooLarge": "This file is too large. Use one up to {kb} KB.",
-    "colors": "Brand colour",
-    "colorsIntro": "Used for buttons, links and focus outlines. Each colour must be easy to read on its background, so very pale or very dark colours are refused. Leave a field empty for the built-in colour.",
-    "colorLight": "Colour for light mode",
-    "colorDark": "Colour for dark mode",
-    "colorHint": "A hex colour such as #1f5fd1.",
-    "pickLight": "Pick the colour for light mode",
-    "pickDark": "Pick the colour for dark mode",
+    "colors": "Colours",
+    "colorsIntro": "Every colour is checked so text and icons stay easy to read; colours that fail are refused. Leave a field empty for the built-in colour.",
     "lowContrast": "This colour would be hard to read on this background. Choose a darker colour for light mode or a lighter one for dark mode.",
     "previewButton": "Button",
     "previewLink": "Link text",
     "saveColors": "Save colours",
     "saving": "Saving…",
     "saved": "Saved.",
-    "resetColors": "Use built-in colours"
+    "resetColors": "Use built-in colours",
+    "groupButtons": "Buttons and links",
+    "groupButtonsHint": "Buttons, links and focus outlines. Checked against the backgrounds below.",
+    "groupBackgrounds": "Backgrounds",
+    "groupBackgroundsHint": "The page behind everything, and the cards on it. Borders and quiet fills are mixed from these automatically.",
+    "groupIcon": "App icon colours",
+    "groupIconHint": "The built-in running-messenger icon: browser tab, phone home screen, share picture and menu. Not used when an app icon image is uploaded.",
+    "field_primary_light": "Buttons, light mode",
+    "field_primary_dark": "Buttons, dark mode",
+    "field_background_light": "Page, light mode",
+    "field_card_light": "Cards, light mode",
+    "field_background_dark": "Page, dark mode",
+    "field_card_dark": "Cards, dark mode",
+    "field_icon_tile": "Tile",
+    "field_icon_tile_dark": "Tile in dark mode",
+    "field_icon_accent": "Accent (speech bubble)",
+    "pick": "Pick: {field}",
+    "builtIn": "Built-in: {value}",
+    "previewCard": "A card on the page",
+    "images": "Icons and pictures",
+    "imagesIntro": "Upload your own app icon or share picture to replace the built-in ones. Removing an upload brings the built-in one back.",
+    "appIcon": "App icon",
+    "appIconHint": "Browser tab, phone home screen and menu. Square PNG (512 × 512 px) or SVG, up to {kb} KB.",
+    "shareImage": "Share picture",
+    "shareImageHint": "Shown when someone shares a link to the site. PNG or JPEG, 1200 × 630 px, up to {kb} KB.",
+    "builtInIcon": "Built-in icon in the colours above",
+    "builtInShare": "Built-in picture: icon, site name and tagline",
+    "files": "Icon files",
+    "filesIntro": "What browsers, phones and other sites receive. Open one to check it.",
+    "previewLight": "Light mode",
+    "previewDark": "Dark mode"
   },
   "templates": {
     "title": "Email templates",
@@ -642,7 +667,7 @@
       "low_contrast": "This colour is hard to read on dark backgrounds. Choose a lighter one."
     },
     "logo": {
-      "unsupported_type": "Use a PNG, WebP or SVG file.",
+      "unsupported_type": "This file type isn't accepted here. See the types listed under the button.",
       "too_large": "This file is too large.",
       "unsafe_svg": "This SVG contains scripts or links to other files, which aren't allowed. Export it again as a plain image."
     },
@@ -810,6 +835,34 @@
     },
     "max_parallel_tasks_per_org": {
       "invalid": "Use a whole number in the allowed range."
+    },
+    "background_light": {
+      "invalid": "Enter a colour like #fdfcf3.",
+      "low_contrast": "Text would be hard to read on this background. Choose a lighter one."
+    },
+    "card_light": {
+      "invalid": "Enter a colour like #ffffff.",
+      "low_contrast": "Text would be hard to read on this card colour. Choose a lighter one."
+    },
+    "background_dark": {
+      "invalid": "Enter a colour like #0e1b26.",
+      "low_contrast": "Text would be hard to read on this background. Choose a darker one."
+    },
+    "card_dark": {
+      "invalid": "Enter a colour like #142636.",
+      "low_contrast": "Text would be hard to read on this card colour. Choose a darker one."
+    },
+    "icon_tile": {
+      "invalid": "Enter a colour like #234e70.",
+      "low_contrast": "The white figure would be hard to see on this colour. Choose a darker one."
+    },
+    "icon_tile_dark": {
+      "invalid": "Enter a colour like #3a73a0.",
+      "low_contrast": "The white figure would be hard to see on this colour. Choose a darker one."
+    },
+    "icon_accent": {
+      "invalid": "Enter a colour like #fbf8be.",
+      "low_contrast": "The accent must stand out from both tile colours. Choose a lighter or brighter one."
     }
   },
   "credits": {

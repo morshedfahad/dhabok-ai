@@ -6,17 +6,9 @@ import type { ReactNode } from "react";
 
 import { AdminShell } from "@/components/shell/admin-shell";
 import { getPreferences } from "@/lib/preferences";
+import { brandLinks } from "@/lib/site-brand";
 
 import "./globals.css";
-
-/** Tab and iPhone icons from the Dhabok mark (see apple-icon.tsx). */
-const BRAND_ICONS = {
-  icon: [
-    { url: "/brand-icon/mark.svg", type: "image/svg+xml" },
-    { url: "/favicon.ico", sizes: "48x48" },
-  ],
-  apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
-};
 
 const notoSans = Noto_Sans({
   subsets: ["latin"],
@@ -31,10 +23,11 @@ const notoBengali = Noto_Sans_Bengali({
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("app");
+  const links = await brandLinks();
   return {
     title: { default: t("title"), template: `%s · ${t("title")}` },
     robots: { index: false, follow: false },
-    icons: BRAND_ICONS,
+    icons: { icon: links.icon, shortcut: links.shortcut, apple: links.apple },
   };
 }
 
@@ -42,8 +35,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fdfcf3" },
-    { media: "(prefers-color-scheme: dark)", color: "#0e1b26" },
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#142636" },
   ],
 };
 

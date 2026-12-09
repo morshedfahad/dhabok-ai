@@ -22,9 +22,29 @@ describe("site configuration", () => {
       signUp: "invite_only",
       brand: { light: null, dark: null },
       logos: { light: null, dark: null },
+      surfaces: fallbackSite.surfaces,
+      icon: fallbackSite.icon,
+      shareImage: null,
       googleSignIn: true,
       emailCode: true,
     });
+  });
+
+  it("reads backgrounds, icon colours and brand images set in Branding", () => {
+    const site = parseSite({
+      surfaces: { light: { background: "#ffffff", card: "#f0f0f0" }, dark: { card: "x" } },
+      icon: { tile: "#1e3a8a", accent: "#fde68a", image: "/api/v1/site/logo/icon?v=ab12" },
+      share_image: "https://evil.example/share.png",
+    });
+    expect(site.surfaces.light).toEqual({ background: "#ffffff", card: "#f0f0f0" });
+    expect(site.surfaces.dark).toEqual(fallbackSite.surfaces.dark);
+    expect(site.icon).toEqual({
+      tile: "#1e3a8a",
+      tileDark: fallbackSite.icon.tileDark,
+      accent: "#fde68a",
+      image: "/api/v1/site/logo/icon?v=ab12",
+    });
+    expect(site.shareImage).toBeNull();
   });
 
   it("falls back to the defaults for anything malformed", () => {

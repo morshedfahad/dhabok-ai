@@ -1664,9 +1664,23 @@ async fn branding_colours_and_logos() {
     let body = site().await;
     assert_eq!(body["brand"], json!({ "light": null, "dark": null }));
     assert_eq!(body["logo"], json!({ "light": null, "dark": null }));
+    assert_eq!(
+        body["surfaces"],
+        json!({
+            "light": { "background": "#ffffff", "card": "#fdfcf3" },
+            "dark": { "background": "#142636", "card": "#0e1b26" }
+        })
+    );
+    assert_eq!(
+        body["icon"],
+        json!({ "tile": "#234e70", "tile_dark": "#3a73a0", "accent": "#fbf8be", "image": null })
+    );
+    assert_eq!(body["share_image"], Value::Null);
     let (s, _, view) = h.send(get("/api/v1/admin/branding", &owner)).await;
     assert_eq!(s, StatusCode::OK, "{view}");
     assert_eq!(view["logo_light"], Value::Null);
+    assert_eq!(view["built_in"]["icon_tile"], "#234e70");
+    assert_eq!(view["colors"]["icon_tile"], Value::Null);
 
     // Colours must be readable; a good pair is saved and published.
     let colors = |light: &str, dark: &str| {
@@ -1698,6 +1712,101 @@ async fn branding_colours_and_logos() {
             "dark": { "primary": "#6fd49a", "primary_fg": "#0b1020" }
         })
     );
+
+    // Backgrounds and icon colours: an unreadable one is refused by name;
+    // good ones are published and kept apart from the button colours.
+    let all = |extra: Value| {
+        let mut body = json!({ "primary_light": "#0b7a4b", "primary_dark": "#6fd49a" });
+        if let (Some(b), Some(e)) = (body.as_object_mut(), extra.as_object()) {
+            b.extend(e.clone());
+        }
+        authed(
+            "PUT",
+            "/api/v1/admin/branding/colors",
+            Some(body),
+            &owner,
+            Some(&csrf),
+        )
+    };
+    let (s, _, body) = h.send(all(json!({ "icon_accent": "#3a73a0" }))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        body["error"]["details"]["fields"][0]["field"],
+        "icon_accent"
+    );
+    let (s, _, body) = h
+        .send(all(json!({
+            "background_light": "#F7F7F2",
+            "card_dark": "#1A2B3C",
+            "icon_tile": "#1E3A8A",
+            "icon_accent": "#FDE68A"
+        })))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
+    let body = site().await;
+    assert_eq!(body["surfaces"]["light"]["background"], "#f7f7f2");
+    assert_eq!(body["surfaces"]["dark"]["card"], "#1a2b3c");
+    assert_eq!(body["icon"]["tile"], "#1e3a8a");
+    assert_eq!(body["icon"]["tile_dark"], "#3a73a0");
+    assert_eq!(body["icon"]["accent"], "#fde68a");
+    assert_eq!(body["brand"]["light"]["primary"], "#0b7a4b");
+
+    // The app icon takes PNG or SVG; the share image PNG or JPEG.
+    let icon = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8"/></svg>"#;
+    let (s, _, body) = h
+        .send(upload(
+            "/api/v1/admin/branding/logo/icon",
+            "image/svg+xml",
+            icon,
+            &owner,
+            &csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
+    let (s, _, _) = h
+        .send(upload(
+            "/api/v1/admin/branding/logo/share",
+            "image/svg+xml",
+            icon,
+            &owner,
+            &csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let jpeg = b"\xff\xd8\xff\xe0\0\x10JFIF\0";
+    let (s, _, body) = h
+        .send(upload(
+            "/api/v1/admin/branding/logo/share",
+            "image/jpeg",
+            jpeg,
+            &owner,
+            &csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
+    let body = site().await;
+    assert!(
+        body["icon"]["image"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("/api/v1/site/logo/icon?v=")),
+        "{body}"
+    );
+    assert!(
+        body["share_image"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("/api/v1/site/logo/share?v=")),
+        "{body}"
+    );
+    for which in ["icon", "share"] {
+        let path = format!("/api/v1/admin/branding/logo/{which}");
+        assert_eq!(
+            h.send(authed("DELETE", &path, None, &owner, Some(&csrf)))
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+    }
+    assert_eq!(site().await["icon"]["image"], Value::Null);
 
     // Logos: an SVG with a script is refused; a clean one is served with a
     // sandbox policy and a cache-friendly versioned address.
@@ -1793,12 +1902,18 @@ async fn branding_colours_and_logos() {
         .map(|a| a.iter().filter_map(|e| e["action"].as_str()).collect())
         .unwrap_or_default();
     assert_eq!(
-        actions[..3],
+        actions[..2],
         [
             "settings.branding.logo_removed",
             "settings.branding.logo_uploaded",
-            "settings.branding.colors_updated",
         ]
+    );
+    assert_eq!(
+        actions
+            .iter()
+            .filter(|a| **a == "settings.branding.colors_updated")
+            .count(),
+        2
     );
     h.drop().await;
 }

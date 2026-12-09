@@ -1,23 +1,9 @@
-import { markPng, markSvgResponse } from "@dhabok/ui/brand-icons";
+import { brandIcon } from "@dhabok/ui/brand-icons";
 
-/** Icons for the browser tab and the phone home screen, by file name. */
-const ICONS = {
-  "mark.svg": () => markSvgResponse(),
-  "icon-192.png": () => markPng(192),
-  "icon-512.png": () => markPng(512),
-  // Phones may crop these to a circle: the figure keeps to the safe centre.
-  "maskable-512.png": () => markPng(512, { shape: "square", scale: 0.8 }),
-} as const;
+import { iconContext } from "@/lib/brand-assets";
 
-export const dynamic = "force-static";
-export const dynamicParams = false;
-
-export function generateStaticParams() {
-  return Object.keys(ICONS).map((name) => ({ name }));
-}
-
+/** Icon files for the tab, phones and shared links, as set in Branding. */
 export async function GET(_request: Request, { params }: { params: Promise<{ name: string }> }) {
   const { name } = await params;
-  const icon = ICONS[name as keyof typeof ICONS];
-  return icon ? icon() : new Response(null, { status: 404 });
+  return (await brandIcon(name, await iconContext())) ?? new Response(null, { status: 404 });
 }
