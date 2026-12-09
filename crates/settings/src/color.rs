@@ -5,8 +5,8 @@
 pub const MIN_CONTRAST: f64 = 4.5;
 
 /// The page and card backgrounds of each theme (`packages/ui/src/theme.css`).
-pub const LIGHT_SURFACES: [&str; 2] = ["#ffffff", "#f7f8fa"];
-pub const DARK_SURFACES: [&str; 2] = ["#171b23", "#0f1218"];
+pub const LIGHT_SURFACES: [&str; 2] = ["#ffffff", "#fdfcf3"];
+pub const DARK_SURFACES: [&str; 2] = ["#142636", "#0e1b26"];
 /// Text colours for buttons filled with the brand colour.
 pub const TEXT_ON_BRAND: [&str; 2] = ["#ffffff", "#0b1020"];
 
@@ -109,9 +109,9 @@ mod tests {
     }
 
     #[test]
-    fn todays_colours_pass_and_pale_or_dark_ones_do_not() {
-        assert_eq!(check_brand("#1f5fd1", &LIGHT_SURFACES), Ok("#ffffff"));
-        assert_eq!(check_brand("#7aa7ff", &DARK_SURFACES), Ok("#0b1020"));
+    fn brand_colours_pass_and_pale_or_dark_ones_do_not() {
+        assert_eq!(check_brand("#234e70", &LIGHT_SURFACES), Ok("#ffffff"));
+        assert_eq!(check_brand("#9cc3e4", &DARK_SURFACES), Ok("#0b1020"));
         assert_eq!(
             check_brand("#ffd400", &LIGHT_SURFACES),
             Err(BrandColorError::LowContrast)

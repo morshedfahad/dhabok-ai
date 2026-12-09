@@ -70,8 +70,8 @@ export function brandCss(brand: Brand): string {
 
 /** The page and card backgrounds of each theme (theme.css); matches the API. */
 export const SURFACES = {
-  light: ["#ffffff", "#f7f8fa"],
-  dark: ["#171b23", "#0f1218"],
+  light: ["#ffffff", "#fdfcf3"],
+  dark: ["#142636", "#0e1b26"],
 } as const;
 const TEXT_ON_BRAND = ["#ffffff", "#0b1020"] as const;
 export const MIN_CONTRAST = 4.5;
