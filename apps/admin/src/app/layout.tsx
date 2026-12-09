@@ -9,6 +9,14 @@ import { getPreferences } from "@/lib/preferences";
 
 import "./globals.css";
 
+/** Tab icons from the Dhabok mark; the iPhone icon comes from apple-icon.tsx. */
+const BRAND_ICONS = {
+  icon: [
+    { url: "/brand-icon/mark.svg", type: "image/svg+xml" },
+    { url: "/favicon.ico", sizes: "48x48" },
+  ],
+};
+
 const notoSans = Noto_Sans({
   subsets: ["latin"],
   variable: "--font-noto-sans",
@@ -25,6 +33,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: { default: t("title"), template: `%s · ${t("title")}` },
     robots: { index: false, follow: false },
+    icons: BRAND_ICONS,
   };
 }
 
