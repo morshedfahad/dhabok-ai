@@ -6805,6 +6805,60 @@ async fn objectives_are_planned_confirmed_and_staffed() {
     assert_eq!(d["objective"]["status"], "cancelled");
     assert_eq!(pass().await, 0, "nothing left to plan");
 
+    // A conversation with the CEO: ask for changes, get a new plan.
+    let (_, _, talk) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "Plan a staff picnic" })),
+        ))
+        .await;
+    let talk_id = talk["objective"]["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(pass().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{talk_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "awaiting_confirmation", "{d}");
+    assert_eq!(d["messages"].as_array().map(Vec::len), Some(1), "{d}");
+    assert_eq!(d["messages"][0]["author"], "ceo");
+    assert_eq!(d["messages"][0]["plan_version"], 1);
+    let replan = |body: serde_json::Value| {
+        as_alice(
+            "POST",
+            &format!("{base}/objectives/{talk_id}/replan"),
+            Some(body),
+        )
+    };
+    let (s, _, d) = h.send(replan(json!({ "changes": "x".repeat(4001) }))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{d}");
+    let (s, _, d) = h
+        .send(replan(json!({ "changes": "  Keep it under two hours  " })))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["objective"]["status"], "planning");
+    assert_eq!(d["messages"][1]["author"], "person", "{d}");
+    assert_eq!(d["messages"][1]["body"], "Keep it under two hours");
+    assert_eq!(d["messages"][1]["author_name"], "Rahim Uddin", "{d}");
+    assert_eq!(pass().await, 1);
+    let (_, _, d) = h
+        .send(get(&format!("{base}/objectives/{talk_id}"), &alice))
+        .await;
+    assert_eq!(d["objective"]["status"], "awaiting_confirmation", "{d}");
+    assert_eq!(d["messages"].as_array().map(Vec::len), Some(3), "{d}");
+    assert_eq!(d["messages"][2]["author"], "ceo");
+    assert_eq!(d["messages"][2]["plan_version"], 2);
+    let (s, _, d) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/objectives/{talk_id}/cancel"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+
     // A busy model: its fallback answers.
     let (_, _, busy) = h
         .send(as_alice(
@@ -7038,6 +7092,15 @@ async fn objectives_are_planned_confirmed_and_staffed() {
     let first = d["approvals"][0].clone();
     assert_eq!(first["status"], "pending", "{d}");
     assert_eq!(first["tool_key"], "weather");
+    let (s, _, inbox) = h.send(get(&format!("{base}/approvals"), &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{inbox}");
+    assert_eq!(inbox["items"][0]["approval"]["id"], first["id"], "{inbox}");
+    assert_eq!(
+        inbox["items"][0]["objective_id"].as_str(),
+        Some(gated_id.as_str())
+    );
+    assert_eq!(inbox["items"][0]["can_decide"], true);
+    assert!(inbox["items"][0]["task_title"].is_string());
     assert_eq!(first["arguments"]["city"], "Dhaka");
     let gated_count = |sql: &'static str| {
         let gated_id = gated_id.clone();

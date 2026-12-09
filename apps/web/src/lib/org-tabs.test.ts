@@ -34,5 +34,7 @@ describe("orgTabs", () => {
     expect(workforce?.match("/orgs/t1/departments")).toBe(true);
     expect(workforce?.match("/orgs/t1/departmentsx")).toBe(false);
     expect(workforce?.match("/orgs/t1/artifacts/w1/a1")).toBe(true);
+    expect(workforce?.match("/orgs/t1/approvals")).toBe(true);
+    expect(workforce?.match("/orgs/t1/workforce-setup")).toBe(true);
   });
 });

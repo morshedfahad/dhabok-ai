@@ -58,12 +58,23 @@ Answer with one JSON object and nothing else, in this shape:\n\
 #[must_use]
 pub fn user_prompt(
     goal: &str,
+    changes: &[String],
     budget: Option<f64>,
     capabilities: &[CapabilityInfo],
     agents: &[AgentInfo],
 ) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "GOAL (the person's words):\n<<<\n{goal}\n>>>\n");
+    if !changes.is_empty() {
+        out.push_str(
+            "CHANGES THE PERSON ASKED FOR after earlier plans (their words, oldest first; \
+             the latest wins where they disagree):\n",
+        );
+        for c in changes {
+            let _ = writeln!(out, "<<<\n{c}\n>>>");
+        }
+        out.push('\n');
+    }
     match budget {
         Some(b) => {
             let _ = writeln!(out, "BUDGET: at most {b} credits in total.\n");
@@ -120,6 +131,7 @@ mod tests {
         let id = Uuid::now_v7();
         let text = user_prompt(
             "Launch an IELTS course",
+            &["Only online classes".into()],
             Some(50.0),
             &[CapabilityInfo {
                 key: "content.write".into(),
@@ -136,13 +148,16 @@ mod tests {
         );
         assert!(text.contains("<<<\nLaunch an IELTS course\n>>>"));
         assert!(text.contains("at most 50 credits"));
+        assert!(text.contains("CHANGES THE PERSON ASKED FOR"));
+        assert!(text.contains("<<<\nOnly online classes\n>>>"));
         assert!(text.contains("- content.write: Writing — Drafts text."));
         assert!(text.contains(&format!(
             "- {id} | Writer | - | Marketing — Writer | content.write"
         )));
         assert!(system_prompt().contains("at most 30 tasks"));
-        let empty = user_prompt("x", None, &[], &[]);
+        let empty = user_prompt("x", &[], None, &[], &[]);
         assert!(empty.contains("none set"));
+        assert!(!empty.contains("CHANGES"));
         assert_eq!(empty.matches("(none)").count(), 2);
     }
 }

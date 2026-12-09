@@ -60,6 +60,7 @@ use crate::routes::{
         objectives::get,
         objectives::confirm,
         objectives::cancel,
+        objectives::inbox,
         objectives::replan,
         objectives::raise_budget,
         objectives::decide,

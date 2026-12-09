@@ -9,7 +9,7 @@ const KNOWN = {
   "module:workforce": {
     path: "/objectives",
     label: "tabWorkforce",
-    also: ["/departments", "/artifacts"],
+    also: ["/departments", "/artifacts", "/approvals", "/workforce-setup"],
   },
   members: { path: "/members", label: "tabMembers" },
   modules: { path: "/modules", label: "tabModules" },

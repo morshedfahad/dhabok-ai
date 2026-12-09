@@ -442,6 +442,9 @@
     },
     "note": {
       "invalid": "Use 500 characters or fewer, on one line."
+    },
+    "changes": {
+      "invalid": "Use 4,000 characters or fewer."
     }
   },
   "chat": {
@@ -965,7 +968,13 @@
       "approval_decided": "Someone already decided this.",
       "schedule_limit": "Your organization already has as many scheduled goals as it may."
     },
-    "results": "Results"
+    "results": "Results",
+    "conversation": "Conversation with the AI CEO",
+    "you": "You",
+    "ceoSays": "AI CEO · plan {version}",
+    "askChanges": "Want something different?",
+    "askChangesHint": "Tell the AI CEO what to change; it makes a new plan. Earlier plans are kept.",
+    "sendChanges": "Ask for a new plan"
   },
   "departments": {
     "navLabel": "AI Workforce",
@@ -1015,7 +1024,9 @@
       "department_exists": "This workspace already has a department with that name.",
       "department_limit": "This workspace already has as many departments as it may."
     },
-    "navArtifacts": "Files"
+    "navArtifacts": "Files",
+    "navApprovals": "Approvals",
+    "navSetup": "Set up"
   },
   "artifacts": {
     "title": "Files",
@@ -1069,5 +1080,44 @@
     "forget": "Forget",
     "forgetAll": "Forget everything",
     "forgetAllConfirm": "Remove all of this agent's notes? This can't be undone."
+  },
+  "approvalsCenter": {
+    "title": "Approvals",
+    "intro": "Actions your agents want to take that need a person's yes first, across all goals. Nothing is sent until someone approves; unanswered requests expire.",
+    "notEnabled": "The AI Workforce module isn't switched on for this organization.",
+    "seeModules": "See modules",
+    "empty": "Nothing is waiting for approval.",
+    "expires": "Expires {at}",
+    "notYours": "Only the person who gave this goal, or a goal manager, can decide."
+  },
+  "workforceSetup": {
+    "title": "Set up your AI workforce",
+    "intro": "Tell us about your business and pick the departments you need. Each one comes with a small team of agents, ready for your first goal. You can change everything later.",
+    "notEnabled": "The AI Workforce module isn't switched on for this organization.",
+    "seeModules": "See modules",
+    "cannotManage": "You need permission to manage departments in a workspace to set up the workforce.",
+    "noTemplates": "No department templates are available yet.",
+    "step1": "1. Your business",
+    "workspace": "Workspace",
+    "about": "What does your business do?",
+    "aboutHint": "A few sentences: what you sell or teach, who your customers are, and what you want help with.",
+    "step2": "2. Departments",
+    "suggested": "{n, plural, =0 {No department matched your words; pick any below.} one {# department matches your description; change the selection as you like.} other {# departments match your description; change the selection as you like.}}",
+    "pickHint": "Describe your business to get suggestions, or pick any below.",
+    "suggestedTag": "suggested",
+    "alreadyThere": "already in this workspace",
+    "team": "Team: {roles}",
+    "step3": "3. Build",
+    "noTeams": "You may create departments but not agents here, so the departments are created without teams.",
+    "build": "{n, plural, one {Build # department} other {Build # departments}}",
+    "building": "Building…",
+    "done": "Your workforce is set up.",
+    "outcome": {
+      "built": "built",
+      "exists": "already there",
+      "failed": "couldn't be built"
+    },
+    "seeDepartments": "See departments",
+    "giveGoal": "Give your first goal"
   }
 }

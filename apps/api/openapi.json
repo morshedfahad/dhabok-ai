@@ -7602,6 +7602,55 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/approvals": {
+      "get": {
+        "tags": [
+          "workforce"
+        ],
+        "summary": "Calls waiting for approval across a workspace's goals, oldest first.",
+        "operationId": "inbox",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalInbox"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/workspaces/{workspace_id}/artifacts": {
       "get": {
         "tags": [
@@ -9889,6 +9938,23 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "Optional: what to change.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ReplanInput"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -11992,6 +12058,21 @@
           }
         }
       },
+      "ApprovalInbox": {
+        "type": "object",
+        "description": "Calls waiting for approval in a workspace.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            }
+          }
+        }
+      },
       "ApprovalView": {
         "type": "object",
         "description": "A call an agent asked to make, waiting for (or given) a person's approval.",
@@ -13896,6 +13977,36 @@
           }
         }
       },
+      "InboxItem": {
+        "type": "object",
+        "description": "A call waiting for approval, with the goal it belongs to.",
+        "required": [
+          "objective_id",
+          "goal",
+          "task_title",
+          "approval",
+          "can_decide"
+        ],
+        "properties": {
+          "approval": {
+            "$ref": "#/components/schemas/ApprovalView"
+          },
+          "can_decide": {
+            "type": "boolean",
+            "description": "The caller may approve or decline it."
+          },
+          "goal": {
+            "type": "string"
+          },
+          "objective_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "task_title": {
+            "type": "string"
+          }
+        }
+      },
       "InvitationView": {
         "type": "object",
         "required": [
@@ -14844,7 +14955,8 @@
           "can_confirm",
           "needs_agent_manage",
           "can_cancel",
-          "can_replan"
+          "can_replan",
+          "messages"
         ],
         "properties": {
           "agents": {
@@ -14885,6 +14997,13 @@
               "$ref": "#/components/schemas/Issue"
             },
             "description": "Why the planner's last answer was refused (when planning failed)."
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObjectiveMessage"
+            },
+            "description": "The conversation with the Master AI CEO after the goal, oldest first."
           },
           "needs_agent_manage": {
             "type": "boolean",
@@ -14963,6 +15082,46 @@
             "items": {
               "$ref": "#/components/schemas/ObjectiveView"
             }
+          }
+        }
+      },
+      "ObjectiveMessage": {
+        "type": "object",
+        "description": "One message in the conversation about a goal.",
+        "required": [
+          "id",
+          "author",
+          "body",
+          "created_at"
+        ],
+        "properties": {
+          "author": {
+            "type": "string",
+            "description": "`person` (changes asked for) or `ceo` (the plan's understanding)."
+          },
+          "author_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "plan_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -15900,6 +16059,19 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ReplanInput": {
+        "type": "object",
+        "description": "Asking for a new plan, optionally saying what to change.",
+        "properties": {
+          "changes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the person wants changed, up to 4,000 characters."
           }
         }
       },
