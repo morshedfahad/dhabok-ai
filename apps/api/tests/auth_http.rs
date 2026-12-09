@@ -6664,6 +6664,60 @@ async fn objectives_are_planned_confirmed_and_staffed() {
         count("SELECT count(*) FROM ai_usage u JOIN tasks t ON t.id = u.source_id WHERE u.purpose = 'task' AND t.objective_id = $1::uuid").await,
         3
     );
+    // Each result is kept as an artifact, and each agent keeps a note.
+    assert_eq!(
+        count("SELECT count(*) FROM artifact_versions v JOIN artifacts a ON a.id = v.artifact_id WHERE a.objective_id = $1::uuid AND v.created_by_task IS NOT NULL").await,
+        3
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM agent_memories m JOIN tasks t ON t.id = m.source_task_id WHERE t.objective_id = $1::uuid").await,
+        3
+    );
+    let (s, _, results) = h
+        .send(get(&format!("{base}/artifacts?objective_id={oid}"), &alice))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{results}");
+    let results = results["artifacts"].as_array().cloned().unwrap_or_default();
+    assert_eq!(results.len(), 3);
+    assert!(
+        results.iter().all(|a| a["category"] == "result"
+            && a["is_text"] == true
+            && a["agent_id"].is_string())
+    );
+    let (_, _, one) = h
+        .send(get(
+            &format!("{base}/artifacts/{}", id(&results[0])),
+            &alice,
+        ))
+        .await;
+    assert_eq!(one["versions"][0]["by_agent"], true, "{one}");
+    assert!(one["text"].as_str().is_some_and(|t| !t.is_empty()), "{one}");
+    let agent_of = results[0]["agent_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let memories = format!("{base}/agents/{agent_of}/memories");
+    let (s, _, notes) = h.send(get(&memories, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{notes}");
+    let first_note = notes["memories"][0].clone();
+    assert!(
+        first_note["content"]
+            .as_str()
+            .is_some_and(|c| c.contains(':')),
+        "{notes}"
+    );
+    let (s, _, _) = h
+        .send(as_alice(
+            "DELETE",
+            &format!("{memories}/{}", id(&first_note)),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _, _) = h.send(as_alice("DELETE", &memories, None)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, notes) = h.send(get(&memories, &alice)).await;
+    assert_eq!(notes["memories"], json!([]), "{notes}");
     // A finished task can't be moved on again.
     let illegal = sqlx::query(
         "UPDATE tasks SET state = 'queued' WHERE objective_id = $1::uuid AND plan_key = 'research'",
@@ -7159,7 +7213,9 @@ async fn objectives_are_planned_confirmed_and_staffed() {
             "SELECT (SELECT count(*) FROM objectives) + (SELECT count(*) FROM tasks)
                   + (SELECT count(*) FROM agent_sessions) + (SELECT count(*) FROM task_events)
                   + (SELECT count(*) FROM approvals) + (SELECT count(*) FROM task_checkpoints)
-                  + (SELECT count(*) FROM objective_schedules)",
+                  + (SELECT count(*) FROM objective_schedules) + (SELECT count(*) FROM artifacts)
+                  + (SELECT count(*) FROM artifact_versions) + (SELECT count(*) FROM agent_memories)
+                  + (SELECT count(*) FROM departments) + (SELECT count(*) FROM department_members)",
         )
         .fetch_one(&mut *tx)
         .await
@@ -7375,4 +7431,180 @@ async fn departments_build_teams_and_org_charts() {
     let (bob, _) = h.signed_in("bob@example.com").await;
     let (s, _, _) = h.send(get(&format!("{base}/departments"), &bob)).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn artifacts_keep_every_version() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "IELTS School" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let base = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/artifacts");
+    let (s, _, _) = h.send(get(&base, &alice)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "hidden until enabled");
+    let (s, _, b) = h
+        .send(authed(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/workforce"),
+            None,
+            &staff,
+            Some(&staff_csrf),
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+
+    // A text artifact and a change to it; a stale change is refused.
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &base,
+            Some(json!({ "name": " ", "body": "x" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, a) = h
+        .send(as_alice(
+            "POST",
+            &base,
+            Some(json!({ "name": "Course plan", "category": "plan", "body": "Week 1: listening" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{a}");
+    assert_eq!(a["artifact"]["current_version"], 1);
+    assert_eq!(a["text"], "Week 1: listening");
+    let aid = a["artifact"]["id"].as_str().unwrap_or_default().to_owned();
+    let change = |base_version: i32| {
+        as_alice(
+            "POST",
+            &format!("{base}/{aid}/versions"),
+            Some(
+                json!({ "body": "Week 1: listening\nWeek 2: reading", "note": "Added week 2",
+                         "base_version": base_version }),
+            ),
+        )
+    };
+    let (s, _, a2) = h.send(change(1)).await;
+    assert_eq!(s, StatusCode::CREATED, "{a2}");
+    assert_eq!(a2["artifact"]["current_version"], 2);
+    assert_eq!(a2["versions"].as_array().map_or(0, Vec::len), 2);
+    assert_eq!(a2["versions"][0]["note"], "Added week 2");
+    let (s, _, b) = h.send(change(1)).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    assert!(b.to_string().contains("artifact_changed"), "{b}");
+
+    // The first version is still there, as a download.
+    let (s, _, b) = h
+        .send(get(&format!("{base}/{aid}/versions/1/file"), &alice))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let res = h
+        .app
+        .clone()
+        .oneshot(get(&format!("{base}/{aid}/versions/1/file"), &alice))
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(res.status(), StatusCode::OK);
+    let disposition = res
+        .headers()
+        .get(header::CONTENT_DISPOSITION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    assert!(disposition.starts_with("attachment;"), "{disposition}");
+    assert!(disposition.contains("Course plan.md"), "{disposition}");
+    let body = res
+        .into_body()
+        .collect()
+        .await
+        .map(|b| b.to_bytes())
+        .unwrap_or_default();
+    assert_eq!(&body[..], b"Week 1: listening");
+
+    // An uploaded text file is kept as text; a new version replaces it.
+    let (s, _, up) = h
+        .send(upload_file(
+            &format!("{base}/upload?name=notes.md"),
+            b"# Notes",
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{up}");
+    assert_eq!(up["artifact"]["is_text"], true);
+    assert_eq!(up["text"], "# Notes");
+    let up_id = up["artifact"]["id"].as_str().unwrap_or_default().to_owned();
+    let (s, _, up2) = h
+        .send(upload_file(
+            &format!("{base}/{up_id}/upload?name=notes.md&note=v2"),
+            b"# Notes v2",
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{up2}");
+    assert_eq!(up2["artifact"]["current_version"], 2);
+    let (s, _, b) = h
+        .send(upload_file(
+            &format!("{base}/upload?name=empty.md"),
+            b"",
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+
+    // Versions can't be changed afterwards.
+    let rewrite = sqlx::query("UPDATE artifact_versions SET note = 'x'")
+        .execute(&h.owner)
+        .await;
+    assert!(rewrite.is_err(), "append-only");
+
+    // Archived, not deleted.
+    let (s, _, arch) = h
+        .send(as_alice(
+            "PUT",
+            &format!("{base}/{aid}"),
+            Some(json!({ "name": "Course plan", "status": "archived" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{arch}");
+    let (_, _, list) = h.send(get(&base, &alice)).await;
+    assert_eq!(
+        list["artifacts"].as_array().map_or(0, Vec::len),
+        1,
+        "{list}"
+    );
+    let (_, _, list) = h.send(get(&format!("{base}?archived=true"), &alice)).await;
+    assert_eq!(
+        list["artifacts"].as_array().map_or(0, Vec::len),
+        2,
+        "{list}"
+    );
+
+    // Another organization's members see nothing.
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    let (s, _, _) = h.send(get(&format!("{base}/{aid}"), &bob)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    h.drop().await;
 }

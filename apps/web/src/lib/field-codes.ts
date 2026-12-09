@@ -38,4 +38,7 @@ export const webFieldCodes: FieldCodes = {
   members: ["invalid", "too_many"],
   build_team: ["invalid"],
   title: ["invalid"],
+  body: ["required", "invalid"],
+  category: ["invalid"],
+  note: ["invalid"],
 };

@@ -6,7 +6,11 @@ const KNOWN = {
   "module:workflows": { path: "/workflows", label: "tabWorkflows" },
   "module:tools": { path: "/connections", label: "tabConnections" },
   "module:monitoring": { path: "/monitoring", label: "tabMonitoring" },
-  "module:workforce": { path: "/objectives", label: "tabWorkforce", also: "/departments" },
+  "module:workforce": {
+    path: "/objectives",
+    label: "tabWorkforce",
+    also: ["/departments", "/artifacts"],
+  },
   members: { path: "/members", label: "tabMembers" },
   modules: { path: "/modules", label: "tabModules" },
   credits: { path: "/credits", label: "tabCredits" },
@@ -34,17 +38,18 @@ export function orgTabs(tenantId: string, entries: readonly string[]): OrgTab[] 
     if (!Object.hasOwn(KNOWN, key)) return [];
     const k = KNOWN[key as keyof typeof KNOWN];
     const href = `${base}${k.path}`;
-    const also = "also" in k ? `${base}${k.also}` : null;
+    const also: string[] =
+      "also" in k ? (Array.isArray(k.also) ? k.also : [k.also]).map((p) => `${base}${p}`) : [];
     return [
       {
         href,
         label: k.label,
         match: (p: string) =>
           k.path === ""
-            ? p === base || (also !== null && p.startsWith(also))
+            ? p === base || also.some((a) => p.startsWith(a))
             : p === href ||
               p.startsWith(`${href}/`) ||
-              (also !== null && (p === also || p.startsWith(`${also}/`))),
+              also.some((a) => p === a || p.startsWith(`${a}/`)),
       },
     ];
   });

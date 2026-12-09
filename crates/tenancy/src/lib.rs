@@ -11,6 +11,7 @@
 
 pub mod access;
 pub mod agents;
+pub mod artifacts;
 pub mod audit;
 pub mod catalog;
 pub mod chat;
@@ -22,6 +23,7 @@ pub mod error;
 pub mod invitations;
 pub mod knowledge;
 pub mod members;
+pub mod memory;
 pub mod modules;
 pub mod monitoring;
 pub mod objective_schedules;

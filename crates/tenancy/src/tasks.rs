@@ -298,7 +298,15 @@ pub async fn start(pool: &PgPool, claim: &Claim) -> Result<Option<TaskJob>, Tena
     .bind(claim.task_id)
     .fetch_all(&mut *tx)
     .await?;
-    let message = render(&goal, &title, &instruction, &earlier);
+    let mut message = render(&goal, &title, &instruction, &earlier);
+    let notes = crate::memory::recall(
+        &mut tx,
+        claim.tenant_id,
+        agent_id,
+        &format!("{title} {instruction}"),
+    )
+    .await?;
+    message.push_str(&crate::memory::section(&notes));
     let tool_ids = if enabled.iter().any(|k| k == keys::TOOLS) {
         tool_ids
     } else {
@@ -549,15 +557,28 @@ pub async fn finish(
         .await?;
         TaskResult::Waiting
     } else if outcome.error.is_none() {
-        sqlx::query(
+        let title: String = sqlx::query_scalar(
             "UPDATE tasks SET state = 'completed', output = $3, finished_at = now(),
                     updated_at = now(), lease_until = NULL, lease_token = NULL
-              WHERE tenant_id = $1 AND id = $2",
+              WHERE tenant_id = $1 AND id = $2
+              RETURNING title",
         )
         .bind(claim.tenant_id)
         .bind(claim.task_id)
         .bind(cut(outcome.output, OUTPUT_MAX))
-        .execute(&mut *tx)
+        .fetch_one(&mut *tx)
+        .await?;
+        // The result is kept as an artifact, and the agent keeps a note.
+        crate::artifacts::from_task(&mut tx, claim.tenant_id, claim.task_id, outcome.output)
+            .await?;
+        crate::memory::remember(
+            &mut tx,
+            claim.tenant_id,
+            job.agent_id,
+            claim.task_id,
+            &title,
+            outcome.output,
+        )
         .await?;
         TaskResult::Completed
     } else if outcome.retryable && claim.attempt < job.max_attempts {

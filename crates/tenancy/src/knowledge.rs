@@ -148,9 +148,16 @@ async fn check_access(
     Ok(access)
 }
 
-async fn used_bytes(conn: &mut PgConnection, tenant_id: Uuid) -> Result<i64, sqlx::Error> {
+/// Storage the organization uses: knowledge documents and uploaded artifact
+/// files (one allowance for both).
+pub(crate) async fn used_bytes(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+) -> Result<i64, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT COALESCE(sum(size_bytes), 0)::bigint FROM knowledge_documents WHERE tenant_id = $1",
+        "SELECT (COALESCE((SELECT sum(size_bytes) FROM knowledge_documents WHERE tenant_id = $1), 0)
+               + COALESCE((SELECT sum(size_bytes) FROM artifact_versions
+                            WHERE tenant_id = $1 AND storage_key IS NOT NULL), 0))::bigint",
     )
     .bind(tenant_id)
     .fetch_one(conn)
@@ -215,7 +222,7 @@ pub async fn list(
 
 /// A file name as shown: the last path part, without control characters,
 /// trimmed, at most 200 characters (the extension kept).
-fn clean_name(name: &str) -> Result<String, TenancyError> {
+pub(crate) fn clean_name(name: &str) -> Result<String, TenancyError> {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let cleaned: String = base.chars().filter(|c| !c.is_control()).collect();
     let cleaned = cleaned.trim();

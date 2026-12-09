@@ -432,6 +432,16 @@
     },
     "title": {
       "invalid": "Use 100 characters or fewer, on one line."
+    },
+    "body": {
+      "required": "Write some text.",
+      "invalid": "Use 200,000 characters or fewer."
+    },
+    "category": {
+      "invalid": "Use 40 characters or fewer, on one line."
+    },
+    "note": {
+      "invalid": "Use 500 characters or fewer, on one line."
     }
   },
   "chat": {
@@ -954,7 +964,8 @@
       "agent_exists": "An agent with that name already exists.",
       "approval_decided": "Someone already decided this.",
       "schedule_limit": "Your organization already has as many scheduled goals as it may."
-    }
+    },
+    "results": "Results"
   },
   "departments": {
     "navLabel": "AI Workforce",
@@ -1003,6 +1014,60 @@
     "conflict": {
       "department_exists": "This workspace already has a department with that name.",
       "department_limit": "This workspace already has as many departments as it may."
-    }
+    },
+    "navArtifacts": "Files"
+  },
+  "artifacts": {
+    "title": "Files",
+    "intro": "What your AI workforce produced and what your team keeps: each finished task's result is saved here with the goal and agent it came from. Add text or upload files; every change is a new version and old versions stay.",
+    "notEnabled": "The AI Workforce module isn't switched on for this organization.",
+    "seeModules": "See modules",
+    "noWorkspaces": "You don't have access to any workspace here.",
+    "showArchived": "Show archived files",
+    "hideArchived": "Hide archived files",
+    "add": "Add a file",
+    "empty": "No files yet. Results appear here when goals' tasks finish.",
+    "name": "Name",
+    "category": "Category",
+    "categoryHint": "Any word, such as plan, report or image.",
+    "text": "Text",
+    "createText": "Add text",
+    "note": "What changed",
+    "noteHint": "Optional. Shown in the version history.",
+    "uploadFile": "Upload a file",
+    "uploadVersion": "Upload a new version",
+    "uploading": "Uploading…",
+    "uploadHint": "Up to {size} MB. Uploads count toward your organization's storage.",
+    "versionShort": "v{version}",
+    "version": "Version {version}",
+    "current": "current",
+    "byAgent": "by {name}",
+    "anAgent": "an agent",
+    "archived": "Archived",
+    "active": "Active",
+    "unavailable": "This file can't be shown. It may not exist, or you may not have access.",
+    "back": "All files",
+    "fromGoal": "From a goal",
+    "content": "Content",
+    "download": "Download",
+    "versions": "Versions",
+    "madeByAgent": "Made by an agent",
+    "formerMember": "A former member",
+    "settings": "Settings",
+    "status": "Status",
+    "statusHint": "Archived files are hidden from the list but kept with all their versions.",
+    "saveSettings": "Save settings",
+    "saved": "Saved.",
+    "saveVersion": "Save as new version",
+    "savedVersion": "Saved as a new version.",
+    "changedMeanwhile": "Someone saved a newer version meanwhile. Reload the page and make your change again."
+  },
+  "memory": {
+    "title": "Memory",
+    "intro": "Notes this agent kept from its finished tasks. It is reminded of the most related ones when it starts new work. It keeps up to {max}; the oldest go first.",
+    "empty": "No notes yet.",
+    "forget": "Forget",
+    "forgetAll": "Forget everything",
+    "forgetAllConfirm": "Remove all of this agent's notes? This can't be undone."
   }
 }

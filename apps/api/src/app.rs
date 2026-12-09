@@ -16,7 +16,7 @@ use crate::error::{ApiError, envelope_response};
 use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
-    admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents,
+    admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
     auth as auth_routes, capabilities, connections, credits, departments, health, knowledge, mfa,
     monitoring, objectives, payments, site, tenancy, tools, workflows,
 };
@@ -100,6 +100,7 @@ fn admin_router() -> Router<AppState> {
             get(capabilities::list).post(capabilities::create),
         )
         .route("/capabilities/{capability_id}", put(capabilities::update))
+        .route("/workforce/memory", get(artifacts::admin_memory))
         .route(
             "/department-templates",
             get(departments::admin_list).post(departments::admin_create),
@@ -378,6 +379,43 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             &format!("{T}/workspaces/{{workspace_id}}/objectives/{{objective_id}}/again"),
             post(objectives::again),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/artifacts"),
+            get(artifacts::list).post(artifacts::create_text),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/artifacts/upload"),
+            post(artifacts::upload_new.layer(DefaultBodyLimit::max(artifacts::UPLOAD_BODY_MAX))),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/artifacts/{{artifact_id}}"),
+            get(artifacts::get).put(artifacts::update),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/artifacts/{{artifact_id}}/upload"),
+            post(
+                artifacts::upload_version
+                    .layer(DefaultBodyLimit::max(artifacts::UPLOAD_BODY_MAX)),
+            ),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/artifacts/{{artifact_id}}/versions"),
+            post(artifacts::save_text),
+        )
+        .route(
+            &format!(
+                "{T}/workspaces/{{workspace_id}}/artifacts/{{artifact_id}}/versions/{{version}}/file"
+            ),
+            get(artifacts::download),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/memories"),
+            get(artifacts::memories).delete(artifacts::forget_all),
+        )
+        .route(
+            &format!("{T}/workspaces/{{workspace_id}}/agents/{{agent_id}}/memories/{{memory_id}}"),
+            delete(artifacts::forget_one),
         )
         .route(
             &format!("{T}/department-templates"),

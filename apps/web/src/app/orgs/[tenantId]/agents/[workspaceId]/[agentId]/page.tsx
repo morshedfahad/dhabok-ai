@@ -7,9 +7,10 @@ import { buttonVariants } from "@dhabok/ui/button";
 import { Card } from "@dhabok/ui/card";
 import { pickText } from "@dhabok/ui/localized";
 import { AgentForm, RestoreButton } from "@/components/agents/agent-form";
+import { AgentMemory } from "@/components/agents/agent-memory";
 import { apiGet, loadForPage } from "@/lib/server-api";
 import { getSite } from "@/lib/site";
-import type { AgentOptions, AgentVersionView, AgentView } from "@/lib/types";
+import type { AgentOptions, AgentVersionView, AgentView, MemoryList } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -31,11 +32,13 @@ export default async function AgentPage({ params }: { params: Params }) {
   const format = await getFormatter();
   const base = `/tenants/${tenantId}/workspaces/${workspaceId}/agents/${agentId}`;
   const here = `/orgs/${tenantId}/agents/${workspaceId}/${agentId}`;
-  const [agent, versions, options] = await Promise.all([
+  const [agent, versions, options, memory] = await Promise.all([
     loadForPage<AgentView>(base, here),
     loadForPage<AgentVersionView[]>(`${base}/versions`, here),
     apiGet<AgentOptions>(`/tenants/${tenantId}/agent-options`),
+    apiGet<MemoryList>(`${base}/memories`),
   ]);
+  const tm = await getTranslations("memory");
   if (!agent.ok) {
     return <Alert tone="danger">{t("unavailable")}</Alert>;
   }
@@ -204,6 +207,19 @@ export default async function AgentPage({ params }: { params: Params }) {
           </ol>
         )}
       </section>
+      {memory.ok ? (
+        <section aria-labelledby="memory-title" className="flex max-w-3xl flex-col gap-3">
+          <h2 id="memory-title" className="text-lg font-semibold">
+            {tm("title")}
+          </h2>
+          <AgentMemory
+            tenantId={tenantId}
+            workspaceId={workspaceId}
+            agentId={agentId}
+            list={memory.data}
+          />
+        </section>
+      ) : null}
     </div>
   );
 }

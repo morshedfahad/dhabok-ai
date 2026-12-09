@@ -736,3 +736,62 @@ export interface DepartmentList {
   can_build_team: boolean;
   max_per_workspace: number;
 }
+
+// ---------- AI workforce: artifacts and memory ----------
+
+export interface ArtifactView {
+  id: string;
+  name: string;
+  category: string;
+  media_type: string;
+  is_text: boolean;
+  objective_id: string | null;
+  task_id: string | null;
+  agent_id: string | null;
+  agent_name: string | null;
+  current_version: number;
+  size_bytes: number;
+  status: "active" | "archived";
+  created_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ArtifactVersionView {
+  version: number;
+  size_bytes: number;
+  sha256: string;
+  file_name: string | null;
+  note: string;
+  created_by_name: string | null;
+  by_agent: boolean;
+  created_at: string;
+}
+
+export interface ArtifactDetail {
+  artifact: ArtifactView;
+  /** Newest first. */
+  versions: ArtifactVersionView[];
+  text: string | null;
+  can_manage: boolean;
+  max_file_mb: number;
+}
+
+export interface ArtifactList {
+  artifacts: ArtifactView[];
+  can_manage: boolean;
+  max_file_mb: number;
+}
+
+export interface MemoryView {
+  id: string;
+  content: string;
+  source_task_id: string | null;
+  importance: number;
+  created_at: string;
+}
+
+export interface MemoryList {
+  memories: MemoryView[];
+  max_per_agent: number;
+}

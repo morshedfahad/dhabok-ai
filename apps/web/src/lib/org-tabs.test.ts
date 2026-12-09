@@ -33,5 +33,6 @@ describe("orgTabs", () => {
     const [workforce] = orgTabs("t1", ["module:workforce"]);
     expect(workforce?.match("/orgs/t1/departments")).toBe(true);
     expect(workforce?.match("/orgs/t1/departmentsx")).toBe(false);
+    expect(workforce?.match("/orgs/t1/artifacts/w1/a1")).toBe(true);
   });
 });
