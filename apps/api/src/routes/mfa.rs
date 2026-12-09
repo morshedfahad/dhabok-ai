@@ -15,7 +15,7 @@ use axum::response::{IntoResponse as _, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::auth::{ClientMeta, Limit, RequireSession, auth_state, enforce};
+use crate::auth::{AnySession, ClientMeta, Limit, RequireSession, auth_state, enforce};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -83,7 +83,7 @@ async fn limit_code_checks(
         (status = 401, description = "Not signed in", body = platform_core::ErrorEnvelope)))]
 pub async fn status(
     State(state): State<AppState>,
-    RequireSession(current): RequireSession,
+    AnySession(current): AnySession,
 ) -> Result<Json<MfaStatusView>, ApiError> {
     let auth = auth_state(&state)?;
     let s = auth.mfa.status(current.user.id).await?;
@@ -103,7 +103,7 @@ pub async fn status(
 pub async fn enroll(
     State(state): State<AppState>,
     meta: ClientMeta,
-    RequireSession(current): RequireSession,
+    AnySession(current): AnySession,
 ) -> Result<Json<EnrollmentView>, ApiError> {
     let auth = auth_state(&state)?;
     // Authenticator apps show the site name (Admin Portal settings) as the issuer.
@@ -135,7 +135,7 @@ pub async fn enroll(
 pub async fn confirm(
     State(state): State<AppState>,
     meta: ClientMeta,
-    RequireSession(current): RequireSession,
+    AnySession(current): AnySession,
     Json(body): Json<CodeRequest>,
 ) -> Result<Json<RecoveryCodesView>, ApiError> {
     limit_code_checks(&state, current.user.id, &meta).await?;
@@ -162,13 +162,41 @@ pub async fn confirm(
 pub async fn verify(
     State(state): State<AppState>,
     meta: ClientMeta,
-    RequireSession(current): RequireSession,
+    AnySession(current): AnySession,
     Json(body): Json<CodeRequest>,
 ) -> Result<Response, ApiError> {
     limit_code_checks(&state, current.user.id, &meta).await?;
     let auth = auth_state(&state)?;
     auth.mfa
         .verify(
+            current.user.id,
+            current.session_id,
+            &body.code,
+            &meta.client_info(),
+        )
+        .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Turn two-step verification off. Needs a verified session and a fresh code
+/// from the app (or a recovery code).
+#[utoipa::path(post, path = "/api/v1/auth/mfa/disable", tag = "auth", request_body = CodeRequest,
+    responses(
+        (status = 204, description = "Turned off"),
+        (status = 400, description = "Wrong, reused or expired code", body = platform_core::ErrorEnvelope),
+        (status = 403, description = "This session hasn't passed two-step verification", body = platform_core::ErrorEnvelope),
+        (status = 409, description = "Two-step verification isn't set up", body = platform_core::ErrorEnvelope),
+        (status = 429, description = "Too many attempts", body = platform_core::ErrorEnvelope)))]
+pub async fn disable(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    RequireSession(current): RequireSession,
+    Json(body): Json<CodeRequest>,
+) -> Result<Response, ApiError> {
+    limit_code_checks(&state, current.user.id, &meta).await?;
+    let auth = auth_state(&state)?;
+    auth.mfa
+        .disable(
             current.user.id,
             current.session_id,
             &body.code,

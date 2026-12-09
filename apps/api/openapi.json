@@ -4217,6 +4217,128 @@
         }
       }
     },
+    "/api/v1/auth/email-code": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Email a one-time sign-in code. The answer is the same whether or not the\naddress has an account; someone without one gets a code only when\nsign-up allows them. `403` when signing in with a code is switched off.",
+        "operationId": "send_email_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted; check your email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signing in with a code is switched off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/email-code/sign-in": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign in with the code from the email. Sets the session and CSRF cookies.\nA code works once, for 10 minutes; five wrong tries spend it.",
+        "operationId": "sign_in_with_email_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailCodeSignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong, used or expired code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signing in with a code is switched off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/google/callback": {
       "get": {
         "tags": [
@@ -4329,6 +4451,70 @@
           },
           "401": {
             "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/mfa/disable": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Turn two-step verification off. Needs a verified session and a fresh code\nfrom the app (or a recovery code).",
+        "operationId": "disable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Turned off"
+          },
+          "400": {
+            "description": "Wrong, reused or expired code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This session hasn't passed two-step verification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Two-step verification isn't set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many attempts",
             "content": {
               "application/json": {
                 "schema": {
@@ -13526,6 +13712,47 @@
           }
         }
       },
+      "EmailCodeRequest": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "invitation_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The token from the invitation link the person followed, if any."
+          },
+          "locale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A language that is turned on, for the email and a new account."
+          }
+        }
+      },
+      "EmailCodeSignInRequest": {
+        "type": "object",
+        "required": [
+          "email",
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The 6 digits from the email."
+          },
+          "email": {
+            "type": "string"
+          }
+        }
+      },
       "EmailRequest": {
         "type": "object",
         "required": [
@@ -16748,7 +16975,8 @@
         "type": "object",
         "required": [
           "user",
-          "mfa_verified"
+          "mfa_verified",
+          "mfa_required"
         ],
         "properties": {
           "csrf_token": {
@@ -16757,6 +16985,10 @@
               "null"
             ],
             "description": "The CSRF token to send as `X-CSRF-Token` on state-changing requests.\nAlso set as the readable `dhabok_csrf` cookie. Only returned at sign-in."
+          },
+          "mfa_required": {
+            "type": "boolean",
+            "description": "The account has two-step verification set up and this session hasn't\npassed it: send the person to enter a code before anything else."
           },
           "mfa_verified": {
             "type": "boolean"
@@ -16807,6 +17039,13 @@
           "mode"
         ],
         "properties": {
+          "email_code": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "People may sign in with a code sent by email. Left out: unchanged."
+          },
           "mode": {
             "type": "string",
             "description": "`open` or `invite_only`."
@@ -16817,9 +17056,14 @@
         "type": "object",
         "description": "Who may create an account.",
         "required": [
-          "mode"
+          "mode",
+          "email_code"
         ],
         "properties": {
+          "email_code": {
+            "type": "boolean",
+            "description": "People may sign in with a code sent by email."
+          },
           "mode": {
             "type": "string",
             "description": "`open` (anyone) or `invite_only` (only with a valid invitation for\nthe same email address)."
@@ -16937,7 +17181,8 @@
           "sign_up",
           "brand",
           "logo",
-          "google_sign_in"
+          "google_sign_in",
+          "email_code"
         ],
         "properties": {
           "brand": {
@@ -16946,6 +17191,10 @@
           },
           "default_language": {
             "type": "string"
+          },
+          "email_code": {
+            "type": "boolean",
+            "description": "People may sign in with a code sent by email."
           },
           "google_sign_in": {
             "type": "boolean",

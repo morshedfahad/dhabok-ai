@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { safeNext, signInUrl } from "./safe-next";
+import { safeNext, signInUrl, twoStepUrl } from "./safe-next";
 
 describe("safeNext (open-redirect guard)", () => {
   it("keeps same-site paths", () => {
@@ -34,5 +34,12 @@ describe("safeNext (open-redirect guard)", () => {
   it("builds an encoded sign-in URL", () => {
     expect(signInUrl("/orgs/1?x=1")).toBe("/sign-in?next=%2Forgs%2F1%3Fx%3D1");
     expect(signInUrl("//evil")).toBe("/sign-in?next=%2Forgs");
+  });
+});
+
+describe("twoStepUrl", () => {
+  it("returns to a safe path after two-step verification", () => {
+    expect(twoStepUrl("/orgs/1")).toBe("/two-step?next=%2Forgs%2F1");
+    expect(twoStepUrl("//evil.test")).toBe("/two-step?next=%2Forgs");
   });
 });

@@ -37,6 +37,9 @@ pub enum IdentityError {
     /// Sign-up is invitation-only and no valid invitation was given.
     #[error("sign-up is by invitation only")]
     SignUpClosed,
+    /// That way of signing in is switched off.
+    #[error("sign-in method is switched off")]
+    MethodDisabled,
     #[error("database error")]
     Database(#[from] sqlx::Error),
     #[error("password hashing failed")]

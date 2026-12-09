@@ -410,7 +410,9 @@
     "testUnusable": "The saved settings can't be used: the password can't be decrypted with this server's master key. Enter the password again and save.",
     "resetTitle": "Use the server's own settings",
     "reset": "Switch back",
-    "resetConfirm": "Forget the settings saved here and send email with the server's own settings again?"
+    "resetConfirm": "Forget the settings saved here and send email with the server's own settings again?",
+    "emailCode": "People may sign in with a code sent by email",
+    "emailCodeHint": "Adds \"Email me a code\" to the sign-in page: a 6-digit code that works once for 10 minutes. Someone without an account gets one only when sign-up above allows it. Needs working email settings."
   },
   "languages": {
     "title": "Languages",
@@ -470,12 +472,13 @@
       "password_changed": "Password changed",
       "invitation": "Invitation to an organization",
       "alert": "Monitoring alert",
-      "platform_alert": "Platform alert (staff)"
+      "platform_alert": "Platform alert (staff)",
+      "sign_in_code": "Sign-in code"
     },
     "editTitle": "Edit (starting from version {version})",
     "viewTitle": "Current text",
     "placeholders": "Placeholders",
-    "placeholdersIntro": "These placeholders are replaced in each email. Both bodies must include '{{link}}'.",
+    "placeholdersIntro": "These placeholders are replaced in each email. Both bodies must include '{{link}}' (the sign-in code email: '{{code}}').",
     "subject": "Subject",
     "bodyText": "Plain-text body",
     "bodyHtml": "HTML body",
@@ -618,12 +621,14 @@
     "body_text": {
       "invalid": "Enter the plain-text body (up to 20,000 characters).",
       "unknown_placeholder": "Use only the placeholders listed above.",
-      "missing_link": "Include '{{link}}', or the email is no use to the reader."
+      "missing_link": "Include '{{link}}', or the email is no use to the reader.",
+      "missing_code": "Include '{{code}}', or the reader gets no code."
     },
     "body_html": {
       "invalid": "Enter the HTML body (up to 20,000 characters).",
       "unknown_placeholder": "Use only the placeholders listed above.",
-      "missing_link": "Include '{{link}}', or the email is no use to the reader."
+      "missing_link": "Include '{{link}}', or the email is no use to the reader.",
+      "missing_code": "Include '{{code}}', or the reader gets no code."
     },
     "mode": {
       "invalid": "Choose who can sign up."

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
+import { EmailCodeForm } from "@/components/auth/email-code-form";
 import { GoogleOutcomeAlert, GoogleSignIn } from "@/components/auth/google-sign-in";
 import { SignInForm } from "@/components/auth/sign-in-form";
 import { AuthPanel, Card, PageHeader } from "@dhabok/ui/card";
@@ -36,6 +37,7 @@ export default async function SignInPage({
           <GoogleOutcomeAlert outcome={googleOutcome(params.google)} />
           {site.googleSignIn ? <GoogleSignIn next={next} /> : null}
           <SignInForm next={next} />
+          {site.emailCode ? <EmailCodeForm next={next} /> : null}
         </div>
       </Card>
       <p className="text-text-muted text-center text-sm">

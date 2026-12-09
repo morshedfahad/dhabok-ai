@@ -48,6 +48,11 @@ fn auth_router() -> Router<AppState> {
         .route("/sign-in", post(auth_routes::sign_in))
         .route("/sign-out", post(auth_routes::sign_out))
         .route("/session", get(auth_routes::current_session))
+        .route("/email-code", post(auth_routes::send_email_code))
+        .route(
+            "/email-code/sign-in",
+            post(auth_routes::sign_in_with_email_code),
+        )
         .route("/google/start", get(google_sign_in::start))
         .route("/google/callback", get(google_sign_in::callback))
         .route("/password/forgot", post(auth_routes::forgot_password))
@@ -56,6 +61,7 @@ fn auth_router() -> Router<AppState> {
         .route("/mfa/enroll", post(mfa::enroll))
         .route("/mfa/enroll/confirm", post(mfa::confirm))
         .route("/mfa/verify", post(mfa::verify))
+        .route("/mfa/disable", post(mfa::disable))
 }
 
 /// `/api/v1/admin`: the admin module. Staff only, with two-step verification.

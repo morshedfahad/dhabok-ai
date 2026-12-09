@@ -23,7 +23,7 @@ use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::auth::{ClientMeta, RequireSession, auth_state};
+use crate::auth::{AnySession, ClientMeta, auth_state};
 use crate::error::ApiError;
 use crate::routes::auth::UserView;
 use crate::state::AppState;
@@ -60,7 +60,7 @@ impl FromRequestParts<AppState> for Staff {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let RequireSession(session) = RequireSession::from_request_parts(parts, state).await?;
+        let AnySession(session) = AnySession::from_request_parts(parts, state).await?;
         let auth = auth_state(state)?;
         let mut conn = auth.admin_pool.acquire().await.map_err(db_error)?;
         let access = PlatformAccess::load(&mut conn, session.user.id)

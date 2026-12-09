@@ -103,10 +103,13 @@ impl SignUpMode {
     }
 }
 
-/// The sign-up policy.
+/// The sign-up policy, and the optional ways to sign in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SignUpSettings {
     pub mode: SignUpMode,
+    /// People may sign in with a code sent by email.
+    #[serde(default)]
+    pub email_code: bool,
 }
 
 /// The sign-up policy, or open sign-up when none is saved.

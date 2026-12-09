@@ -11,8 +11,19 @@ import { type FormEvent, useState } from "react";
 
 const modes = ["open", "invite_only"] as const;
 
-/** Who may create an account: anyone, or only people with an invitation. */
-export function SignUpForm({ mode, canManage }: { mode: string; canManage: boolean }) {
+/**
+ * Who may create an account (anyone, or only people with an invitation), and
+ * whether people may sign in with a code sent by email.
+ */
+export function SignUpForm({
+  mode,
+  emailCode,
+  canManage,
+}: {
+  mode: string;
+  emailCode: boolean;
+  canManage: boolean;
+}) {
   const t = useTranslations("settings");
   const router = useRouter();
   const form = useApiForm();
@@ -21,8 +32,13 @@ export function SignUpForm({ mode, canManage }: { mode: string; canManage: boole
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaved(false);
-    const value = new FormData(event.currentTarget).get("mode");
-    const ok = await form.submit(() => apiCall("PUT", "/admin/settings/sign-up", { mode: value }));
+    const data = new FormData(event.currentTarget);
+    const ok = await form.submit(() =>
+      apiCall("PUT", "/admin/settings/sign-up", {
+        mode: data.get("mode"),
+        email_code: data.get("email-code") === "on",
+      }),
+    );
     if (ok) {
       setSaved(true);
       router.refresh();
@@ -50,6 +66,18 @@ export function SignUpForm({ mode, canManage }: { mode: string; canManage: boole
             </span>
           </label>
         ))}
+        <label className="mt-2 flex items-start gap-3">
+          <input
+            type="checkbox"
+            name="email-code"
+            defaultChecked={emailCode}
+            className="mt-1 size-4 accent-[var(--color-primary)]"
+          />
+          <span className="flex flex-col">
+            <span className="font-medium">{t("emailCode")}</span>
+            <span className="text-text-muted text-sm">{t("emailCodeHint")}</span>
+          </span>
+        </label>
       </fieldset>
       {canManage ? (
         <div>

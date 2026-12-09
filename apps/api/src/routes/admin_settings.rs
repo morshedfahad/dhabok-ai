@@ -313,6 +313,9 @@ pub async fn publish_template(
 pub struct SignUpRequest {
     /// `open` or `invite_only`.
     pub mode: String,
+    /// People may sign in with a code sent by email. Left out: unchanged.
+    #[serde(default)]
+    pub email_code: Option<bool>,
 }
 
 /// Choose who may create an account. Needs `admin.settings.manage`.
@@ -328,8 +331,14 @@ pub async fn update_sign_up(
     Json(body): Json<SignUpRequest>,
 ) -> Result<Response, ApiError> {
     let mut tx = admin_tx(&state).await?;
-    admin::settings::update_sign_up(&mut tx, &staff.access, &body.mode, &request_meta(&meta))
-        .await?;
+    admin::settings::update_sign_up(
+        &mut tx,
+        &staff.access,
+        &body.mode,
+        body.email_code,
+        &request_meta(&meta),
+    )
+    .await?;
     tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

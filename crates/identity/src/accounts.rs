@@ -8,7 +8,9 @@
 use std::time::Duration;
 
 use serde_json::json;
+use sha2::{Digest as _, Sha256};
 use sqlx::{PgConnection, PgPool, Row as _};
+use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 
 use crate::email::{self, templates};
@@ -63,6 +65,16 @@ pub struct GoogleSignIn {
     /// May be empty.
     pub name: String,
     /// A language that is turned on, for a new account.
+    pub locale: Option<String>,
+    /// The invitation token from the link the person followed, if any.
+    pub invitation_token: Option<String>,
+}
+
+/// Asking for a sign-in code by email.
+#[derive(Clone, Debug)]
+pub struct EmailCodeRequest {
+    pub email: String,
+    /// A language that is turned on, for the email and a new account.
     pub locale: Option<String>,
     /// The invitation token from the link the person followed, if any.
     pub invitation_token: Option<String>,
@@ -500,15 +512,7 @@ impl Accounts {
         let user_id = if let Some(id) = by_subject {
             id
         } else if let Some(existing) = find_user_by_email(&mut tx, &email).await? {
-            if !existing.email_verified {
-                sqlx::query(
-                    "DELETE FROM user_identities WHERE user_id = $1 AND provider = 'password'",
-                )
-                .bind(existing.id)
-                .execute(&mut *tx)
-                .await?;
-                session::revoke_all(&mut tx, existing.id, None).await?;
-            }
+            take_over_if_unverified(&mut tx, &existing).await?;
             sqlx::query(
                 "INSERT INTO user_identities (id, user_id, provider, provider_subject)
                  VALUES ($1, $2, 'google', $3)
@@ -523,16 +527,31 @@ impl Accounts {
             linked = true;
             existing.id
         } else {
-            self.create_google_account(&mut tx, &email, &input).await?
+            let mode = settings::sign_up(&self.pool)
+                .await
+                .map_err(settings_error)?
+                .mode;
+            if mode == settings::SignUpMode::InviteOnly
+                && !self
+                    .has_pending_invitation(&email, input.invitation_token.as_deref())
+                    .await?
+            {
+                return Err(IdentityError::SignUpClosed);
+            }
+            let locale = self.locale_or_default(input.locale.as_deref()).await?;
+            let user_id = create_verified_user(&mut tx, &email, &input.name, &locale).await?;
+            sqlx::query(
+                "INSERT INTO user_identities (id, user_id, provider, provider_subject)
+                 VALUES ($1, $2, 'google', $3)",
+            )
+            .bind(Uuid::now_v7())
+            .bind(user_id)
+            .bind(&input.subject)
+            .execute(&mut *tx)
+            .await?;
+            user_id
         };
-        // Google vouches for the address.
-        sqlx::query(
-            "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
-              WHERE id = $1",
-        )
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
+        mark_verified(&mut tx, user_id).await?;
         tx.commit().await?;
         if linked {
             security::record(
@@ -544,21 +563,198 @@ impl Accounts {
             )
             .await;
         }
+        self.start_session(user_id, client, actions::GOOGLE_SIGN_IN)
+            .await
+    }
 
+    /// Emails a one-time sign-in code, when signing in with a code is on.
+    /// Someone without an account gets a code only if sign-up allows them
+    /// (open, or a valid invitation). Always `Ok` for a well-formed email,
+    /// so the answer never shows whether an account exists.
+    ///
+    /// # Errors
+    /// `MethodDisabled` when codes are off; a validation error for a
+    /// malformed email; database errors.
+    pub async fn send_sign_in_code(&self, input: EmailCodeRequest) -> Result<(), IdentityError> {
+        let email =
+            normalize_email(&input.email).ok_or(IdentityError::field("email", "invalid"))?;
+        let policy = settings::sign_up(&self.pool)
+            .await
+            .map_err(settings_error)?;
+        if !policy.email_code {
+            return Err(IdentityError::MethodDisabled);
+        }
+        let mut tx = self.pool.begin().await?;
+        let existing = find_user_by_email(&mut tx, &email).await?;
+        let (send_to, may_create, locale) = match &existing {
+            Some(user) => {
+                let active: bool =
+                    sqlx::query_scalar("SELECT status = 'active' FROM users WHERE id = $1")
+                        .bind(user.id)
+                        .fetch_one(&mut *tx)
+                        .await?;
+                (active, false, user.locale.clone())
+            }
+            None => {
+                let allowed = policy.mode == settings::SignUpMode::Open
+                    || self
+                        .has_pending_invitation(&email, input.invitation_token.as_deref())
+                        .await?;
+                let locale = self.locale_or_default(input.locale.as_deref()).await?;
+                (allowed, allowed, locale)
+            }
+        };
+        if !send_to {
+            tx.commit().await?;
+            return Ok(());
+        }
+        // Only the newest code works.
+        sqlx::query(
+            "UPDATE sign_in_codes SET used_at = now() WHERE email = $1::citext AND used_at IS NULL",
+        )
+        .bind(&email)
+        .execute(&mut *tx)
+        .await?;
+        let code = new_code();
+        sqlx::query(
+            "INSERT INTO sign_in_codes (id, email, code_hash, may_create, locale, expires_at)
+             VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
+        )
+        .bind(Uuid::now_v7())
+        .bind(&email)
+        .bind(code_hash(&email, &code))
+        .bind(may_create)
+        .bind(&locale)
+        .bind(CODE_TTL.as_secs_f64())
+        .execute(&mut *tx)
+        .await?;
+        email::enqueue_system(
+            &mut tx,
+            existing.as_ref().map(|u| u.id),
+            templates::SIGN_IN_CODE,
+            &locale,
+            &email,
+            json!({
+                "code": code,
+                "expires_minutes": (CODE_TTL.as_secs() / 60).to_string(),
+            }),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Signs in with the newest code emailed to `raw_email`, creating the
+    /// account when the code allows it. A code works once, until it
+    /// expires; five wrong tries spend it. The code proves the person reads
+    /// that inbox, so an account whose email was never verified also loses
+    /// its password and sessions (as with Google).
+    ///
+    /// # Errors
+    /// `MethodDisabled` when codes are off; `InvalidCredentials` for a
+    /// wrong, used or expired code, or a disabled account.
+    pub async fn sign_in_with_code(
+        &self,
+        raw_email: &str,
+        code: &str,
+        client: &ClientInfo,
+    ) -> Result<(IssuedSession, CurrentUser), IdentityError> {
+        if !settings::sign_up(&self.pool)
+            .await
+            .map_err(settings_error)?
+            .email_code
+        {
+            return Err(IdentityError::MethodDisabled);
+        }
+        let code = code.trim();
+        let (Some(email), true) = (
+            normalize_email(raw_email),
+            code.len() == CODE_DIGITS && code.chars().all(|c| c.is_ascii_digit()),
+        ) else {
+            return Err(IdentityError::InvalidCredentials);
+        };
+        let mut tx = self.pool.begin().await?;
+        let row = sqlx::query(
+            "SELECT id, code_hash, attempts, may_create, locale FROM sign_in_codes
+              WHERE email = $1::citext AND used_at IS NULL AND expires_at > now()
+              ORDER BY created_at DESC LIMIT 1
+              FOR UPDATE",
+        )
+        .bind(&email)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else {
+            tx.commit().await?;
+            security::record(&self.pool, None, actions::EMAIL_CODE_SIGN_IN, false, client).await;
+            return Err(IdentityError::InvalidCredentials);
+        };
+        let code_id: Uuid = row.try_get("id")?;
+        let stored: Vec<u8> = row.try_get("code_hash")?;
+        let right: bool = code_hash(&email, code).ct_eq(&stored).into();
+        if !right {
+            sqlx::query(
+                "UPDATE sign_in_codes
+                    SET attempts = attempts + 1,
+                        used_at = CASE WHEN attempts + 1 >= $2 THEN now() END
+                  WHERE id = $1",
+            )
+            .bind(code_id)
+            .bind(CODE_MAX_ATTEMPTS)
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            security::record(&self.pool, None, actions::EMAIL_CODE_SIGN_IN, false, client).await;
+            return Err(IdentityError::InvalidCredentials);
+        }
+        sqlx::query("UPDATE sign_in_codes SET used_at = now() WHERE id = $1")
+            .bind(code_id)
+            .execute(&mut *tx)
+            .await?;
+        let user_id = if let Some(existing) = find_user_by_email(&mut tx, &email).await? {
+            take_over_if_unverified(&mut tx, &existing).await?;
+            existing.id
+        } else if row.try_get::<bool, _>("may_create")? {
+            let locale = row
+                .try_get::<Option<String>, _>("locale")?
+                .unwrap_or_else(|| "en".to_owned());
+            create_verified_user(&mut tx, &email, "", &locale).await?
+        } else {
+            tx.commit().await?;
+            return Err(IdentityError::InvalidCredentials);
+        };
+        mark_verified(&mut tx, user_id).await?;
+        tx.commit().await?;
+        self.start_session(user_id, client, actions::EMAIL_CODE_SIGN_IN)
+            .await
+    }
+
+    /// A language that is turned on: the requested one, else the default.
+    async fn locale_or_default(&self, requested: Option<&str>) -> Result<String, IdentityError> {
+        let languages = settings::enabled_languages(&self.pool)
+            .await
+            .map_err(settings_error)?;
+        Ok(languages
+            .iter()
+            .find(|l| requested == Some(l.code.as_str()))
+            .or_else(|| languages.iter().find(|l| l.is_default))
+            .or_else(|| languages.first())
+            .map_or_else(|| "en".to_owned(), |l| l.code.clone()))
+    }
+
+    /// Opens a session for an active account and records how it signed in.
+    async fn start_session(
+        &self,
+        user_id: Uuid,
+        client: &ClientInfo,
+        action: &str,
+    ) -> Result<(IssuedSession, CurrentUser), IdentityError> {
         let active: bool = sqlx::query_scalar("SELECT status = 'active' FROM users WHERE id = $1")
             .bind(user_id)
             .fetch_optional(&self.pool)
             .await?
             .unwrap_or(false);
         if !active {
-            security::record(
-                &self.pool,
-                Some(user_id),
-                actions::GOOGLE_SIGN_IN,
-                false,
-                client,
-            )
-            .await;
+            security::record(&self.pool, Some(user_id), action, false, client).await;
             return Err(IdentityError::InvalidCredentials);
         }
         let user = session::load_user(&self.pool, user_id)
@@ -573,69 +769,9 @@ impl Accounts {
             self.config.sessions,
         )
         .await?;
-        security::record(
-            &self.pool,
-            Some(user_id),
-            actions::GOOGLE_SIGN_IN,
-            true,
-            client,
-        )
-        .await;
-        tracing::info!(user_id = %user_id, session_id = %issued.session_id, "signed in with Google");
+        security::record(&self.pool, Some(user_id), action, true, client).await;
+        tracing::info!(user_id = %user_id, session_id = %issued.session_id, action, "signed in");
         Ok((issued, user))
-    }
-
-    async fn create_google_account(
-        &self,
-        tx: &mut PgConnection,
-        email: &str,
-        input: &GoogleSignIn,
-    ) -> Result<Uuid, IdentityError> {
-        let mode = settings::sign_up(&self.pool)
-            .await
-            .map_err(settings_error)?
-            .mode;
-        if mode == settings::SignUpMode::InviteOnly
-            && !self
-                .has_pending_invitation(email, input.invitation_token.as_deref())
-                .await?
-        {
-            return Err(IdentityError::SignUpClosed);
-        }
-        let languages = settings::enabled_languages(&self.pool)
-            .await
-            .map_err(settings_error)?;
-        let locale = languages
-            .iter()
-            .find(|l| input.locale.as_deref() == Some(l.code.as_str()))
-            .or_else(|| languages.iter().find(|l| l.is_default))
-            .or_else(|| languages.first())
-            .map_or_else(|| "en".to_owned(), |l| l.code.clone());
-        let display_name = validate_display_name(&input.name)
-            .or_else(|| validate_display_name(email.split('@').next().unwrap_or_default()))
-            .unwrap_or_else(|| "User".to_owned());
-        let user_id = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO users (id, email, display_name, locale, email_verified_at)
-             VALUES ($1, $2, $3, $4, now())",
-        )
-        .bind(user_id)
-        .bind(email)
-        .bind(&display_name)
-        .bind(&locale)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "INSERT INTO user_identities (id, user_id, provider, provider_subject)
-             VALUES ($1, $2, 'google', $3)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(user_id)
-        .bind(&input.subject)
-        .execute(&mut *tx)
-        .await?;
-        tracing::info!(user_id = %user_id, "account created with Google");
-        Ok(user_id)
     }
 
     /// Queues a reset email if the account exists. Always `Ok` for a
@@ -768,6 +904,84 @@ impl Accounts {
         security::record(&self.pool, Some(user_id), actions::SIGN_OUT, true, client).await;
         Ok(())
     }
+}
+
+/// Digits in an emailed sign-in code.
+pub const CODE_DIGITS: usize = 6;
+/// How long an emailed sign-in code works.
+pub const CODE_TTL: Duration = Duration::from_secs(10 * 60);
+/// Wrong tries before a code is spent.
+pub const CODE_MAX_ATTEMPTS: i32 = 5;
+
+fn new_code() -> String {
+    // Uniform over 000000..=999999.
+    let n = rand::random_range(0..1_000_000_u32);
+    format!("{n:06}")
+}
+
+/// Bound to the address, so a code for one inbox says nothing about another.
+fn code_hash(email: &str, code: &str) -> Vec<u8> {
+    let mut h = Sha256::new();
+    h.update(b"dhabok-sign-in-code\0");
+    h.update(email.to_lowercase().as_bytes());
+    h.update(b"\0");
+    h.update(code.as_bytes());
+    h.finalize().to_vec()
+}
+
+/// When someone proves they own an address (Google, an emailed code) that an
+/// account claims but never verified: drop that account's password and
+/// sessions, which whoever made it may know.
+async fn take_over_if_unverified(
+    conn: &mut PgConnection,
+    user: &CurrentUser,
+) -> Result<(), IdentityError> {
+    if user.email_verified {
+        return Ok(());
+    }
+    sqlx::query("DELETE FROM user_identities WHERE user_id = $1 AND provider = 'password'")
+        .bind(user.id)
+        .execute(&mut *conn)
+        .await?;
+    session::revoke_all(conn, user.id, None).await?;
+    Ok(())
+}
+
+async fn mark_verified(conn: &mut PgConnection, user_id: Uuid) -> Result<(), IdentityError> {
+    sqlx::query(
+        "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(user_id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// A new account whose address is already proven. The name falls back to
+/// the part of the address before `@`.
+async fn create_verified_user(
+    conn: &mut PgConnection,
+    email: &str,
+    name: &str,
+    locale: &str,
+) -> Result<Uuid, IdentityError> {
+    let display_name = validate_display_name(name)
+        .or_else(|| validate_display_name(email.split('@').next().unwrap_or_default()))
+        .unwrap_or_else(|| "User".to_owned());
+    let user_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO users (id, email, display_name, locale, email_verified_at)
+         VALUES ($1, $2, $3, $4, now())",
+    )
+    .bind(user_id)
+    .bind(email)
+    .bind(&display_name)
+    .bind(locale)
+    .execute(conn)
+    .await?;
+    tracing::info!(user_id = %user_id, "account created with a proven address");
+    Ok(user_id)
 }
 
 async fn find_user_by_email(

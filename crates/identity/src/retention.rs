@@ -19,7 +19,8 @@ pub struct Purged {
 
 /// Removes, in batches:
 /// - sessions that expired or were revoked more than 30 days ago;
-/// - verification and reset tokens that expired or were used more than 7 days ago;
+/// - verification and reset tokens, and emailed sign-in codes, that expired
+///   or were used more than 7 days ago (counted together as `tokens`);
 /// - sent or failed emails older than 30 days (their links are already cleared).
 ///
 /// # Errors
@@ -46,7 +47,18 @@ pub async fn purge_expired(pool: &PgPool) -> Result<Purged, sqlx::Error> {
     .bind(BATCH)
     .execute(pool)
     .await?
-    .rows_affected();
+    .rows_affected()
+        + sqlx::query(
+            "DELETE FROM sign_in_codes WHERE id IN (
+                 SELECT id FROM sign_in_codes
+                  WHERE expires_at < now() - interval '7 days'
+                     OR used_at < now() - interval '7 days'
+                  LIMIT $1)",
+        )
+        .bind(BATCH)
+        .execute(pool)
+        .await?
+        .rows_affected();
     let emails = sqlx::query(
         "DELETE FROM system_email_outbox WHERE id IN (
              SELECT id FROM system_email_outbox

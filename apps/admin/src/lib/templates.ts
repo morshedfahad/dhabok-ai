@@ -7,6 +7,7 @@ export const templateKeys = [
   "invitation",
   "alert",
   "platform_alert",
+  "sign_in_code",
 ] as const;
 
 /** Template names and languages are plain identifiers in URLs. */

@@ -1351,7 +1351,7 @@ async fn admin_settings_and_email_templates() {
     // Templates: newest versions use {{site_name}} (migration 008).
     let (s, _, list) = h.send(get("/api/v1/admin/email-templates", &owner)).await;
     assert_eq!(s, StatusCode::OK, "{list}");
-    assert_eq!(list.as_array().map(Vec::len), Some(14));
+    assert_eq!(list.as_array().map(Vec::len), Some(16));
     let path = "/api/v1/admin/email-templates/verify_email/en";
     let (_, _, detail) = h.send(get(path, &owner)).await;
     let latest = detail["versions"][0]["version"]
@@ -8237,5 +8237,275 @@ async fn people_sign_in_with_google() {
     .await
     .unwrap_or_else(|e| panic!("{e}"));
     assert!(events >= 6, "{events}");
+    h.drop().await;
+}
+
+// ---------- signing in with an emailed code ----------
+
+impl Harness {
+    /// Sends due emails; returns the 6-digit code in the last one to `to`.
+    async fn last_code_to(&self, to: &str) -> Option<String> {
+        identity::email::process_due(&self.pool, &self.mail, 50)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+        let mails = self.mail.0.lock().map(|v| v.clone()).unwrap_or_default();
+        let six = |m: &OutgoingMail| {
+            m.text_body
+                .split_whitespace()
+                .find(|w| w.len() == 6 && w.chars().all(|c| c.is_ascii_digit()))
+                .map(str::to_owned)
+        };
+        mails.iter().rev().filter(|m| m.to == to).find_map(six)
+    }
+
+    async fn code_sign_in(&self, email: &str, code: &str) -> (StatusCode, Option<String>, Value) {
+        let (s, headers, body) = self
+            .post(
+                "/api/v1/auth/email-code/sign-in",
+                json!({ "email": email, "code": code }),
+            )
+            .await;
+        (s, cookie_value(&headers, "dhabok_session"), body)
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn people_sign_in_with_an_emailed_code() {
+    let h = Harness::new().await;
+    let ask = |email: &str| {
+        h.post(
+            "/api/v1/auth/email-code",
+            json!({ "email": email, "locale": "bn-BD" }),
+        )
+    };
+    // Off until staff switch it on.
+    let (s, _, _) = ask("new@example.com").await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let set_sign_up = |mode: &'static str, email_code: bool| {
+        authed(
+            "PUT",
+            "/api/v1/admin/settings/sign-up",
+            Some(json!({ "mode": mode, "email_code": email_code })),
+            &staff,
+            Some(&staff_csrf),
+        )
+    };
+    let (s, _, b) = h.send(set_sign_up("open", true)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+    let (_, _, settings) = h.send(get("/api/v1/admin/settings", &staff)).await;
+    assert_eq!(settings["sign_up"]["email_code"], true);
+
+    // A new person: the code makes a verified account in their language.
+    let (s, _, _) = ask("new@example.com").await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let code = h
+        .last_code_to("new@example.com")
+        .await
+        .unwrap_or_else(|| panic!("no code"));
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    let (s, session, _) = h.code_sign_in("new@example.com", wrong).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    assert!(session.is_none());
+    let (s, session, body) = h.code_sign_in("new@example.com", &code).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["email_verified"], true);
+    assert_eq!(body["user"]["locale"], "bn-BD");
+    assert_eq!(body["user"]["display_name"], "new");
+    assert_eq!(body["mfa_required"], false);
+    let (s, _, _) = h
+        .send(get("/api/v1/tenants", &session.unwrap_or_default()))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    // A code works once.
+    let (s, _, _) = h.code_sign_in("new@example.com", &code).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // Five wrong tries spend a code, even the right one after (another
+    // address: each address has its own limit on checks).
+    ask("spent@example.com").await;
+    let code = h
+        .last_code_to("spent@example.com")
+        .await
+        .unwrap_or_default();
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    for _ in 0..5 {
+        let (s, _, _) = h.code_sign_in("spent@example.com", wrong).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+    let (s, _, _) = h.code_sign_in("spent@example.com", &code).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // Only the newest code works.
+    ask("newest@example.com").await;
+    let first = h
+        .last_code_to("newest@example.com")
+        .await
+        .unwrap_or_default();
+    ask("newest@example.com").await;
+    let second = h
+        .last_code_to("newest@example.com")
+        .await
+        .unwrap_or_default();
+    if first != second {
+        let (s, _, _) = h.code_sign_in("newest@example.com", &first).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+    let (s, _, _) = h.code_sign_in("newest@example.com", &second).await;
+    assert_eq!(s, StatusCode::OK);
+
+    // A verified account keeps its password.
+    h.signed_in("alice@example.com").await;
+    ask("alice@example.com").await;
+    let code = h
+        .last_code_to("alice@example.com")
+        .await
+        .unwrap_or_default();
+    let (s, _, _) = h.code_sign_in("alice@example.com", &code).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = h
+        .post(
+            "/api/v1/auth/sign-in",
+            json!({ "email": "alice@example.com", "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // An account nobody verified: the inbox owner takes it over.
+    h.post("/api/v1/auth/sign-up", sign_up_body("victim@example.com"))
+        .await;
+    ask("victim@example.com").await;
+    let code = h
+        .last_code_to("victim@example.com")
+        .await
+        .unwrap_or_default();
+    let (s, _, _) = h.code_sign_in("victim@example.com", &code).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = h
+        .post(
+            "/api/v1/auth/sign-in",
+            json!({ "email": "victim@example.com", "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // Invitation-only: no code for a stranger, the same answer as for anyone.
+    let (s, _, _) = h.send(set_sign_up("invite_only", true)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _, _) = ask("stranger@example.com").await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    assert!(h.last_code_to("stranger@example.com").await.is_none());
+    // Changing the sign-up mode alone keeps codes on.
+    let (s, _, _) = h
+        .send(authed(
+            "PUT",
+            "/api/v1/admin/settings/sign-up",
+            Some(json!({ "mode": "open" })),
+            &staff,
+            Some(&staff_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, site) = h
+        .send(
+            Request::get("/api/v1/site")
+                .body(Body::empty())
+                .unwrap_or_default(),
+        )
+        .await;
+    assert_eq!(site["email_code"], true);
+
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM security_events WHERE action = 'auth.email_code_sign_in' AND outcome = 'success'",
+    )
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(events, 4, "new, newest, alice, victim");
+    h.drop().await;
+}
+
+// ---------- two-step verification for everyone ----------
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn customers_with_two_step_must_pass_it() {
+    let h = Harness::new().await;
+    let (session, csrf) = h.signed_in("rahim@example.com").await;
+    let (s, _, me) = h.send(get("/api/v1/auth/session", &session)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(me["mfa_required"], false);
+    let (secret, recovery) = h.enroll(&session, &csrf).await;
+    // The session that set it up is verified.
+    let (s, _, _) = h.send(get("/api/v1/tenants", &session)).await;
+    assert_eq!(s, StatusCode::OK);
+
+    // A new sign-in must pass two-step before anything else.
+    let (s, headers, body) = h
+        .post(
+            "/api/v1/auth/sign-in",
+            json!({ "email": "rahim@example.com", "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(body["mfa_required"], true);
+    let fresh = cookie_value(&headers, "dhabok_session").unwrap_or_default();
+    let fresh_csrf = body["csrf_token"].as_str().unwrap_or_default().to_owned();
+    let (s, _, err) = h.send(get("/api/v1/tenants", &fresh)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(err["error"]["code"], "mfa_required");
+    let (s, _, me) = h.send(get("/api/v1/auth/session", &fresh)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(me["mfa_required"], true);
+    let (s, _, _) = h
+        .send(authed(
+            "POST",
+            "/api/v1/auth/mfa/verify",
+            Some(json!({ "code": totp(&secret, 1) })),
+            &fresh,
+            Some(&fresh_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _, _) = h.send(get("/api/v1/tenants", &fresh)).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, _, me) = h.send(get("/api/v1/auth/session", &fresh)).await;
+    assert_eq!(me["mfa_required"], false);
+
+    // Turning it off needs a valid code; then sign-ins go straight in.
+    let (s, _, _) = h
+        .send(authed(
+            "POST",
+            "/api/v1/auth/mfa/disable",
+            Some(json!({ "code": "000000" })),
+            &fresh,
+            Some(&fresh_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _, b) = h
+        .send(authed(
+            "POST",
+            "/api/v1/auth/mfa/disable",
+            Some(json!({ "code": recovery[0] })),
+            &fresh,
+            Some(&fresh_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+    let (_, _, status) = h.send(get("/api/v1/auth/mfa", &fresh)).await;
+    assert_eq!(status["enrolled"], false);
+    let (_, _, body) = h
+        .post(
+            "/api/v1/auth/sign-in",
+            json!({ "email": "rahim@example.com", "password": PASSWORD }),
+        )
+        .await;
+    assert_eq!(body["mfa_required"], false);
     h.drop().await;
 }

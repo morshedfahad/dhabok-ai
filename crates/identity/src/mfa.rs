@@ -38,6 +38,7 @@ pub mod actions {
     pub const VERIFIED: &str = "mfa.verified";
     pub const RECOVERY_CODE_USED: &str = "mfa.recovery_code_used";
     pub const FAILED: &str = "mfa.failed";
+    pub const DISABLED: &str = "mfa.disabled";
 }
 
 // ---------- pure helpers ----------
@@ -428,6 +429,34 @@ impl Mfa {
         mark_session(&mut tx, session_id, user_id).await?;
         tx.commit().await?;
         security::record(&self.pool, Some(user_id), action, true, client).await;
+        Ok(())
+    }
+
+    /// Turns two-step verification off, after a fresh code from the app (or
+    /// a recovery code): removes the authenticator and the recovery codes.
+    /// Platform staff will be asked to set it up again for the Admin Portal.
+    ///
+    /// # Errors
+    /// As [`Self::verify`].
+    pub async fn disable(
+        &self,
+        user_id: Uuid,
+        session_id: Uuid,
+        code: &str,
+        client: &ClientInfo,
+    ) -> Result<(), IdentityError> {
+        self.verify(user_id, session_id, code, client).await?;
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM mfa_recovery_codes WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM user_mfa_totp WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        security::record(&self.pool, Some(user_id), actions::DISABLED, true, client).await;
         Ok(())
     }
 }
