@@ -7431,6 +7431,61 @@ async fn departments_build_teams_and_org_charts() {
     let (bob, _) = h.signed_in("bob@example.com").await;
     let (s, _, _) = h.send(get(&format!("{base}/departments"), &bob)).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Staff limits apply to organizations; staff see numbers, not content.
+    let (s, _, limits) = h
+        .send(admin("GET", "/api/v1/admin/workforce/settings", None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{limits}");
+    assert_eq!(limits["max_parallel_tasks_per_org"], 2);
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/workforce/settings",
+            Some(
+                json!({ "max_objectives_per_day_per_org": 1, "max_planning_per_org": 3,
+                         "max_parallel_tasks_per_org": 0 }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/workforce/settings",
+            Some(
+                json!({ "max_objectives_per_day_per_org": 1, "max_planning_per_org": 3,
+                         "max_parallel_tasks_per_org": 4 }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let goal = || {
+        as_alice(
+            "POST",
+            &format!("{base}/objectives"),
+            Some(json!({ "goal": "Plan the spring intake" })),
+        )
+    };
+    let (s, _, b) = h.send(goal()).await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    let (s, _, b) = h.send(goal()).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    assert!(b.to_string().contains("daily_objective_limit"), "{b}");
+    let (s, _, rt) = h
+        .send(admin("GET", "/api/v1/admin/workforce/runtime", None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{rt}");
+    assert_eq!(rt["objectives_by_status"]["planning"], 1, "{rt}");
+    assert!(rt["top_orgs"][0]["name"].is_string(), "{rt}");
+    assert!(
+        !rt.to_string().contains("spring intake"),
+        "no content: {rt}"
+    );
+    let (s, _, mem) = h
+        .send(admin("GET", "/api/v1/admin/workforce/memory", None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{mem}");
     h.drop().await;
 }
 

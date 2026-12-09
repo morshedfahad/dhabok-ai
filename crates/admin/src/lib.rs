@@ -37,6 +37,7 @@ pub mod tools;
 pub mod users;
 pub mod workflow_templates;
 pub mod workflows;
+pub mod workforce;
 
 pub use access::{AdminPermission, PlatformAccess};
 pub use error::AdminError;

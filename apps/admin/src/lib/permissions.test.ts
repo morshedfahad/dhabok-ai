@@ -28,6 +28,7 @@ describe("admin menu", () => {
       "tools",
       "capabilities",
       "departmentTemplates",
+      "workforce",
       "knowledge",
       "workflows",
       "settings",

@@ -27,6 +27,17 @@ use crate::modules::keys;
 
 /// Tasks of one organization running at once.
 pub const TENANT_CAP: i32 = 2;
+
+/// Tasks one organization may have running at once (Admin Portal → AI
+/// Workforce; [`TENANT_CAP`] when unset).
+///
+/// # Errors
+/// Database errors.
+pub async fn tenant_cap(pool: &PgPool) -> Result<i32, TenancyError> {
+    let mut conn = pool.acquire().await?;
+    let l = crate::objectives::limits(&mut conn).await?;
+    Ok(i32::try_from(l.max_parallel_tasks_per_org.clamp(1, 20)).unwrap_or(TENANT_CAP))
+}
 /// Longest stored task output (characters).
 pub const OUTPUT_MAX: usize = 50_000;
 /// How much of each earlier task's result a task is given (characters).
