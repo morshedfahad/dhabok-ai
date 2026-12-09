@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use admin::branding::BrandingView;
+use admin::branding::{BrandColorsInput, BrandingView};
 use admin::languages::LanguageView;
 use admin::settings::{EmailUpdate, PasswordChange, SettingsView, TestEmailResult};
 use admin::templates::{TemplateDetail, TemplateDraft, TemplatePreview, TemplateSummary};
@@ -412,36 +412,23 @@ pub async fn get_branding(
     Ok(Json(admin::branding::get(&mut conn, &staff.access).await?))
 }
 
-#[derive(Debug, Deserialize, ToSchema)]
-pub struct ColorsRequest {
-    /// `#rrggbb` for light mode; empty or missing for the built-in colour.
-    pub primary_light: Option<String>,
-    /// `#rrggbb` for dark mode; empty or missing for the built-in colour.
-    pub primary_dark: Option<String>,
-}
-
-/// Save the brand colours. Each must be readable on the page and card
-/// backgrounds of its theme (WCAG AA). Needs `admin.settings.manage`.
-#[utoipa::path(put, path = "/api/v1/admin/branding/colors", tag = "admin", request_body = ColorsRequest,
+/// Save all brand colours at once; empty or missing means the built-in
+/// colour. Backgrounds must keep every text readable, buttons and links must
+/// be readable on the backgrounds (WCAG AA), and icon parts must stand out
+/// from each other. Needs `admin.settings.manage`.
+#[utoipa::path(put, path = "/api/v1/admin/branding/colors", tag = "admin", request_body = BrandColorsInput,
     responses(
         (status = 204, description = "Saved"),
         (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),
-        (status = 422, description = "`invalid` or `low_contrast`", body = platform_core::ErrorEnvelope)))]
+        (status = 422, description = "`invalid` or `low_contrast`, naming the field", body = platform_core::ErrorEnvelope)))]
 pub async fn update_colors(
     State(state): State<AppState>,
     meta: ClientMeta,
     staff: Staff,
-    Json(body): Json<ColorsRequest>,
+    Json(body): Json<BrandColorsInput>,
 ) -> Result<Response, ApiError> {
     let mut tx = admin_tx(&state).await?;
-    admin::branding::update_colors(
-        &mut tx,
-        &staff.access,
-        body.primary_light.as_deref(),
-        body.primary_dark.as_deref(),
-        &request_meta(&meta),
-    )
-    .await?;
+    admin::branding::update_colors(&mut tx, &staff.access, &body, &request_meta(&meta)).await?;
     tx.commit().await.map_err(db_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
@@ -451,11 +438,13 @@ fn variant(value: &str) -> Result<settings::branding::LogoVariant, ApiError> {
         .ok_or_else(|| ApiError::new(platform_core::ErrorCode::NotFound))
 }
 
-/// Upload a logo: the request body is the file itself, with its
-/// `Content-Type` (`image/png`, `image/webp` or `image/svg+xml`), up to
-/// 256 KB. Needs `admin.settings.manage`.
+/// Upload a brand image: the request body is the file itself, with its
+/// `Content-Type`. Logos (`light`, `dark`): PNG, WebP or SVG up to 256 KB.
+/// App icon (`icon`, square, ideally 512 px or SVG): PNG or SVG up to 256 KB.
+/// Share image (`share`, 1200 × 630): PNG or JPEG up to 1 MB.
+/// Needs `admin.settings.manage`.
 #[utoipa::path(put, path = "/api/v1/admin/branding/logo/{variant}", tag = "admin",
-    params(("variant" = String, Path, description = "`light` or `dark`")),
+    params(("variant" = String, Path, description = "`light`, `dark`, `icon` or `share`")),
     request_body(content = Vec<u8>, content_type = "image/png"),
     responses(
         (status = 204, description = "Saved"),
@@ -488,9 +477,10 @@ pub async fn upload_logo(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Remove a logo; the site shows its name instead. Needs `admin.settings.manage`.
+/// Remove a brand image; the site goes back to the built-in mark (logos and
+/// app icon) or the generated share image. Needs `admin.settings.manage`.
 #[utoipa::path(delete, path = "/api/v1/admin/branding/logo/{variant}", tag = "admin",
-    params(("variant" = String, Path, description = "`light` or `dark`")),
+    params(("variant" = String, Path, description = "`light`, `dark`, `icon` or `share`")),
     responses(
         (status = 204, description = "Removed"),
         (status = 403, description = DENIED, body = platform_core::ErrorEnvelope),

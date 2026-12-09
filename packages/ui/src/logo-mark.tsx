@@ -58,11 +58,12 @@ export function markDataUri(options: MarkOptions = {}): string {
 export function LogoMark({
   className,
   tile = MARK_COLORS.tile,
+  accent = MARK_COLORS.accent,
 }: {
   className?: string;
   tile?: string;
+  accent?: string;
 }) {
-  const accent = MARK_COLORS.accent;
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={className}>
       <rect width="64" height="64" rx="15" fill={tile} />

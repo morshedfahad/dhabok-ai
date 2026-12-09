@@ -1157,13 +1157,13 @@
         "tags": [
           "admin"
         ],
-        "summary": "Save the brand colours. Each must be readable on the page and card\nbackgrounds of its theme (WCAG AA). Needs `admin.settings.manage`.",
+        "summary": "Save all brand colours at once; empty or missing means the built-in\ncolour. Backgrounds must keep every text readable, buttons and links must\nbe readable on the backgrounds (WCAG AA), and icon parts must stand out\nfrom each other. Needs `admin.settings.manage`.",
         "operationId": "update_colors",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ColorsRequest"
+                "$ref": "#/components/schemas/BrandColorsInput"
               }
             }
           },
@@ -1184,7 +1184,7 @@
             }
           },
           "422": {
-            "description": "`invalid` or `low_contrast`",
+            "description": "`invalid` or `low_contrast`, naming the field",
             "content": {
               "application/json": {
                 "schema": {
@@ -1201,13 +1201,13 @@
         "tags": [
           "admin"
         ],
-        "summary": "Upload a logo: the request body is the file itself, with its\n`Content-Type` (`image/png`, `image/webp` or `image/svg+xml`), up to\n256 KB. Needs `admin.settings.manage`.",
+        "summary": "Upload a brand image: the request body is the file itself, with its\n`Content-Type`. Logos (`light`, `dark`): PNG, WebP or SVG up to 256 KB.\nApp icon (`icon`, square, ideally 512 px or SVG): PNG or SVG up to 256 KB.\nShare image (`share`, 1200 × 630): PNG or JPEG up to 1 MB.\nNeeds `admin.settings.manage`.",
         "operationId": "upload_logo",
         "parameters": [
           {
             "name": "variant",
             "in": "path",
-            "description": "`light` or `dark`",
+            "description": "`light`, `dark`, `icon` or `share`",
             "required": true,
             "schema": {
               "type": "string"
@@ -1259,13 +1259,13 @@
         "tags": [
           "admin"
         ],
-        "summary": "Remove a logo; the site shows its name instead. Needs `admin.settings.manage`.",
+        "summary": "Remove a brand image; the site goes back to the built-in mark (logos and\napp icon) or the generated share image. Needs `admin.settings.manage`.",
         "operationId": "delete_logo",
         "parameters": [
           {
             "name": "variant",
             "in": "path",
-            "description": "`light` or `dark`",
+            "description": "`light`, `dark`, `icon` or `share`",
             "required": true,
             "schema": {
               "type": "string"
@@ -5303,13 +5303,13 @@
         "tags": [
           "system"
         ],
-        "summary": "A logo image. Served with a strict sandbox policy, so even an SVG opened\ndirectly can't run anything (SVGs are also checked on upload).",
+        "summary": "A brand image: a logo, the app icon or the share image. Served with a\nstrict sandbox policy, so even an SVG opened directly can't run anything\n(SVGs are also checked on upload).",
         "operationId": "logo",
         "parameters": [
           {
             "name": "variant",
             "in": "path",
-            "description": "`light` or `dark`",
+            "description": "`light`, `dark`, `icon` or `share`",
             "required": true,
             "schema": {
               "type": "string"
@@ -5318,7 +5318,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The image: PNG, WebP or SVG",
+            "description": "The image: PNG, WebP, JPEG or SVG",
             "content": {
               "image/png": {}
             }
@@ -12749,13 +12749,100 @@
           }
         }
       },
+      "BrandColorsInput": {
+        "type": "object",
+        "description": "Brand colours to save: `#rrggbb`, or empty or absent for the built-in one.",
+        "properties": {
+          "background_dark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Page background, dark theme."
+          },
+          "background_light": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Page background, light theme."
+          },
+          "card_dark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Card background, dark theme."
+          },
+          "card_light": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Card background, light theme."
+          },
+          "icon_accent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The icon's accent: the messenger's head and spark."
+          },
+          "icon_tile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "App icon tile on light backgrounds."
+          },
+          "icon_tile_dark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "App icon tile on dark backgrounds."
+          },
+          "primary_dark": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Buttons and links, dark theme."
+          },
+          "primary_light": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Buttons and links, light theme."
+          }
+        }
+      },
       "BrandingView": {
         "type": "object",
         "description": "Branding as the settings page shows it.",
         "required": [
-          "logo_max_bytes"
+          "colors",
+          "built_in",
+          "logo_max_bytes",
+          "share_max_bytes"
         ],
         "properties": {
+          "app_icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The uploaded app icon's address, or none for the built-in mark."
+          },
+          "built_in": {
+            "$ref": "#/components/schemas/BuiltInColors",
+            "description": "The built-in colours."
+          },
+          "colors": {
+            "$ref": "#/components/schemas/BrandColorsInput",
+            "description": "Saved colours (`#rrggbb`); none means the built-in colour."
+          },
           "logo_dark": {
             "type": [
               "string",
@@ -12773,18 +12860,16 @@
             "type": "integer",
             "minimum": 0
           },
-          "primary_dark": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "primary_light": {
+          "share_image": {
             "type": [
               "string",
               "null"
             ],
-            "description": "`#rrggbb`, or none for the built-in colour."
+            "description": "The uploaded share image's address, or none for the generated one."
+          },
+          "share_max_bytes": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -12799,6 +12884,50 @@
             "type": "number",
             "format": "double",
             "description": "Most credits the work may use; more than already spent."
+          }
+        }
+      },
+      "BuiltInColors": {
+        "type": "object",
+        "description": "The built-in colours, shown where nothing is saved.",
+        "required": [
+          "primary_light",
+          "primary_dark",
+          "background_light",
+          "card_light",
+          "background_dark",
+          "card_dark",
+          "icon_tile",
+          "icon_tile_dark",
+          "icon_accent"
+        ],
+        "properties": {
+          "background_dark": {
+            "type": "string"
+          },
+          "background_light": {
+            "type": "string"
+          },
+          "card_dark": {
+            "type": "string"
+          },
+          "card_light": {
+            "type": "string"
+          },
+          "icon_accent": {
+            "type": "string"
+          },
+          "icon_tile": {
+            "type": "string"
+          },
+          "icon_tile_dark": {
+            "type": "string"
+          },
+          "primary_dark": {
+            "type": "string"
+          },
+          "primary_light": {
+            "type": "string"
           }
         }
       },
@@ -13079,25 +13208,6 @@
           "code": {
             "type": "string",
             "description": "Six digits from the app, or a recovery code like `abcd-efgh-ijkl`."
-          }
-        }
-      },
-      "ColorsRequest": {
-        "type": "object",
-        "properties": {
-          "primary_dark": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "`#rrggbb` for dark mode; empty or missing for the built-in colour."
-          },
-          "primary_light": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "`#rrggbb` for light mode; empty or missing for the built-in colour."
           }
         }
       },
@@ -17111,6 +17221,32 @@
           }
         }
       },
+      "SiteIcon": {
+        "type": "object",
+        "description": "App icon colours (`#rrggbb`), and the uploaded icon's address if any.",
+        "required": [
+          "tile",
+          "tile_dark",
+          "accent"
+        ],
+        "properties": {
+          "accent": {
+            "type": "string"
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tile": {
+            "type": "string"
+          },
+          "tile_dark": {
+            "type": "string"
+          }
+        }
+      },
       "SiteLanguage": {
         "type": "object",
         "description": "A language people can choose.",
@@ -17171,6 +17307,37 @@
           }
         }
       },
+      "SiteSurface": {
+        "type": "object",
+        "description": "Page and card background of one theme (`#rrggbb`).",
+        "required": [
+          "background",
+          "card"
+        ],
+        "properties": {
+          "background": {
+            "type": "string"
+          },
+          "card": {
+            "type": "string"
+          }
+        }
+      },
+      "SiteSurfaces": {
+        "type": "object",
+        "required": [
+          "light",
+          "dark"
+        ],
+        "properties": {
+          "dark": {
+            "$ref": "#/components/schemas/SiteSurface"
+          },
+          "light": {
+            "$ref": "#/components/schemas/SiteSurface"
+          }
+        }
+      },
       "SiteView": {
         "type": "object",
         "description": "Public site configuration.",
@@ -17181,6 +17348,8 @@
           "sign_up",
           "brand",
           "logo",
+          "surfaces",
+          "icon",
           "google_sign_in",
           "email_code"
         ],
@@ -17200,6 +17369,10 @@
             "type": "boolean",
             "description": "People may sign in with Google."
           },
+          "icon": {
+            "$ref": "#/components/schemas/SiteIcon",
+            "description": "The app icon: its colours, and an uploaded image if there is one."
+          },
           "languages": {
             "type": "array",
             "items": {
@@ -17214,9 +17387,20 @@
           "name": {
             "type": "string"
           },
+          "share_image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The uploaded share image's address; absent for the generated one."
+          },
           "sign_up": {
             "type": "string",
             "description": "`open` or `invite_only`."
+          },
+          "surfaces": {
+            "$ref": "#/components/schemas/SiteSurfaces",
+            "description": "Page and card backgrounds of each theme."
           }
         }
       },

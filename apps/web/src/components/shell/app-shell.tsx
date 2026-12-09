@@ -33,7 +33,12 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
         {t("app.skipToContent")}
       </a>
 
-      <Sidebar initialState={prefs.sidebar} siteName={siteName} logos={site.logos} />
+      <Sidebar
+        initialState={prefs.sidebar}
+        siteName={siteName}
+        logos={site.logos}
+        icon={site.icon}
+      />
 
       <div
         className={cn(
@@ -43,7 +48,7 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
       >
         <header className="border-border bg-surface/95 sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b px-4 backdrop-blur-sm md:px-6">
           <div className="flex min-w-0 items-center gap-2">
-            <SiteLogo logos={site.logos} siteName={siteName} className="md:hidden" />
+            <SiteLogo logos={site.logos} icon={site.icon} className="md:hidden" />
             <p className="truncate font-semibold md:hidden">{siteName}</p>
             <p className="text-text-muted hidden truncate text-sm md:block">{t("app.tagline")}</p>
           </div>

@@ -4,9 +4,11 @@ import { getTranslations } from "next-intl/server";
 
 import { LoadFailed, NoPermission } from "@/components/list-tools";
 import { BrandColorsForm } from "@/components/settings/brand-colors-form";
+import { IconFiles } from "@/components/settings/icon-files";
 import { LogoField } from "@/components/settings/logo-field";
 import { can, P } from "@/lib/permissions";
 import { apiGet, requireStaff } from "@/lib/server-api";
+import { iconFileVersion } from "@/lib/site-brand";
 import type { BrandingView } from "@/lib/types";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -55,7 +57,37 @@ export default async function BrandingPage() {
       <Card className="flex flex-col gap-4">
         <h2 className="text-lg font-semibold">{t("colors")}</h2>
         <p className="text-text-muted text-sm">{t("colorsIntro")}</p>
-        <BrandColorsForm light={b.primary_light} dark={b.primary_dark} canManage={canManage} />
+        <BrandColorsForm colors={b.colors} builtIn={b.built_in} canManage={canManage} />
+      </Card>
+      <Card className="flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">{t("images")}</h2>
+        <p className="text-text-muted text-sm">{t("imagesIntro")}</p>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <LogoField
+            variant="icon"
+            url={b.app_icon}
+            maxBytes={b.logo_max_bytes}
+            canManage={canManage}
+            icon={{
+              tile: b.colors.icon_tile ?? b.built_in.icon_tile,
+              accent: b.colors.icon_accent ?? b.built_in.icon_accent,
+            }}
+          />
+          <LogoField
+            variant="share"
+            url={b.share_image}
+            maxBytes={b.share_max_bytes}
+            canManage={canManage}
+          />
+        </div>
+      </Card>
+      <Card className="flex flex-col gap-4">
+        <h2 className="text-lg font-semibold">{t("files")}</h2>
+        <p className="text-text-muted text-sm">{t("filesIntro")}</p>
+        <IconFiles
+          siteUrl={process.env.DHABOK_PUBLIC_URL ?? ""}
+          version={await iconFileVersion()}
+        />
       </Card>
     </div>
   );

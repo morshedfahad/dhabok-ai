@@ -2,6 +2,7 @@
 
 import { apiCall, apiUpload } from "@dhabok/ui/api-client";
 import { SURFACES } from "@dhabok/ui/brand";
+import { LogoMark } from "@dhabok/ui/logo-mark";
 import { Button } from "@dhabok/ui/button";
 import { FormAlert } from "@dhabok/ui/form-alert";
 import { useApiForm } from "@dhabok/ui/use-api-form";
@@ -11,19 +12,41 @@ import { type ChangeEvent, useRef, useState } from "react";
 
 import { adminFieldCodes } from "@/lib/field-codes";
 
-const ACCEPT = "image/png,image/webp,image/svg+xml";
+type Variant = "light" | "dark" | "icon" | "share";
 
-/** Upload, replace or remove the logo for light or dark backgrounds. */
+const ACCEPT: Record<Variant, string> = {
+  light: "image/png,image/webp,image/svg+xml",
+  dark: "image/png,image/webp,image/svg+xml",
+  icon: "image/png,image/svg+xml",
+  share: "image/png,image/jpeg",
+};
+const LABEL = {
+  light: "logoLight",
+  dark: "logoDark",
+  icon: "appIcon",
+  share: "shareImage",
+} as const satisfies Record<Variant, string>;
+const HINT = {
+  light: "logoHint",
+  dark: "logoHint",
+  icon: "appIconHint",
+  share: "shareImageHint",
+} as const satisfies Record<Variant, string>;
+
+/** Upload, replace or remove a brand image: a logo, the app icon or the share picture. */
 export function LogoField({
   variant,
   url,
   maxBytes,
   canManage,
+  icon,
 }: {
-  variant: "light" | "dark";
+  variant: Variant;
   url: string | null;
   maxBytes: number;
   canManage: boolean;
+  /** Built-in icon colours, shown when nothing is uploaded. */
+  icon?: { tile: string; accent: string };
 }) {
   const t = useTranslations("branding");
   const router = useRouter();
@@ -31,7 +54,8 @@ export function LogoField({
   const input = useRef<HTMLInputElement>(null);
   const [tooLarge, setTooLarge] = useState(false);
   const id = `logo-${variant}`;
-  const label = t(variant === "light" ? "logoLight" : "logoDark");
+  const label = t(LABEL[variant]);
+  const background = variant === "dark" ? SURFACES.dark[0] : SURFACES.light[0];
 
   async function onFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
@@ -56,16 +80,31 @@ export function LogoField({
     <div className="flex flex-col gap-3">
       <h3 className="font-medium">{label}</h3>
       <div
-        className="rounded-ui border-border grid h-24 place-items-center border p-3"
-        style={{ background: SURFACES[variant][0] }}
+        className={
+          variant === "share"
+            ? "rounded-ui border-border grid aspect-[1200/630] max-h-48 place-items-center border p-3"
+            : "rounded-ui border-border grid h-24 place-items-center border p-3"
+        }
+        style={{ background }}
       >
         {url ? (
           // eslint-disable-next-line @next/next/no-img-element -- the API's own image, already sized
           <img
             src={url}
             alt={t("currentLogo", { which: label })}
-            className="max-h-16 max-w-full object-contain"
+            className={
+              variant === "share"
+                ? "max-h-full max-w-full object-contain"
+                : "max-h-16 max-w-full object-contain"
+            }
           />
+        ) : variant === "icon" && icon ? (
+          <span className="flex items-center gap-3 text-sm text-[#4a5263]">
+            <LogoMark className="size-14" tile={icon.tile} accent={icon.accent} />
+            {t("builtInIcon")}
+          </span>
+        ) : variant === "share" ? (
+          <span className="text-sm text-[#4a5263]">{t("builtInShare")}</span>
         ) : (
           <span
             className={variant === "light" ? "text-sm text-[#4a5263]" : "text-sm text-[#a9b1c2]"}
@@ -86,7 +125,7 @@ export function LogoField({
             ref={input}
             id={id}
             type="file"
-            accept={ACCEPT}
+            accept={ACCEPT[variant]}
             hidden
             tabIndex={-1}
             onChange={onFile}
@@ -107,7 +146,7 @@ export function LogoField({
         </div>
       ) : null}
       <p id={`${id}-hint`} className="text-text-muted text-sm">
-        {t("logoHint", { kb: Math.floor(maxBytes / 1024) })}
+        {t(HINT[variant], { kb: Math.floor(maxBytes / 1024) })}
       </p>
     </div>
   );

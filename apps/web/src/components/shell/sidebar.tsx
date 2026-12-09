@@ -1,6 +1,6 @@
 "use client";
 
-import type { Logos } from "@dhabok/ui/brand";
+import type { IconBrand, Logos } from "@dhabok/ui/brand";
 import { SiteLogo } from "@dhabok/ui/site-logo";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
@@ -25,10 +25,12 @@ export function Sidebar({
   initialState,
   siteName,
   logos,
+  icon,
 }: {
   initialState: SidebarState;
   siteName: string;
   logos: Logos;
+  icon: IconBrand;
 }) {
   const t = useTranslations("nav");
   const pathname = usePathname();
@@ -54,7 +56,7 @@ export function Sidebar({
       )}
     >
       <div className="border-border flex h-16 items-center gap-2 border-b px-4">
-        <SiteLogo logos={logos} siteName={siteName} />
+        <SiteLogo logos={logos} icon={icon} />
         <span className={cn("truncate font-semibold", "sr-only", expanded && "lg:not-sr-only")}>
           {siteName}
         </span>

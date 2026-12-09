@@ -3,12 +3,18 @@
 
 /// Minimum contrast for normal-size text (WCAG 2.2 AA, 1.4.3).
 pub const MIN_CONTRAST: f64 = 4.5;
+/// Minimum contrast for shapes such as icon parts (WCAG 2.2 AA, 1.4.11).
+pub const MIN_GRAPHIC_CONTRAST: f64 = 3.0;
 
 /// The page and card backgrounds of each theme (`packages/ui/src/theme.css`).
 pub const LIGHT_SURFACES: [&str; 2] = ["#ffffff", "#fdfcf3"];
 pub const DARK_SURFACES: [&str; 2] = ["#142636", "#0e1b26"];
 /// Text colours for buttons filled with the brand colour.
 pub const TEXT_ON_BRAND: [&str; 2] = ["#ffffff", "#0b1020"];
+/// Text drawn on light backgrounds: body, secondary, error and success.
+pub const LIGHT_TEXTS: [&str; 4] = ["#14171f", "#4a5263", "#b42318", "#12733f"];
+/// Text drawn on dark backgrounds: body, secondary, error and success.
+pub const DARK_TEXTS: [&str; 4] = ["#eef1f6", "#a9b1c2", "#ff8a80", "#6fd49a"];
 
 /// Parses `#rrggbb` (any letter case). Short forms and names are refused so
 /// the value can go into CSS as is.
@@ -87,6 +93,36 @@ pub fn check_brand(value: &str, surfaces: &[&str]) -> Result<&'static str, Brand
         .ok_or(BrandColorError::LowContrast)
 }
 
+/// Checks a page or card background: every kind of text drawn on it must
+/// stay readable.
+///
+/// # Errors
+/// `Invalid` or `LowContrast`.
+pub fn check_surface(value: &str, texts: &[&str]) -> Result<(), BrandColorError> {
+    check_against(value, texts, MIN_CONTRAST)
+}
+
+/// Checks a shape colour (an icon part) against the colours around it.
+///
+/// # Errors
+/// `Invalid` or `LowContrast`.
+pub fn check_graphic(value: &str, against: &[&str]) -> Result<(), BrandColorError> {
+    check_against(value, against, MIN_GRAPHIC_CONTRAST)
+}
+
+fn check_against(value: &str, others: &[&str], min: f64) -> Result<(), BrandColorError> {
+    let color = parse_hex(value).ok_or(BrandColorError::Invalid)?;
+    if others
+        .iter()
+        .filter_map(|o| parse_hex(o))
+        .all(|o| contrast(color, o) >= min)
+    {
+        Ok(())
+    } else {
+        Err(BrandColorError::LowContrast)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -123,6 +159,31 @@ mod tests {
         assert_eq!(
             check_brand("blue", &LIGHT_SURFACES),
             Err(BrandColorError::Invalid)
+        );
+    }
+
+    #[test]
+    fn backgrounds_must_keep_every_text_readable() {
+        for bg in LIGHT_SURFACES {
+            assert_eq!(check_surface(bg, &LIGHT_TEXTS), Ok(()));
+        }
+        for bg in DARK_SURFACES {
+            assert_eq!(check_surface(bg, &DARK_TEXTS), Ok(()));
+        }
+        assert_eq!(
+            check_surface("#9aa0a6", &LIGHT_TEXTS),
+            Err(BrandColorError::LowContrast)
+        );
+        assert_eq!(check_surface("#2a2f3a", &DARK_TEXTS[..1]), Ok(()));
+    }
+
+    #[test]
+    fn icon_parts_need_shape_contrast() {
+        assert_eq!(check_graphic("#234e70", &["#ffffff"]), Ok(()));
+        assert_eq!(check_graphic("#fbf8be", &["#234e70", "#3a73a0"]), Ok(()));
+        assert_eq!(
+            check_graphic("#dddddd", &["#ffffff"]),
+            Err(BrandColorError::LowContrast)
         );
     }
 }

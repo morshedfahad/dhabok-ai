@@ -9,18 +9,10 @@ import { brandCss } from "@dhabok/ui/brand";
 
 import { AppShell } from "@/components/shell/app-shell";
 import { getPreferences } from "@/lib/preferences";
+import { brandLinks } from "@/lib/brand-assets";
 import { getSite } from "@/lib/site";
 
 import "./globals.css";
-
-/** Tab and iPhone icons from the Dhabok mark (see apple-icon.tsx). */
-const BRAND_ICONS = {
-  icon: [
-    { url: "/brand-icon/mark.svg", type: "image/svg+xml" },
-    { url: "/favicon.ico", sizes: "48x48" },
-  ],
-  apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
-};
 
 const notoSans = Noto_Sans({
   subsets: ["latin"],
@@ -35,13 +27,22 @@ const notoBengali = Noto_Sans_Bengali({
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("app");
-  const name = (await getSite()).name;
+  const site = await getSite();
+  const name = site.name;
+  const links = await brandLinks();
   return {
     title: { default: name, template: `%s · ${name}` },
     description: t("tagline"),
     metadataBase: await siteOrigin(),
-    icons: BRAND_ICONS,
-    openGraph: { siteName: name, title: name, description: t("tagline"), type: "website" },
+    icons: { icon: links.icon, shortcut: links.shortcut, apple: links.apple },
+    openGraph: {
+      siteName: name,
+      title: name,
+      description: t("tagline"),
+      type: "website",
+      images: [{ url: links.share, width: 1200, height: 630, alt: name }],
+    },
+    twitter: { card: "summary_large_image", images: [links.share] },
   };
 }
 
@@ -58,19 +59,23 @@ async function siteOrigin(): Promise<URL | undefined> {
   }
 }
 
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fdfcf3" },
-    { media: "(prefers-color-scheme: dark)", color: "#0e1b26" },
-  ],
-};
+export async function generateViewport(): Promise<Viewport> {
+  const { surfaces } = await getSite();
+  return {
+    width: "device-width",
+    initialScale: 1,
+    themeColor: [
+      { media: "(prefers-color-scheme: light)", color: surfaces.light.background },
+      { media: "(prefers-color-scheme: dark)", color: surfaces.dark.background },
+    ],
+  };
+}
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const prefs = await getPreferences();
-  // Brand colours from the Admin Portal: checked as #rrggbb before use.
-  const brand = brandCss((await getSite()).brand);
+  // Colours and backgrounds from the Admin Portal: checked as #rrggbb before use.
+  const site = await getSite();
+  const brand = brandCss(site.brand, site.surfaces);
   // The page's CSP nonce (src/proxy.ts); style elements need it.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   // `lang` uses the language subtag so `:lang(bn)` styles apply.

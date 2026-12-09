@@ -465,15 +465,40 @@ test("staff set up two-step verification, then manage accounts, organizations an
   await expect(page.getByRole("button", { name: "Upload: Logo for light mode" })).toBeVisible();
   expect((await site()).logo.light).toBeNull();
 
-  await page.getByLabel("Colour for light mode", { exact: true }).fill("#ffd400");
-  await expect(page.getByText("This colour would be hard to read")).toBeVisible();
-  await page.getByLabel("Colour for light mode", { exact: true }).fill("#0b7a4b");
+  const buttons = page.getByLabel("Buttons, light mode", { exact: true });
+  await buttons.fill("#ffd400");
+  await expect(page.getByText("This colour is hard to read on light backgrounds")).toBeVisible();
+  await buttons.fill("#0b7a4b");
+  await page.getByLabel("Tile", { exact: true }).fill("#1e3a8a");
+  await page.getByLabel("Page, light mode", { exact: true }).fill("#ffffff");
   await page.getByRole("button", { name: "Save colours" }).click();
   await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
-  expect((await site()).brand.light?.primary).toBe("#0b7a4b");
+  const saved = (await site()) as Awaited<ReturnType<typeof site>> & {
+    icon: { tile: string };
+    surfaces: { light: { background: string } };
+  };
+  expect(saved.brand.light?.primary).toBe("#0b7a4b");
+  expect(saved.icon.tile).toBe("#1e3a8a");
+  expect(saved.surfaces.light.background).toBe("#ffffff");
+  // The tab icon follows the icon colour (the site re-reads settings every 15 s).
+  const markSvg = async () => (await page.request.get(`${WEB_URL}/brand-icon/mark.svg`)).text();
+  await expect.poll(markSvg, { timeout: 30_000 }).toContain("#1e3a8a");
   await page.getByRole("button", { name: "Use built-in colours" }).click();
-  await expect(page.getByLabel("Colour for light mode", { exact: true })).toHaveValue("");
+  await expect(buttons).toHaveValue("");
   expect((await site()).brand.light).toBeNull();
+
+  // An uploaded app icon replaces the built-in one, then is removed.
+  await page.locator("#logo-icon").setInputFiles({
+    name: "icon.svg",
+    mimeType: "image/svg+xml",
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#7c2d12"/></svg>',
+    ),
+  });
+  await expect(page.getByRole("img", { name: "Current App icon" })).toBeVisible();
+  await expect.poll(markSvg, { timeout: 30_000 }).toContain("#7c2d12");
+  await page.getByRole("button", { name: "Remove: App icon" }).click();
+  await expect(page.getByRole("button", { name: "Upload: App icon" })).toBeVisible();
 
   // Roles and the audit log show the catalogue and every change made above.
   await page.goto("/roles");

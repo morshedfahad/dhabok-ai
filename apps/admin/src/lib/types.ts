@@ -148,12 +148,29 @@ export interface LanguageView {
   account_count: number;
 }
 
+export const BRAND_COLOR_KEYS = [
+  "primary_light",
+  "primary_dark",
+  "background_light",
+  "card_light",
+  "background_dark",
+  "card_dark",
+  "icon_tile",
+  "icon_tile_dark",
+  "icon_accent",
+] as const;
+export type BrandColorKey = (typeof BRAND_COLOR_KEYS)[number];
+
 export interface BrandingView {
-  primary_light: string | null;
-  primary_dark: string | null;
+  /** What staff saved; null means the built-in colour. */
+  colors: Record<BrandColorKey, string | null>;
+  built_in: Record<BrandColorKey, string>;
   logo_light: string | null;
   logo_dark: string | null;
+  app_icon: string | null;
+  share_image: string | null;
   logo_max_bytes: number;
+  share_max_bytes: number;
 }
 
 export type Localized = Record<string, string>;

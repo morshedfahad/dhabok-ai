@@ -1,4 +1,16 @@
-import { type Brand, type Logos, parseBrand, parseLogos } from "@dhabok/ui/brand";
+import {
+  type Brand,
+  DEFAULT_ICON,
+  DEFAULT_SURFACES,
+  type IconBrand,
+  type Logos,
+  parseBrand,
+  parseIcon,
+  parseLogos,
+  parseShareImage,
+  parseSurfaces,
+  type Surfaces,
+} from "@dhabok/ui/brand";
 
 import { defaultLocale, type Locale, locales } from "@/i18n/config";
 
@@ -12,6 +24,12 @@ export interface SiteConfig {
   /** Brand colours chosen in the Admin Portal; null keeps the built-in ones. */
   brand: Brand;
   logos: Logos;
+  /** Page and card backgrounds of each theme. */
+  surfaces: Surfaces;
+  /** App icon colours and the uploaded icon, if any. */
+  icon: IconBrand;
+  /** The uploaded share image, if any. */
+  shareImage: string | null;
   /** People may sign in with Google (switched on in the Admin Portal). */
   googleSignIn: boolean;
   /** People may sign in with a code sent by email. */
@@ -28,6 +46,9 @@ export const fallbackSite: SiteConfig = {
   signUp: "open",
   brand: { light: null, dark: null },
   logos: { light: null, dark: null },
+  surfaces: DEFAULT_SURFACES,
+  icon: DEFAULT_ICON,
+  shareImage: null,
   googleSignIn: false,
   emailCode: false,
 };
@@ -62,6 +83,9 @@ export function parseSite(body: unknown): SiteConfig {
     signUp: b.sign_up === "invite_only" ? "invite_only" : "open",
     brand: parseBrand(b.brand),
     logos: parseLogos(b.logo),
+    surfaces: parseSurfaces(b.surfaces),
+    icon: parseIcon(b.icon),
+    shareImage: parseShareImage(b.share_image),
     googleSignIn: b.google_sign_in === true,
     emailCode: b.email_code === true,
   };

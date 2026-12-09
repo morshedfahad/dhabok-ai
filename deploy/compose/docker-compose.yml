@@ -195,6 +195,8 @@ services:
       dockerfile: deploy/docker/admin.Dockerfile
     environment:
       API_INTERNAL_URL: http://api:8080
+      # The customer site's address, for links from Branding.
+      DHABOK_PUBLIC_URL: ${DHABOK_PUBLIC_URL:-}
     expose: ["3000"]
     read_only: true
     tmpfs: ["/app/apps/admin/.next/cache"]

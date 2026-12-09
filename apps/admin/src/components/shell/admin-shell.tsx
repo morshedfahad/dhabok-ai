@@ -1,5 +1,5 @@
 import { cn } from "@dhabok/ui/cn";
-import { LogoMark, MARK_COLORS } from "@dhabok/ui/logo-mark";
+import { SiteLogo } from "@dhabok/ui/site-logo";
 import { Settings2 } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
@@ -9,6 +9,7 @@ import { SignOutButton } from "@/components/auth/sign-out-button";
 import { type NavIconName, visibleNav } from "@/lib/permissions";
 import type { Preferences as Prefs } from "@/lib/preferences";
 import { getStaffState } from "@/lib/server-api";
+import { getIcon } from "@/lib/site-brand";
 
 import { AdminNav, type NavLink } from "./admin-nav";
 import { Preferences } from "./preferences";
@@ -21,6 +22,7 @@ import { Preferences } from "./preferences";
 export async function AdminShell({ prefs, children }: { prefs: Prefs; children: ReactNode }) {
   const t = await getTranslations();
   const state = await getStaffState();
+  const icon = await getIcon();
   const staff = state.kind === "staff" ? state.staff : null;
   const labels: Record<NavIconName, string> = {
     overview: t("nav.overview"),
@@ -63,10 +65,7 @@ export async function AdminShell({ prefs, children }: { prefs: Prefs; children: 
       <header className="border-border bg-surface/95 sticky top-0 z-20 border-b backdrop-blur-sm">
         <div className="flex h-16 items-center justify-between gap-3 px-4 md:px-6">
           <Link href="/" className="flex min-w-0 items-center gap-2 font-semibold">
-            <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center">
-              <LogoMark className="logo-light size-9" />
-              <LogoMark className="logo-dark size-9" tile={MARK_COLORS.tileDark} />
-            </span>
+            <SiteLogo logos={{ light: null, dark: null }} icon={icon} />
             <span className="truncate">{t("app.name")}</span>
             <span className="rounded-ui border-border text-text-muted border px-2 py-0.5 text-xs font-medium">
               {t("app.admin")}
