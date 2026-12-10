@@ -1,5 +1,5 @@
 import { SiteLogo } from "@dhabok/ui/site-logo";
-import { Settings2, UserRound } from "lucide-react";
+import { CircleHelp, Settings2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
@@ -53,6 +53,14 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
             <p className="text-text-muted hidden truncate text-sm md:block">{t("app.tagline")}</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/help"
+              aria-label={t("nav.help")}
+              className="rounded-ui hover:bg-surface-muted flex h-11 items-center gap-2 px-3 text-sm"
+            >
+              <CircleHelp aria-hidden="true" className="size-4 shrink-0" />
+              <span className="hidden lg:inline">{t("nav.help")}</span>
+            </Link>
             {user ? (
               <>
                 <Link

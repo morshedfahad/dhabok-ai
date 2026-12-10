@@ -47,6 +47,8 @@ export async function AdminShell({ prefs, children }: { prefs: Prefs; children: 
     languages: t("nav.languages"),
     branding: t("nav.branding"),
     emails: t("nav.emails"),
+    help: t("nav.help"),
+    support: t("nav.support"),
     audit: t("nav.audit"),
   };
   const nav: NavLink[] = staff

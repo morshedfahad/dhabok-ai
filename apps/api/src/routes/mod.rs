@@ -15,6 +15,7 @@ pub mod customer_chat;
 pub mod departments;
 pub mod google_sign_in;
 pub mod health;
+pub mod help;
 pub mod knowledge;
 pub mod mfa;
 pub mod monitoring;

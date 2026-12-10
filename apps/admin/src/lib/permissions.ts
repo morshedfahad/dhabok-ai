@@ -51,6 +51,8 @@ export type NavIconName =
   | "languages"
   | "branding"
   | "emails"
+  | "help"
+  | "support"
   | "audit";
 
 export interface NavItem {
@@ -64,6 +66,7 @@ export const adminNav: readonly NavItem[] = [
   { id: "overview", href: "/", permission: P.access },
   { id: "users", href: "/users", permission: P.usersRead },
   { id: "organizations", href: "/organizations", permission: P.tenantsRead },
+  { id: "support", href: "/support", permission: P.usersRead },
   { id: "roles", href: "/roles", permission: P.rolesRead },
   { id: "modules", href: "/modules", permission: P.modulesRead },
   { id: "bundles", href: "/bundles", permission: P.modulesRead },
@@ -83,6 +86,7 @@ export const adminNav: readonly NavItem[] = [
   { id: "languages", href: "/languages", permission: P.settingsRead },
   { id: "branding", href: "/branding", permission: P.settingsRead },
   { id: "emails", href: "/email-templates", permission: P.settingsRead },
+  { id: "help", href: "/help", permission: P.settingsRead },
   { id: "audit", href: "/audit", permission: P.auditRead },
 ];
 
