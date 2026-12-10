@@ -102,6 +102,7 @@ export default async function ChatPage({
           <Alert tone="danger">{t("unavailable")}</Alert>
         ) : (
           <ChatPanel
+            tenantId={tenantId}
             key={conversationId ?? "new"}
             path={base}
             chatPage={`${agentPage}/chat`}

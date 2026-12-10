@@ -37,6 +37,7 @@ pub mod team;
 pub mod teams;
 pub mod tenants;
 pub mod tool_use;
+pub mod voice;
 pub mod workflow_schedules;
 pub mod workflows;
 pub mod workspaces;

@@ -11,6 +11,7 @@ import { Button } from "@dhabok/ui/button";
 import { FormAlert } from "@dhabok/ui/form-alert";
 import { useApiForm } from "@dhabok/ui/use-api-form";
 import { objectiveConflict } from "@/components/objectives/objective-actions";
+import { MicButton } from "@/components/voice/voice";
 import { webFieldCodes } from "@/lib/field-codes";
 import type { ObjectiveDetail } from "@/lib/types";
 
@@ -72,6 +73,11 @@ export function HomeAsk({ tenantId, workspaceId }: { tenantId: string; workspace
           {t("askHint")}
         </p>
       )}
+      <MicButton
+        tenantId={tenantId}
+        disabled={form.pending}
+        onText={(text) => setGoal((g) => (g.trim() ? `${g.trimEnd()} ${text}` : text))}
+      />
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("examples")}>
         {SUGGESTIONS.map((s) => (
           <button

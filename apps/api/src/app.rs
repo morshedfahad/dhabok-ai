@@ -19,7 +19,7 @@ use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
     auth as auth_routes, capabilities, connections, credits, customer_chat, departments,
     google_sign_in, health, help, knowledge, mfa, monitoring, notifications, objectives, payments,
-    site, team, tenancy, tools, workflows,
+    site, team, tenancy, tools, voice, workflows,
 };
 use crate::state::AppState;
 
@@ -32,6 +32,15 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/site", get(site::site))
         .route("/api/v1/help", get(help::get_help))
         .route("/api/v1/help/contact", post(help::contact))
+        .route("/api/v1/tenants/{tenant_id}/voice", get(voice::status))
+        .route(
+            "/api/v1/tenants/{tenant_id}/voice/transcribe",
+            post(voice::transcribe.layer(DefaultBodyLimit::max(voice::BODY_MAX))),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/voice/speak",
+            post(voice::speak),
+        )
         .route("/api/v1/notifications", get(notifications::list))
         .route("/api/v1/notifications/read", post(notifications::mark_read))
         .route(
