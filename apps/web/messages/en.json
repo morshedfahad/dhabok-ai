@@ -220,7 +220,8 @@
     "viaBundle": "Included in {names}",
     "viaDirect": "Added for your organization",
     "tabCredits": "Credits",
-    "tabWorkforce": "AI Workforce"
+    "tabWorkforce": "AI Workforce",
+    "tabMarkets": "Markets"
   },
   "agents": {
     "title": "Agents",
@@ -485,6 +486,22 @@
     },
     "topic": {
       "invalid": "Choose a topic."
+    },
+    "symbol": {
+      "invalid": "Use the share's code: letters and numbers, e.g. GP or AAPL.",
+      "unknown": "No share with this code on this market."
+    },
+    "direction": {
+      "invalid": "Choose above or below."
+    },
+    "target": {
+      "invalid": "Enter a price above 0, with at most 4 decimals."
+    },
+    "quantity": {
+      "invalid": "Enter a whole number from 1."
+    },
+    "side": {
+      "invalid": "Choose buy or sell."
     }
   },
   "chat": {
@@ -1422,7 +1439,8 @@
       "goal_done": "Goal finished",
       "goal_failed": "Goal couldn't be finished",
       "approval_waiting": "Waiting for your approval",
-      "visitor_waiting": "Website visitor waiting for a person"
+      "visitor_waiting": "Website visitor waiting for a person",
+      "price_alert": "Price alert"
     },
     "email": "Also email me when a notification stays unread",
     "emailHint": "Sent after two minutes, one email per notification.",
@@ -1518,6 +1536,70 @@
       "busy": "Too many voice requests. Wait a minute and try again.",
       "other": "Voice didn't work. Try again.",
       "nothing": "Didn't catch that. Speak a little louder and try again."
+    }
+  },
+  "markets": {
+    "title": "Markets",
+    "intro": "Follow shares, get price alerts, research with your AI team, and practise trading with play money.",
+    "disclaimer": "Research and practice only. Dhabok never buys or sells real shares. Prices can be a few minutes late. This isn't financial advice.",
+    "notEnabled": "Markets isn't part of your organization's plan yet.",
+    "unavailable": "This couldn't be loaded. Please try again.",
+    "noMarkets": "No markets are switched on yet.",
+    "chooseMarket": "Market",
+    "watchlist": "Watchlist: {market}",
+    "watchEmpty": "No shares yet. Add a code below, for example GP or AAPL.",
+    "symbol": "Code",
+    "price": "Price",
+    "change": "Change",
+    "actions": "Actions",
+    "noPrice": "No price",
+    "percent": "{value}%",
+    "remove": "Remove",
+    "cancel": "Cancel",
+    "failed": "That didn't work. Try again.",
+    "addSymbol": "Add a share code",
+    "add": "Add",
+    "adding": "Adding…",
+    "priceNote": "Prices are checked at most once a minute.",
+    "research": "Research with AI",
+    "researching": "Starting…",
+    "researchFailed": "Couldn't start the research. You may need permission to start goals.",
+    "researchGoal": "Research {symbol} on {market} for me. Latest price: {price}.\nRecent headlines:\n{news}\n\nSummarise what the company does, recent news, risks and what to watch next. Research only: don't place or suggest real orders, and say clearly that this isn't financial advice.",
+    "alerts": "Price alerts",
+    "alertsIntro": "We check every 5 minutes and tell you once when a price reaches your alert (and email you if you don't see it).",
+    "when": "When the price is",
+    "above": "at or above",
+    "below": "at or below",
+    "setAlert": "Set alert",
+    "alertAbove": "at or above {price}",
+    "alertBelow": "at or below {price}",
+    "alertActive": "Waiting · set by {name}",
+    "alertFired": "Reached {price} on {when}",
+    "practice": "Practice trading",
+    "practiceIntro": "Play money only: you start with {cash}. Trades use the current price.",
+    "cash": "Play money left",
+    "shares": "Shares value",
+    "total": "Total",
+    "started": "Started with {cash}",
+    "quantity": "Quantity",
+    "buy": "Buy",
+    "sell": "Sell",
+    "holdings": "Shares you hold",
+    "averagePrice": "Average price",
+    "value": "Value now",
+    "watchToValue": "Add to watchlist to see",
+    "trades": "{count, plural, one {# trade} other {# trades}}",
+    "tradeBuy": "Bought {quantity} {symbol} at {price}",
+    "tradeSell": "Sold {quantity} {symbol} at {price}",
+    "reset": "Start practice again",
+    "resetConfirm": "Yes, start again with fresh play money",
+    "sourceDown": "Prices can't be fetched right now. Try again in a minute.",
+    "conflict": {
+      "watchlist_full": "The watchlist is full (50 codes). Remove one first.",
+      "alerts_full": "You have 50 alerts waiting. Remove one first.",
+      "not_enough_cash": "Not enough play money for that.",
+      "not_enough_shares": "You don't hold that many shares.",
+      "market_not_set_up": "This market isn't set up yet."
     }
   }
 }

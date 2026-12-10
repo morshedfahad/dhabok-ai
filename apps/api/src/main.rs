@@ -226,6 +226,7 @@ async fn serve(config: AppConfig) -> Result<(), String> {
             .map_err(|e| format!("could not set up the AI HTTP client: {e}"))?,
         ai_endpoints: ai::endpoint::EndpointPolicy::Strict,
         google: ai::google::Endpoints::google(),
+        markets: markets::Endpoints::live(),
         browser: browser.clone(),
         limiter: Arc::new(limiter),
         storage: Arc::new(storage),
@@ -273,6 +274,7 @@ struct Shared {
     mailer: settings::DynamicMailer,
     site_url: String,
     admin_url: String,
+    markets: markets::Endpoints,
 }
 
 /// One pass of a job; returns how long to wait before the next.
@@ -317,8 +319,9 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         mailer,
         site_url,
         admin_url,
+        markets: markets::Endpoints::live(),
     });
-    let jobs: [(&'static str, Pass); 7] = [
+    let jobs: [(&'static str, Pass); 8] = [
         ("email", email_pass),
         ("alerts", alerts_pass),
         ("retention", retention_pass),
@@ -326,6 +329,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         ("workflows", workflows_pass),
         ("planner", planner_pass),
         ("tasks", tasks_pass),
+        ("price_alerts", price_alerts_pass),
     ];
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let mut running = tokio::task::JoinSet::new();
@@ -416,6 +420,25 @@ fn alerts_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>>
             Err(err) => tracing::warn!(error = %err, "platform alert check failed"),
         }
         Duration::from_secs(60)
+    })
+}
+
+/// Price alerts are checked every 5 minutes.
+fn price_alerts_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        let env = dhabok_api::market_data::MarketEnv {
+            pool: &s.pool,
+            admin_pool: &s.admin_pool,
+            secrets: &s.secrets,
+            http: &s.ai_http,
+            endpoints: &s.markets,
+        };
+        match dhabok_api::market_data::alerts_pass(env).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(alerts = n, "price alerts fired"),
+            Err(err) => tracing::warn!(error = %err, "price alert check failed"),
+        }
+        Duration::from_secs(300)
     })
 }
 

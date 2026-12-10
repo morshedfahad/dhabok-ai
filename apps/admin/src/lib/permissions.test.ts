@@ -14,6 +14,7 @@ describe("admin menu", () => {
       "support",
       "modules",
       "bundles",
+      "markets",
       "audit",
     ]);
     expect(visibleNav({ permissions: [] })).toEqual([]);

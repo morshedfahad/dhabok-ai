@@ -947,7 +947,12 @@ export interface HelpSettings {
 }
 
 export type NotificationKind =
-  "plan_ready" | "goal_done" | "goal_failed" | "approval_waiting" | "visitor_waiting";
+  | "plan_ready"
+  | "goal_done"
+  | "goal_failed"
+  | "approval_waiting"
+  | "visitor_waiting"
+  | "price_alert";
 
 export interface NotificationView {
   id: string;
@@ -963,4 +968,74 @@ export interface NotificationView {
 export interface NotificationList {
   unread: number;
   items: NotificationView[];
+}
+
+/** A market the organization can use (Markets module). */
+export interface MarketView {
+  market: string;
+  name: Record<string, string>;
+  currency: string;
+  practice_cash: string;
+}
+
+export interface QuoteView {
+  symbol: string;
+  price: string;
+  change_pct?: string | null;
+  fetched_at: string;
+}
+
+export interface WatchItem {
+  symbol: string;
+  quote?: QuoteView | null;
+}
+
+export interface PriceAlertView {
+  id: string;
+  symbol: string;
+  direction: "above" | "below";
+  target: string;
+  status: "active" | "fired";
+  created_by_name?: string | null;
+  created_at: string;
+  fired_at?: string | null;
+  fired_price?: string | null;
+}
+
+export interface PracticeHolding {
+  symbol: string;
+  quantity: number;
+  average_price: string;
+}
+
+export interface PracticeTrade {
+  id: string;
+  symbol: string;
+  side: "buy" | "sell";
+  quantity: number;
+  price: string;
+  user_name?: string | null;
+  created_at: string;
+}
+
+export interface PracticeView {
+  market: string;
+  currency: string;
+  cash_start: string;
+  cash: string;
+  holdings: PracticeHolding[];
+  trades: PracticeTrade[];
+  started_at: string;
+}
+
+export interface MarketNews {
+  headline: string;
+  source: string;
+  url: string;
+  published_at: string;
+}
+
+export interface SymbolView {
+  quote: QuoteView;
+  news: MarketNews[];
 }

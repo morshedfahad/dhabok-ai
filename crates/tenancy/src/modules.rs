@@ -25,6 +25,7 @@ pub mod keys {
     pub const TOOLS: &str = "tools";
     pub const MONITORING: &str = "monitoring";
     pub const WORKFORCE: &str = "workforce";
+    pub const MARKETS: &str = "markets";
 }
 
 /// Text in several languages: language code to text. Readers fall back to

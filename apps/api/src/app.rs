@@ -18,8 +18,8 @@ use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
     auth as auth_routes, capabilities, connections, credits, customer_chat, departments,
-    google_sign_in, health, help, knowledge, mfa, monitoring, notifications, objectives, payments,
-    site, team, tenancy, tools, voice, workflows,
+    google_sign_in, health, help, knowledge, markets, mfa, monitoring, notifications, objectives,
+    payments, site, team, tenancy, tools, voice, workflows,
 };
 use crate::state::AppState;
 
@@ -32,6 +32,42 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/site", get(site::site))
         .route("/api/v1/help", get(help::get_help))
         .route("/api/v1/help/contact", post(help::contact))
+        .route(
+            "/api/v1/tenants/{tenant_id}/markets",
+            get(markets::list_markets),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/markets/{market}/watchlist",
+            get(markets::watchlist).post(markets::watch),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/markets/{market}/watchlist/{symbol}",
+            delete(markets::unwatch),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/markets/{market}/symbols/{symbol}",
+            get(markets::symbol),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/markets/{market}/alerts",
+            get(markets::alerts).post(markets::add_alert),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/markets/{market}/alerts/{alert_id}",
+            delete(markets::delete_alert),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/markets/{market}/practice",
+            get(markets::practice),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/markets/{market}/practice/trades",
+            post(markets::trade),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/markets/{market}/practice/reset",
+            post(markets::reset),
+        )
         .route("/api/v1/tenants/{tenant_id}/voice", get(voice::status))
         .route(
             "/api/v1/tenants/{tenant_id}/voice/transcribe",
@@ -149,6 +185,9 @@ fn admin_router() -> Router<AppState> {
         )
         .route("/workforce/runtime", get(departments::admin_runtime))
         .route("/help", get(help::admin_get).put(help::admin_update))
+        .route("/markets", get(markets::admin_list))
+        .route("/markets/{market}", put(markets::admin_update))
+        .route("/markets/{market}/test", post(markets::admin_test))
         .route("/support-requests", get(help::admin_requests))
         .route(
             "/support-requests/{request_id}/{state}",

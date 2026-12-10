@@ -31,7 +31,8 @@
     "monitoring": "Monitoring",
     "workforce": "AI Workforce",
     "help": "Help page",
-    "support": "Support messages"
+    "support": "Support messages",
+    "markets": "Markets"
   },
   "preferences": {
     "title": "Display",
@@ -727,7 +728,8 @@
     },
     "api_key": {
       "invalid": "Paste the key from Azure (Keys and Endpoint).",
-      "required_for_new_endpoint": "A new endpoint needs its key: paste it again."
+      "required_for_new_endpoint": "A new endpoint needs its key: paste it again.",
+      "required": "Enter the key first."
     },
     "deployment": {
       "invalid": "Use the deployment name from Azure: letters, numbers, dots, dashes and underscores."
@@ -903,6 +905,9 @@
     },
     "contact_email": {
       "invalid": "Enter a valid email address."
+    },
+    "practice_cash": {
+      "invalid": "Enter a whole number from 1 to 1,000,000,000."
     }
   },
   "credits": {
@@ -1410,6 +1415,31 @@
     "branding": "logo colours favicon icon brand",
     "emails": "email templates messages",
     "help": "help page faq questions chat contact",
-    "audit": "audit log history who changed"
+    "audit": "audit log history who changed",
+    "markets": "markets stocks shares dse finnhub trading prices alerts"
+  },
+  "markets": {
+    "title": "Markets",
+    "intro": "Market data for organizations with the Markets module: research, price alerts and practice trading with play money. No real orders are ever placed. Switch the module on per organization in Organizations.",
+    "kindDse": "DSE website",
+    "kindFinnhub": "Finnhub",
+    "on": "On",
+    "off": "Off",
+    "aboutDse": "Prices from the Dhaka Stock Exchange's public website (www.dse.com.bd). No key needed. One read prices every listed code, at most once a minute.",
+    "aboutFinnhub": "US share prices and news from Finnhub. Make a free key at finnhub.io and paste it here.",
+    "enabled": "Switched on",
+    "enabledHint": "Organizations with the Markets module can use this market.",
+    "practiceCash": "Play money to start with ({currency})",
+    "practiceCashHint": "Whole number, 1 to 1,000,000,000. Applies to new and reset practice accounts.",
+    "apiKey": "API key",
+    "apiKeyHint": "Needed before switching this market on.",
+    "apiKeyKept": "A key is saved. Leave empty to keep it.",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Saved.",
+    "test": "Test",
+    "testing": "Testing…",
+    "testOk": "Working: {prices, plural, one {# price} other {# prices}}, e.g. {sample}.",
+    "testFailed": "Didn't work: {error}."
   }
 }
