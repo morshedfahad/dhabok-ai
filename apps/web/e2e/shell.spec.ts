@@ -178,7 +178,7 @@ test("theme and language can be changed from the preferences", async ({ page }) 
   await openPanel();
   await page.getByRole("button", { name: "বাংলা" }).click();
   await expect(page.locator("html")).toHaveAttribute("lang", "bn-BD");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dhabok AI-তে স্বাগতম");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("আপনার ব্যবসার জন্য একটি AI টিম");
 });
 
 test("keyboard users can skip to the main content", async ({ page }) => {

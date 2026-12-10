@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { buttonVariants } from "@dhabok/ui/button";
+import { Landing } from "@/components/landing/landing";
 import { apiGet, getSession } from "@/lib/server-api";
 import type { TenantView } from "@/lib/types";
 
@@ -16,6 +17,8 @@ export default async function HomePage() {
     // With one organization, its home is the starting point.
     const orgs = await apiGet<TenantView[]>("/tenants");
     if (orgs.ok && orgs.data.length === 1 && orgs.data[0]) redirect(`/orgs/${orgs.data[0].id}`);
+  } else {
+    return <Landing />;
   }
   return (
     <div className="flex flex-col gap-6">

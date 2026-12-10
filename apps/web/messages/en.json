@@ -1417,5 +1417,74 @@
     "email": "Also email me when a notification stays unread",
     "emailHint": "Sent after two minutes, one email per notification.",
     "failed": "Couldn't save. Try again."
+  },
+  "landing": {
+    "title": "An AI team for your business",
+    "lede": "Tell Dhabok what you want done, in English or Bangla. The AI CEO makes a plan, its team does the work, and nothing important happens without your OK.",
+    "start": "Create an account",
+    "signIn": "Sign in",
+    "exampleLabel": "For example, a coaching centre asks:",
+    "exampleAsk": "Write a Facebook post for our new IELTS batch starting on the 15th",
+    "exampleResult": "A ready-to-post draft in a few minutes, checked by a fact checker, waiting for your approval.",
+    "howTitle": "How it works",
+    "how": {
+      "ask": {
+        "title": "Ask",
+        "body": "Write what you want done in your own words."
+      },
+      "plan": {
+        "title": "Check the plan",
+        "body": "The AI CEO shows who will do which step and what it may cost. You confirm."
+      },
+      "done": {
+        "title": "Get results",
+        "body": "Watch the work, approve anything that goes out, and keep every result."
+      }
+    },
+    "whoTitle": "Made for small businesses",
+    "who": {
+      "coaching": {
+        "title": "Coaching centres and schools",
+        "body": "Batch posts, course outlines, answers to student questions, class schedules."
+      },
+      "shop": {
+        "title": "Online shops",
+        "body": "Product descriptions, replies to customer questions, offers and follow-ups."
+      },
+      "clinic": {
+        "title": "Clinics",
+        "body": "Appointment reminders, patient leaflets and monthly reports, all approved by you."
+      },
+      "other": {
+        "title": "Any small business",
+        "body": "Marketing plans, emails, documents and research, done by a team you control."
+      }
+    },
+    "whatTitle": "What you get",
+    "what": {
+      "team": {
+        "title": "A ready-made AI team",
+        "body": "Departments with members like a copywriter or fact checker, each with a monthly limit you set."
+      },
+      "approve": {
+        "title": "You stay in charge",
+        "body": "Approve plans and anything that is sent out. Pause, stop or replace any member."
+      },
+      "documents": {
+        "title": "Answers from your documents",
+        "body": "Add price lists, course details or FAQs; your data stays private to your organization."
+      },
+      "chat": {
+        "title": "A chat box for your website",
+        "body": "Visitors get answers day and night; you take over when needed."
+      },
+      "bangla": {
+        "title": "Bangla and English",
+        "body": "Use Dhabok in either language, on your phone or laptop."
+      }
+    },
+    "costTitle": "Pay only for the work done",
+    "costBody": "Dhabok uses credits: each answer or step uses a little. Buy credits when you need them, in taka or dollars, and see every credit spent.",
+    "questions": "Questions? See Help"
   }
 }

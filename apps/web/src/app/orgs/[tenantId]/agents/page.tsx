@@ -1,4 +1,6 @@
-import { Bot, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
+
+import { MemberAvatar } from "@/components/agents/member-avatar";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
@@ -94,7 +96,7 @@ export default async function AgentsPage({ params }: { params: Promise<{ tenantI
                   <li key={a.id}>
                     <Card className="flex h-full flex-col gap-2">
                       <div className="flex items-start gap-3">
-                        <Bot aria-hidden className="text-primary mt-0.5 size-5 shrink-0" />
+                        <MemberAvatar id={a.id} name={a.name} />
                         <h3 className="font-semibold break-words">
                           <Link
                             href={`/orgs/${tenantId}/agents/${workspace.id}/${a.id}`}
