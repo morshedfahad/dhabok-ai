@@ -24,6 +24,7 @@ pub mod credits;
 pub mod department_templates;
 pub mod error;
 pub mod google;
+pub mod growth;
 pub mod help;
 pub mod knowledge;
 pub mod languages;

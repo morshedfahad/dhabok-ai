@@ -2646,6 +2646,48 @@
         }
       }
     },
+    "/api/v1/admin/monitoring/growth": {
+      "get": {
+        "tags": [
+          "monitoring"
+        ],
+        "summary": "How new accounts get on: sign-up to first result, and coming back.\nNeeds `admin.monitoring.read`.",
+        "operationId": "admin_growth",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "1 to 90 (default 7).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthFunnel"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/monitoring/summary": {
       "get": {
         "tags": [
@@ -16163,6 +16205,63 @@
           "status": {
             "type": "string",
             "description": "`ok`, or `needs_reconnect` when Google stopped accepting it."
+          }
+        }
+      },
+      "GrowthFunnel": {
+        "type": "object",
+        "description": "Accounts created in the last `days` days, and how far each got.",
+        "required": [
+          "days",
+          "signed_up",
+          "verified",
+          "in_organization",
+          "has_team",
+          "first_goal",
+          "first_result",
+          "came_back"
+        ],
+        "properties": {
+          "came_back": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Used Dhabok again at least a day after signing up."
+          },
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "first_goal": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "first_result": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "has_team": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "in_organization": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "median_minutes_to_first_result": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Typical time from sign-up to the first finished goal; `None` without any."
+          },
+          "signed_up": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "verified": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
