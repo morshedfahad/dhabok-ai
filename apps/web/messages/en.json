@@ -1807,7 +1807,13 @@
       "approvalNote": "It goes out after someone who can approve says yes. Accounts set to post automatically skip this.",
       "autoNote": "These accounts post automatically, so it goes out on time without approval.",
       "sentForApproval": "Sent for approval. You'll find it under Approvals.",
-      "scheduled": "Scheduled. It goes out on time."
+      "scheduled": "Scheduled. It goes out on time.",
+      "pictureOrVideo": "Picture or video",
+      "uploadAny": "Add a picture or video",
+      "videoAlt": "The post's video",
+      "videoRequired": "YouTube needs a video. Remove the picture and add an MP4 video.",
+      "videoNotHere": "Only YouTube and TikTok take videos. Choose those accounts only, or use a picture.",
+      "videoNeeded": "YouTube needs a video, and Instagram and TikTok need a picture or video."
     },
     "errors": {
       "body_required": "Write some text or add a picture.",
@@ -1815,8 +1821,8 @@
       "media_id_required": "Instagram needs a picture. Add or draw one.",
       "scheduled_at_invalid": "Choose a time from 5 minutes from now up to a year ahead.",
       "account_ids_invalid": "Choose at least one account (up to 20).",
-      "file_not_a_picture": "Choose a PNG or JPEG picture.",
-      "file_too_large": "The picture is larger than 8 MB.",
+      "file_not_a_picture": "Choose a PNG or JPEG picture, or an MP4 video.",
+      "file_too_large": "Pictures can be up to 8 MB and videos up to 64 MB.",
       "brief_invalid": "Say in a few words what the post is about (up to 4,000 characters).",
       "description_invalid": "Describe the picture in up to 4,000 characters.",
       "meta_not_configured": "Connecting Facebook isn't set up yet. Ask Dhabok.",
@@ -1831,7 +1837,9 @@
       "aiDown": "The AI service didn't answer. Try again in a moment.",
       "notAllowed": "You aren't allowed to do this. Ask an owner.",
       "generic": "Something went wrong. Try again.",
-      "app_not_configured": "This platform isn't set up on Dhabok yet."
+      "app_not_configured": "This platform isn't set up on Dhabok yet.",
+      "media_id_video_required": "YouTube needs a video (MP4).",
+      "media_id_video_not_here": "Only YouTube and TikTok take videos."
     },
     "post": {
       "approve": "Approve",
@@ -1854,12 +1862,17 @@
         "permission": "The platform didn't allow this post. Check the account's permissions.",
         "rate_limited": "The platform asked us to slow down. Try again later.",
         "needs_picture": "This platform needs a picture.",
-        "other": "The platform refused this post."
+        "other": "The platform refused this post.",
+        "video_required": "YouTube needs a video.",
+        "needs_jpeg": "TikTok takes JPEG pictures, not PNG.",
+        "site_not_verified": "TikTok can't fetch the file yet: Dhabok's site must be verified in the TikTok app. Contact Dhabok.",
+        "app_off": "This platform was switched off on Dhabok. Contact Dhabok."
       },
       "likes": "Likes",
       "comments": "Comments",
       "shares": "Shares",
-      "open": "Open"
+      "open": "Open",
+      "videoAlt": "Video in the post"
     },
     "comments": {
       "empty": "No comments yet. Comments on your published posts show up here within 15 minutes.",
@@ -1901,7 +1914,6 @@
       "connectedBy": "connected by {name}",
       "metaNotReady": "Connecting social media accounts isn't set up on Dhabok yet.",
       "askOwner": "No accounts are connected yet. Ask an owner to connect them.",
-      "soon": "YouTube and TikTok are coming next.",
       "opening": "Opening Facebook…",
       "reconnect": "Connect more Facebook, Instagram or WhatsApp",
       "connectMeta": "Connect Facebook, Instagram and WhatsApp",
@@ -1916,12 +1928,15 @@
       "answeredByHint": "Messages come to Customer chat; this chat box's team member answers, and you can take over.",
       "answeredByNeedBox": "Create a chat box in Customer chat first; it answers these messages.",
       "connectLinkedin": "Connect LinkedIn",
-      "connectX": "Connect X"
+      "connectX": "Connect X",
+      "connectYoutube": "Connect YouTube",
+      "connectTiktok": "Connect TikTok"
     },
     "connectResult": {
       "connected": "Your {platform} account is connected.",
       "denied": "Connecting was cancelled at {platform}.",
-      "failed": "Connecting {platform} didn't work. Try again; if it keeps failing, contact Dhabok."
+      "failed": "Connecting {platform} didn't work. Try again; if it keeps failing, contact Dhabok.",
+      "none": "No {platform} channel was found for that account."
     }
   }
 }

@@ -634,5 +634,7 @@ export interface SocialAppPage {
   meta_webhook_url: string;
   linkedin_redirect_uri: string;
   x_redirect_uri: string;
+  youtube_redirect_uri: string;
+  tiktok_redirect_uri: string;
   meta_verify_token: string | null;
 }

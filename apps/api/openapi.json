@@ -5571,7 +5571,7 @@
         "tags": [
           "social"
         ],
-        "summary": "LinkedIn or X sends the browser back here after consent. Saves the\naccount and goes on to the Social page with `?linkedin=` or `?x=`\n`connected`, `denied` or `failed`.",
+        "summary": "LinkedIn, X, Google (`YouTube`) or `TikTok` sends the browser back here\nafter consent. Saves the account and goes on to the Social page with\n`?<platform>=connected`, `none`, `denied` or `failed`.",
         "operationId": "other_callback",
         "parameters": [
           {
@@ -9216,7 +9216,7 @@
         "tags": [
           "social"
         ],
-        "summary": "Start connecting a LinkedIn profile or an X account: returns the\nplatform's consent address. Needs `social.publish`; `409\napp_not_configured` until staff set the app up.",
+        "summary": "Start connecting a LinkedIn profile, an X account, a `YouTube` channel\n(through the platform's Google client) or a `TikTok` account: returns the\nplatform's consent address. Needs `social.publish`; `409\napp_not_configured` until staff set the app up.",
         "operationId": "connect_other",
         "parameters": [
           {
@@ -9231,7 +9231,7 @@
           {
             "name": "platform",
             "in": "path",
-            "description": "`linkedin` or `x`",
+            "description": "`linkedin`, `x`, `youtube` or `tiktok`",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/OtherPlatform"
@@ -9292,7 +9292,7 @@
         "tags": [
           "social"
         ],
-        "summary": "Upload a picture for a post (PNG or JPEG, up to 8 MB; the picture is\nthe body). Needs `social.post`.",
+        "summary": "Upload a picture (PNG or JPEG, up to 8 MB) or a video (MP4, up to\n64 MB, for YouTube and TikTok) for a post; the file is the body. Needs\n`social.post`.",
         "operationId": "upload_media",
         "parameters": [
           {
@@ -22039,6 +22039,13 @@
             ],
             "format": "uuid"
           },
+          "media_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`image/png`, `image/jpeg` or `video/mp4` when there is a file."
+          },
           "platform": {
             "type": "string"
           },
@@ -23434,7 +23441,9 @@
           "meta_redirect_uri",
           "meta_webhook_url",
           "linkedin_redirect_uri",
-          "x_redirect_uri"
+          "x_redirect_uri",
+          "youtube_redirect_uri",
+          "tiktok_redirect_uri"
         ],
         "properties": {
           "apps": {
@@ -23462,8 +23471,15 @@
             "type": "string",
             "description": "The webhook (callback) address to add to the Meta app, for messages."
           },
+          "tiktok_redirect_uri": {
+            "type": "string"
+          },
           "x_redirect_uri": {
             "type": "string"
+          },
+          "youtube_redirect_uri": {
+            "type": "string",
+            "description": "The redirect URI to add to the Google client (for `YouTube`)."
           }
         }
       },
@@ -23555,6 +23571,8 @@
               "meta_available",
               "linkedin_available",
               "x_available",
+              "youtube_available",
+              "tiktok_available",
               "writing_models",
               "picture_models"
             ],
@@ -23574,6 +23592,10 @@
                 },
                 "description": "Models for pictures; the default first."
               },
+              "tiktok_available": {
+                "type": "boolean",
+                "description": "Staff have set up the `TikTok` app."
+              },
               "writing_models": {
                 "type": "array",
                 "items": {
@@ -23584,6 +23606,10 @@
               "x_available": {
                 "type": "boolean",
                 "description": "Staff have set up the X app."
+              },
+              "youtube_available": {
+                "type": "boolean",
+                "description": "The Google client is on, so `YouTube` channels can be connected."
               }
             }
           }

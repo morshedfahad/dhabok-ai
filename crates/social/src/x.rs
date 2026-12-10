@@ -4,7 +4,6 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
@@ -63,37 +62,7 @@ pub fn auth_url(
     .unwrap_or_default()
 }
 
-/// What is kept (sealed) for an X account.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Tokens {
-    #[serde(rename = "a")]
-    pub access: String,
-    #[serde(rename = "r")]
-    pub refresh: String,
-    /// Unix time the access token stops working.
-    #[serde(rename = "x")]
-    pub expires_at: i64,
-}
-
-impl Tokens {
-    /// Read back from what was kept.
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        serde_json::from_str(text).ok()
-    }
-
-    /// To keep (sealed).
-    #[must_use]
-    pub fn to_text(&self) -> String {
-        serde_json::to_string(self).unwrap_or_default()
-    }
-
-    /// Needs refreshing before use (less than a minute left).
-    #[must_use]
-    pub const fn stale(&self, now: i64) -> bool {
-        self.expires_at - 60 <= now
-    }
-}
+pub use crate::Tokens;
 
 /// Maps an X error to a [`SocialError`].
 #[must_use]
@@ -311,14 +280,6 @@ mod tests {
         let url = auth_url(&Endpoints::live(), "c", "https://d.example/cb", "s", "v");
         assert!(url.contains("code_challenge_method=S256"));
         assert!(url.contains("offline.access"));
-        let t = Tokens {
-            access: "a".into(),
-            refresh: "r".into(),
-            expires_at: 1000,
-        };
-        assert_eq!(Tokens::parse(&t.to_text()), Some(t.clone()));
-        assert!(t.stale(950));
-        assert!(!t.stale(900));
         assert_eq!(error_of(401), SocialError::Reconnect);
     }
 }

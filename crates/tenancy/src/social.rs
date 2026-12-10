@@ -457,6 +457,8 @@ pub struct PostView {
     pub account_name: String,
     pub body: String,
     pub media_id: Option<Uuid>,
+    /// `image/png`, `image/jpeg` or `video/mp4` when there is a file.
+    pub media_type: Option<String>,
     /// `pending`, `approved`, `publishing`, `published`, `failed`,
     /// `declined` or `cancelled`.
     pub status: String,
@@ -483,9 +485,10 @@ pub struct PostView {
 const POST_SELECT: &str =
     "SELECT p.id, p.account_id, a.platform, a.name, p.body, p.media_id, p.status,
         p.scheduled_at, p.source, cu.display_name, du.display_name, p.published_at, p.external_url,
-        p.error_code, p.likes, p.comments, p.shares, p.created_at, p.created_by
+        p.error_code, p.likes, p.comments, p.shares, p.created_at, p.created_by, m.content_type
    FROM social_posts p
    JOIN social_accounts a ON a.id = p.account_id
+   LEFT JOIN social_media m ON m.id = p.media_id
    LEFT JOIN users cu ON cu.id = p.created_by
    LEFT JOIN users du ON du.id = p.decided_by";
 
@@ -493,6 +496,7 @@ fn post_view(r: &sqlx::postgres::PgRow) -> Result<PostView, sqlx::Error> {
     Ok(PostView {
         id: r.try_get(0)?,
         account_id: r.try_get(1)?,
+        media_type: r.try_get(19)?,
         platform: r.try_get(2)?,
         account_name: r.try_get(3)?,
         body: r.try_get(4)?,
@@ -577,7 +581,34 @@ fn check_schedule(at: Option<OffsetDateTime>) -> Result<(), TenancyError> {
     }
 }
 
-fn check_body(platform: &str, body: &str, has_media: bool) -> Result<(), TenancyError> {
+/// The kind of a picture or video (`image/png`, `video/mp4`, …), or
+/// `field("media_id", "invalid")`.
+async fn media_kind(
+    tx: &mut Transaction<'static, Postgres>,
+    media_id: Option<Uuid>,
+) -> Result<Option<String>, TenancyError> {
+    let Some(m) = media_id else {
+        return Ok(None);
+    };
+    let kind: Option<String> =
+        sqlx::query_scalar("SELECT content_type FROM social_media WHERE id = $1")
+            .bind(m)
+            .fetch_optional(&mut **tx)
+            .await?;
+    kind.map(Some)
+        .ok_or_else(|| TenancyError::field("media_id", "invalid"))
+}
+
+fn check_body(platform: &str, body: &str, media: Option<&str>) -> Result<(), TenancyError> {
+    let has_media = media.is_some();
+    let video = media.is_some_and(|m| m.starts_with("video/"));
+    // YouTube takes videos only; TikTok a picture or a video; others pictures.
+    if video && !matches!(platform, "youtube" | "tiktok") {
+        return Err(TenancyError::field("media_id", "video_not_here"));
+    }
+    if platform == "youtube" && !video {
+        return Err(TenancyError::field("media_id", "video_required"));
+    }
     if body.trim().is_empty() && !has_media {
         return Err(TenancyError::field("body", "required"));
     }
@@ -636,15 +667,7 @@ pub async fn create_posts(
         Some("kotha") => "kotha",
         Some(_) => return Err(TenancyError::field("source", "invalid")),
     };
-    if let Some(m) = input.media_id {
-        let found: Option<bool> = sqlx::query_scalar("SELECT true FROM social_media WHERE id = $1")
-            .bind(m)
-            .fetch_optional(&mut *tx)
-            .await?;
-        if found.is_none() {
-            return Err(TenancyError::field("media_id", "invalid"));
-        }
-    }
+    let kind = media_kind(&mut tx, input.media_id).await?;
     let accounts: Vec<(Uuid, String, bool, String)> = sqlx::query_as(
         "SELECT id, platform, auto_post, status FROM social_accounts WHERE id = ANY($1)",
     )
@@ -660,7 +683,7 @@ pub async fn create_posts(
         return Err(TenancyError::field("account_ids", "invalid"));
     }
     for (account_id, platform, auto_post, _) in &accounts {
-        check_body(platform, &input.body, input.media_id.is_some())?;
+        check_body(platform, &input.body, kind.as_deref())?;
         let id = Uuid::now_v7();
         let status = if *auto_post { "approved" } else { "pending" };
         sqlx::query(
@@ -750,7 +773,8 @@ pub async fn update_post(
         return Err(TenancyError::Conflict("post_gone_out"));
     }
     check_schedule(input.scheduled_at)?;
-    check_body(&current.platform, &input.body, input.media_id.is_some())?;
+    let kind = media_kind(&mut tx, input.media_id).await?;
+    check_body(&current.platform, &input.body, kind.as_deref())?;
     let auto: bool = sqlx::query_scalar("SELECT auto_post FROM social_accounts WHERE id = $1")
         .bind(current.account_id)
         .fetch_one(&mut *tx)

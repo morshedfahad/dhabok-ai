@@ -1201,7 +1201,12 @@
     "xIntro": "প্রতিষ্ঠানগুলো এই অ্যাপের মাধ্যমে এক্স অ্যাকাউন্ট যুক্ত করে পোস্ট দেয় এবং লাইক, রিপ্লাই ও রিপোস্ট দেখে। developer.x.com-এ OAuth 2.0 (Web App, confidential client) ও read and write অনুমতিসহ অ্যাপ তৈরি করুন, এবং OAuth 2.0 ক্লায়েন্ট আইডি ও সিক্রেট এখানে দিন।",
     "xRedirectHint": "এক্স অ্যাপের user authentication settings-এ এটি Callback URI হিসেবে যোগ করুন।",
     "clientId": "ক্লায়েন্ট আইডি",
-    "clientSecret": "ক্লায়েন্ট সিক্রেট"
+    "clientSecret": "ক্লায়েন্ট সিক্রেট",
+    "youtubeTitle": "YouTube",
+    "youtubeIntro": "প্রতিষ্ঠানগুলো এই Google ক্লায়েন্ট দিয়ে YouTube চ্যানেল যুক্ত করে ভিডিও আপলোড করে। Google Cloud-এ YouTube Data API v3 চালু করুন, কনসেন্ট স্ক্রিনে youtube.upload ও youtube.readonly স্কোপ যোগ করুন, আর ক্লায়েন্টে এই রিডাইরেক্ট URI যোগ করুন। Google অ্যাপটি যাচাই না করা পর্যন্ত আপলোড করা ভিডিও প্রাইভেট থাকে।",
+    "tiktokTitle": "TikTok",
+    "tiktokIntro": "প্রতিষ্ঠানগুলো এই অ্যাপ দিয়ে TikTok অ্যাকাউন্ট যুক্ত করে ছবি ও ভিডিও পোস্ট করে। developers.tiktok.com-এ Login Kit ও Content Posting API (ডাইরেক্ট পোস্ট) সহ অ্যাপ বানান, আর ঠিকানা থেকে ফাইল আনার জন্য Dhabok-এর সাইট যাচাই করুন। এর client key ও secret এখানে দিন। TikTok অ্যাপটি যাচাই না করা পর্যন্ত পোস্ট শুধু অ্যাকাউন্টটিই দেখতে পায়।",
+    "tiktokRedirectHint": "TikTok অ্যাপের Login Kit সেটিংসে এটি Redirect URI হিসেবে যোগ করুন।"
   },
   "capabilities": {
     "title": "সক্ষমতা",

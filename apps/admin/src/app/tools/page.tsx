@@ -48,17 +48,9 @@ export default async function ToolsPage() {
   ]);
   const meta = social.ok ? social.data.apps.find((a) => a.provider === "meta") : undefined;
   const others = social.ok
-    ? (["linkedin", "x"] as const).flatMap((p) => {
+    ? (["linkedin", "x", "tiktok"] as const).flatMap((p) => {
         const app = social.data.apps.find((a) => a.provider === p);
-        return app
-          ? [
-              {
-                app,
-                redirect:
-                  p === "linkedin" ? social.data.linkedin_redirect_uri : social.data.x_redirect_uri,
-              },
-            ]
-          : [];
+        return app ? [{ app, redirect: social.data[`${p}_redirect_uri`] }] : [];
       })
     : [];
   if (!tools.ok || !settings.ok || !google.ok) return <LoadFailed />;
@@ -80,6 +72,15 @@ export default async function ToolsPage() {
         <h2 className="text-lg font-semibold">{t("googleTitle")}</h2>
         <p className="text-text-muted text-sm">{t("googleIntro")}</p>
         <GoogleClientForm client={google.data} canManage={canManage} />
+        {social.ok ? (
+          <div className="flex flex-col gap-1">
+            <p className="text-sm font-medium">{t("youtubeTitle")}</p>
+            <p className="text-text-muted text-sm">{t("youtubeIntro")}</p>
+            <code className="bg-surface-muted rounded-ui p-2 text-sm break-all" dir="ltr">
+              {social.data.youtube_redirect_uri}
+            </code>
+          </div>
+        ) : null}
       </Card>
       {social.ok && meta ? (
         <Card className="flex flex-col gap-4">

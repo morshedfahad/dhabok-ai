@@ -36,8 +36,10 @@ const STATE_CONTEXT: &str = "meta_oauth_state";
 const STATE_SECONDS: i64 = 600;
 /// Largest picture accepted.
 pub const MEDIA_MAX: usize = 8 * 1024 * 1024;
-/// The body limit of the picture upload route.
-pub const MEDIA_BODY_MAX: usize = MEDIA_MAX + 1024;
+/// Largest video (MP4) for YouTube and TikTok.
+pub const VIDEO_MAX: usize = 64 * 1024 * 1024;
+/// The body limit of the upload route.
+pub const MEDIA_BODY_MAX: usize = VIDEO_MAX + 1024;
 
 fn media_key(tenant_id: Uuid, id: Uuid) -> Result<ObjectKey, ApiError> {
     ObjectKey::tenant(tenant_id, "social-media", id).map_err(|e| ApiError::internal(&e))
@@ -68,6 +70,10 @@ pub struct SocialPage {
     pub linkedin_available: bool,
     /// Staff have set up the X app.
     pub x_available: bool,
+    /// The Google client is on, so `YouTube` channels can be connected.
+    pub youtube_available: bool,
+    /// Staff have set up the `TikTok` app.
+    pub tiktok_available: bool,
     /// Models for writing; the default first.
     pub writing_models: Vec<ModelChoice>,
     /// Models for pictures; the default first.
@@ -105,6 +111,8 @@ pub async fn page(
         meta_available: app(auth, "meta").await?.is_some(),
         linkedin_available: app(auth, "linkedin").await?.is_some(),
         x_available: app(auth, "x").await?.is_some(),
+        youtube_available: app(auth, "google").await?.is_some(),
+        tiktok_available: app(auth, "tiktok").await?.is_some(),
         writing_models: pick(models.chat),
         picture_models: pick(models.image),
     }))
@@ -249,12 +257,14 @@ async fn keep_accounts(
     Ok(())
 }
 
-/// LinkedIn or X.
+/// LinkedIn, X, `YouTube` or `TikTok`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OtherPlatform {
     Linkedin,
     X,
+    Youtube,
+    Tiktok,
 }
 
 impl OtherPlatform {
@@ -262,15 +272,26 @@ impl OtherPlatform {
         match self {
             Self::Linkedin => "linkedin",
             Self::X => "x",
+            Self::Youtube => "youtube",
+            Self::Tiktok => "tiktok",
+        }
+    }
+
+    /// The app staff set up for it (`YouTube` uses the Google client).
+    const fn app(self) -> &'static str {
+        match self {
+            Self::Youtube => "google",
+            other => other.key(),
         }
     }
 }
 
-/// Start connecting a LinkedIn profile or an X account: returns the
+/// Start connecting a LinkedIn profile, an X account, a `YouTube` channel
+/// (through the platform's Google client) or a `TikTok` account: returns the
 /// platform's consent address. Needs `social.publish`; `409
 /// app_not_configured` until staff set the app up.
 #[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/social/connect/{platform}", tag = "social",
-    params(("tenant_id" = Uuid, Path), ("platform" = OtherPlatform, Path, description = "`linkedin` or `x`")),
+    params(("tenant_id" = Uuid, Path), ("platform" = OtherPlatform, Path, description = "`linkedin`, `x`, `youtube` or `tiktok`")),
     responses((status = 200, body = SocialConnectStart), (status = 403, body = platform_core::ErrorEnvelope),
               (status = 404, body = platform_core::ErrorEnvelope), (status = 409, body = platform_core::ErrorEnvelope),
               (status = 429, body = platform_core::ErrorEnvelope)))]
@@ -291,7 +312,7 @@ pub async fn connect_other(
     )
     .await?;
     store::require_publish(&auth.pool, actor, tenant_id).await?;
-    let (client_id, _) = app(auth, platform.key())
+    let (client_id, _) = app(auth, platform.app())
         .await?
         .ok_or(TenancyError::Conflict("app_not_configured"))?;
     let verifier = (platform == OtherPlatform::X).then(|| identity::token::generate().plain);
@@ -319,13 +340,19 @@ pub async fn connect_other(
             &state_text,
             verifier.as_deref().unwrap_or_default(),
         ),
+        OtherPlatform::Youtube => {
+            social::youtube::auth_url(&auth.social.youtube, &client_id, &back_uri, &state_text)
+        }
+        OtherPlatform::Tiktok => {
+            social::tiktok::auth_url(&auth.social.tiktok, &client_id, &back_uri, &state_text)
+        }
     };
     Ok(Json(SocialConnectStart { url }))
 }
 
-/// LinkedIn or X sends the browser back here after consent. Saves the
-/// account and goes on to the Social page with `?linkedin=` or `?x=`
-/// `connected`, `denied` or `failed`.
+/// LinkedIn, X, Google (`YouTube`) or `TikTok` sends the browser back here
+/// after consent. Saves the account and goes on to the Social page with
+/// `?<platform>=connected`, `none`, `denied` or `failed`.
 #[utoipa::path(get, path = "/api/v1/connections/{platform}/callback", tag = "social",
     params(("platform" = OtherPlatform, Path), ("code" = Option<String>, Query), ("state" = Option<String>, Query),
            ("error" = Option<String>, Query)),
@@ -358,10 +385,11 @@ pub async fn other_callback(
     else {
         return Ok(back_to(auth, Some(st.t), key, "failed"));
     };
-    let Some(client) = app(auth, key).await? else {
+    let Some(client) = app(auth, platform.app()).await? else {
         return Ok(back_to(auth, Some(st.t), key, "failed"));
     };
     let back_uri = redirect(auth, key);
+    let now = OffsetDateTime::now_utc().unix_timestamp();
     let found = match platform {
         OtherPlatform::Linkedin => {
             match social::linkedin::exchange(
@@ -389,11 +417,45 @@ pub async fn other_callback(
                 (&client.0, &client.1),
                 (&back_uri, verifier),
                 code,
-                OffsetDateTime::now_utc().unix_timestamp(),
+                now,
             )
             .await
             {
                 Ok(tokens) => social::x::accounts(&auth.ai_http, &auth.social.x, &tokens).await,
+                Err(e) => Err(e),
+            }
+        }
+        OtherPlatform::Youtube => {
+            match social::youtube::exchange(
+                &auth.ai_http,
+                &auth.social.youtube,
+                (&client.0, &client.1),
+                &back_uri,
+                code,
+                now,
+            )
+            .await
+            {
+                Ok(tokens) => {
+                    social::youtube::accounts(&auth.ai_http, &auth.social.youtube, &tokens).await
+                }
+                Err(e) => Err(e),
+            }
+        }
+        OtherPlatform::Tiktok => {
+            match social::tiktok::exchange(
+                &auth.ai_http,
+                &auth.social.tiktok,
+                (&client.0, &client.1),
+                &back_uri,
+                code,
+                now,
+            )
+            .await
+            {
+                Ok(tokens) => {
+                    social::tiktok::accounts(&auth.ai_http, &auth.social.tiktok, &tokens).await
+                }
                 Err(e) => Err(e),
             }
         }
@@ -652,6 +714,12 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// `video/mp4` when the bytes are an MP4 file (an `ftyp` box first).
+#[must_use]
+pub fn video_type(bytes: &[u8]) -> Option<&'static str> {
+    (bytes.len() > 12 && &bytes[4..8] == b"ftyp").then_some("video/mp4")
+}
+
 /// Stores a picture (PNG or JPEG) for posts; returns its id.
 ///
 /// # Errors
@@ -663,10 +731,17 @@ pub async fn keep_picture(
     bytes: Bytes,
     source: &str,
 ) -> Result<Uuid, ApiError> {
-    let Some(content_type) = picture_type(&bytes) else {
+    // People may upload a video; Kotha ko's drawn pictures are pictures.
+    let video = (source == "upload").then(|| video_type(&bytes)).flatten();
+    let Some(content_type) = picture_type(&bytes).or(video) else {
         return Err(TenancyError::field("file", "not_a_picture").into());
     };
-    if bytes.len() > MEDIA_MAX {
+    let max = if video.is_some() {
+        VIDEO_MAX
+    } else {
+        MEDIA_MAX
+    };
+    if bytes.len() > max {
         return Err(TenancyError::field("file", "too_large").into());
     }
     let id = Uuid::now_v7();
@@ -697,8 +772,9 @@ pub async fn keep_picture(
     Ok(id)
 }
 
-/// Upload a picture for a post (PNG or JPEG, up to 8 MB; the picture is
-/// the body). Needs `social.post`.
+/// Upload a picture (PNG or JPEG, up to 8 MB) or a video (MP4, up to
+/// 64 MB, for YouTube and TikTok) for a post; the file is the body. Needs
+/// `social.post`.
 #[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/social/media", tag = "social",
     params(("tenant_id" = Uuid, Path)), request_body(content = Vec<u8>, content_type = "application/octet-stream"),
     responses((status = 201, body = MediaCreated), (status = 400, body = platform_core::ErrorEnvelope),
@@ -1277,6 +1353,9 @@ pub struct SocialAppPage {
     /// The redirect URIs to add to the LinkedIn and X apps.
     pub linkedin_redirect_uri: String,
     pub x_redirect_uri: String,
+    /// The redirect URI to add to the Google client (for `YouTube`).
+    pub youtube_redirect_uri: String,
+    pub tiktok_redirect_uri: String,
     /// The verify token for that webhook (once the app secret is saved).
     pub meta_verify_token: Option<String>,
 }
@@ -1297,6 +1376,8 @@ pub async fn admin_apps(
         meta_redirect_uri: meta_redirect(auth),
         linkedin_redirect_uri: redirect(auth, "linkedin"),
         x_redirect_uri: redirect(auth, "x"),
+        youtube_redirect_uri: redirect(auth, "youtube"),
+        tiktok_redirect_uri: redirect(auth, "tiktok"),
         meta_webhook_url: format!(
             "{}/api/v1/webhooks/meta",
             auth.public_url.trim_end_matches('/')

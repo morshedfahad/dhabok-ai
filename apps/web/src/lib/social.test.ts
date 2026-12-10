@@ -5,6 +5,7 @@ import {
   knownError,
   knownReason,
   localToIso,
+  mediaProblem,
   minLocal,
   needsPicture,
   pickTab,
@@ -45,5 +46,14 @@ describe("social helpers", () => {
     expect(knownError({ fields: [{ field: "x", code: "y" }] })).toBeNull();
     expect(knownReason({ reason: "meta_not_configured" })).toBe("meta_not_configured");
     expect(knownReason(null)).toBeNull();
+  });
+
+  it("checks pictures and videos against the platforms", () => {
+    expect(mediaProblem(["youtube"], "video/mp4")).toBeNull();
+    expect(mediaProblem(["youtube", "tiktok"], "video/mp4")).toBeNull();
+    expect(mediaProblem(["youtube"], "image/png")).toBe("videoRequired");
+    expect(mediaProblem(["tiktok", "facebook"], "video/mp4")).toBe("videoNotHere");
+    expect(mediaProblem(["tiktok"], "image/jpeg")).toBeNull();
+    expect(mediaProblem(["youtube"], null)).toBeNull();
   });
 });

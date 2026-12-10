@@ -115,14 +115,20 @@ export default async function SocialPage({
           {t(`meta.${["connected", "none", "denied"].includes(meta) ? meta : "failed"}`)}
         </Alert>
       ) : null}
-      {(["linkedin", "x"] as const).map((p) => {
+      {(["linkedin", "x", "youtube", "tiktok"] as const).map((p) => {
         const outcome = one(query[p]);
         if (!outcome) return null;
-        const known = ["connected", "denied"].includes(outcome) ? outcome : "failed";
+        const known = ["connected", "denied", "none"].includes(outcome) ? outcome : "failed";
         return (
           <Alert
             key={p}
-            tone={known === "connected" ? "success" : known === "denied" ? "info" : "danger"}
+            tone={
+              known === "connected"
+                ? "success"
+                : known === "denied" || known === "none"
+                  ? "info"
+                  : "danger"
+            }
           >
             {t(`connectResult.${known}`, { platform: t(`accounts.platform.${p}`) })}
           </Alert>
@@ -195,7 +201,15 @@ export default async function SocialPage({
                       {t(`status.${p.status}`)}
                     </span>
                   </div>
-                  {p.media_id ? (
+                  {p.media_id && p.media_type === "video/mp4" ? (
+                    <video
+                      src={`/api/v1/tenants/${tenantId}/social/media/${p.media_id}`}
+                      controls
+                      preload="metadata"
+                      aria-label={t("post.videoAlt")}
+                      className="rounded-ui bg-surface-muted max-h-64 w-full"
+                    />
+                  ) : p.media_id ? (
                     // eslint-disable-next-line @next/next/no-img-element -- private picture through the same-origin API
                     <img
                       src={`/api/v1/tenants/${tenantId}/social/media/${p.media_id}`}
@@ -219,7 +233,7 @@ export default async function SocialPage({
                   {p.status === "failed" && p.error_code ? (
                     <p className="text-danger text-sm">
                       {t(
-                        `post.errors.${["reconnect", "permission", "rate_limited", "needs_picture"].includes(p.error_code) ? p.error_code : "other"}`,
+                        `post.errors.${["reconnect", "permission", "rate_limited", "needs_picture", "video_required", "needs_jpeg", "site_not_verified", "app_off"].includes(p.error_code) ? p.error_code : "other"}`,
                       )}
                     </p>
                   ) : null}
@@ -366,7 +380,11 @@ export default async function SocialPage({
             </ul>
           )}
           {rights.publish ? (
-            data.meta_available || data.linkedin_available || data.x_available ? (
+            data.meta_available ||
+            data.linkedin_available ||
+            data.x_available ||
+            data.youtube_available ||
+            data.tiktok_available ? (
               <div className="flex flex-wrap gap-2">
                 {data.meta_available ? (
                   <ConnectMeta
@@ -378,6 +396,12 @@ export default async function SocialPage({
                   <ConnectMeta tenantId={tenantId} provider="linkedin" />
                 ) : null}
                 {data.x_available ? <ConnectMeta tenantId={tenantId} provider="x" /> : null}
+                {data.youtube_available ? (
+                  <ConnectMeta tenantId={tenantId} provider="youtube" />
+                ) : null}
+                {data.tiktok_available ? (
+                  <ConnectMeta tenantId={tenantId} provider="tiktok" />
+                ) : null}
               </div>
             ) : (
               <Alert tone="info">{t("accounts.metaNotReady")}</Alert>
@@ -385,7 +409,6 @@ export default async function SocialPage({
           ) : data.accounts.length === 0 ? (
             <Alert tone="info">{t("accounts.askOwner")}</Alert>
           ) : null}
-          <p className="text-text-muted text-sm">{t("accounts.soon")}</p>
         </div>
       ) : null}
     </div>

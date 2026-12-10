@@ -40,7 +40,9 @@ export function SocialAppForm({
       ? t("linkedinRedirectHint")
       : p === "x"
         ? t("xRedirectHint")
-        : t("metaRedirectHint");
+        : p === "tiktok"
+          ? t("tiktokRedirectHint")
+          : t("metaRedirectHint");
   const router = useRouter();
   const form = useApiForm({ fieldCodes: adminFieldCodes });
   const [saved, setSaved] = useState(false);

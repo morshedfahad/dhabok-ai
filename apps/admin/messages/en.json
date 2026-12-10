@@ -1201,7 +1201,12 @@
     "xIntro": "Organizations connect an X account through this app to post there and read likes, replies and reposts. Create the app at developer.x.com with OAuth 2.0 (type: Web App, confidential client), read and write permission, and copy its OAuth 2.0 client ID and secret here.",
     "xRedirectHint": "Add this as the Callback URI in the X app's user authentication settings.",
     "clientId": "Client ID",
-    "clientSecret": "Client secret"
+    "clientSecret": "Client secret",
+    "youtubeTitle": "YouTube",
+    "youtubeIntro": "Organizations connect a YouTube channel through this Google client to upload videos. In Google Cloud, turn on the YouTube Data API v3, add the youtube.upload and youtube.readonly scopes to the consent screen, and add this redirect URI to the client. Until Google audits the app, uploaded videos stay private.",
+    "tiktokTitle": "TikTok",
+    "tiktokIntro": "Organizations connect a TikTok account through this app to post pictures and videos. Create the app at developers.tiktok.com with Login Kit and Content Posting API (direct post), and verify Dhabok's site for pulling files by address. Copy its client key and secret here. Until TikTok audits the app, posts are visible to the account only.",
+    "tiktokRedirectHint": "Add this as the Redirect URI in the TikTok app's Login Kit settings."
   },
   "capabilities": {
     "title": "Capabilities",

@@ -47,6 +47,8 @@ export interface SocialPageData {
   meta_available: boolean;
   linkedin_available: boolean;
   x_available: boolean;
+  youtube_available: boolean;
+  tiktok_available: boolean;
   writing_models: ModelChoice[];
   picture_models: ModelChoice[];
 }
@@ -61,6 +63,8 @@ export interface SocialPost {
   account_name: string;
   body: string;
   media_id: string | null;
+  /** `image/png`, `image/jpeg` or `video/mp4`. */
+  media_type: string | null;
   status: PostStatus;
   scheduled_at: string | null;
   source: string;
@@ -114,6 +118,25 @@ export function textLimit(platforms: readonly string[]): number {
   return platforms.reduce((min, p) => Math.min(min, MAX_TEXT[p] ?? 2_000), 63_206);
 }
 
+/** Platforms that take a video (YouTube needs one). */
+export function takesVideo(platform: string): boolean {
+  return platform === "youtube" || platform === "tiktok";
+}
+
+/**
+ * What's wrong with the file for the chosen platforms: YouTube needs a
+ * video, and only YouTube and TikTok take one. `null` when it fits.
+ */
+export function mediaProblem(
+  platforms: readonly string[],
+  kind: string | null,
+): "videoRequired" | "videoNotHere" | null {
+  const video = kind?.startsWith("video/") ?? false;
+  if (video && platforms.some((p) => !takesVideo(p))) return "videoNotHere";
+  if (platforms.includes("youtube") && kind && !video) return "videoRequired";
+  return null;
+}
+
 /** Platforms that can't post text alone. */
 export function needsPicture(platforms: readonly string[]): boolean {
   return platforms.some((p) => !["facebook", "linkedin", "x"].includes(p));
@@ -142,6 +165,8 @@ const KNOWN_ERRORS = [
   "body_required",
   "body_too_long",
   "media_id_required",
+  "media_id_video_required",
+  "media_id_video_not_here",
   "scheduled_at_invalid",
   "account_ids_invalid",
   "file_not_a_picture",
