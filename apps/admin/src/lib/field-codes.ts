@@ -7,6 +7,9 @@ import type { FieldCodes } from "@dhabok/ui/api-error";
 export const adminFieldCodes: FieldCodes = {
   name: ["invalid", "missing_default_language"],
   description: ["invalid"],
+  faq: ["invalid"],
+  chat_key: ["invalid"],
+  contact_email: ["invalid"],
   key: ["invalid", "capability_format"],
   modules: ["invalid"],
   status: ["invalid"],

@@ -932,3 +932,16 @@ export interface VisitorConversation {
   can_answer: boolean;
   messages: VisitorMessage[];
 }
+
+/** One help question and answer, by language code. */
+export interface FaqItem {
+  question: Record<string, string>;
+  answer: Record<string, string>;
+}
+
+/** The help page's content (edited by Dhabok staff). */
+export interface HelpSettings {
+  faq: FaqItem[];
+  chat_key?: string | null;
+  contact_email?: string | null;
+}

@@ -557,3 +557,30 @@ export interface MemoryUsage {
   agents: number;
   chars: number;
 }
+
+/** One help question and answer, by language code. */
+export interface FaqItem {
+  question: Localized;
+  answer: Localized;
+}
+
+/** The customer help page's content. */
+export interface HelpSettings {
+  faq: FaqItem[];
+  chat_key?: string | null;
+  contact_email?: string | null;
+}
+
+/** A message from the customer contact form. */
+export interface SupportRequest {
+  id: string;
+  user_id?: string | null;
+  name: string;
+  email: string;
+  topic: string;
+  message: string;
+  status: "open" | "handled";
+  handled_by_name?: string | null;
+  handled_at?: string | null;
+  created_at: string;
+}

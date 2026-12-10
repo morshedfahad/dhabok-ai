@@ -9131,3 +9131,125 @@ async fn visitors_chat_on_the_business_website() {
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(actions, 5);
 }
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn help_page_and_contact_form() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let anonymous = |method: &str, path: &str, body: Option<Value>| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", ORIGIN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap_or_default()
+    };
+
+    // Default questions in both languages, for anyone.
+    let (s, _, help) = h.send(anonymous("GET", "/api/v1/help", None)).await;
+    assert_eq!(s, StatusCode::OK, "{help}");
+    assert!(
+        help["faq"].as_array().is_some_and(|f| f.len() >= 5),
+        "{help}"
+    );
+    assert!(help["faq"][0]["question"]["bn-BD"].is_string());
+    assert!(help["chat_key"].is_null());
+
+    // Staff change them; bad input is refused.
+    let mut changed = help.clone();
+    changed["contact_email"] = json!("not-an-email");
+    let (s, _, b) = h
+        .send(admin("PUT", "/api/v1/admin/help", Some(changed.clone())))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    changed["contact_email"] = json!("help@dhabok.example");
+    changed["chat_key"] = json!("k".repeat(43));
+    let (s, _, b) = h
+        .send(admin("PUT", "/api/v1/admin/help", Some(changed)))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (_, _, help) = h.send(anonymous("GET", "/api/v1/help", None)).await;
+    assert_eq!(help["contact_email"], "help@dhabok.example");
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (s, _, _) = h
+        .send(authed(
+            "PUT",
+            "/api/v1/admin/help",
+            Some(help.clone()),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "customers can't");
+
+    // The contact form: checked, kept for staff, signed-in senders linked.
+    let message = |email: &str| json!({ "name": "Karim", "email": email, "topic": "billing", "message": "My payment failed." });
+    let (s, _, b) = h
+        .send(anonymous(
+            "POST",
+            "/api/v1/help/contact",
+            Some(message("nope")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, b) = h
+        .send(anonymous(
+            "POST",
+            "/api/v1/help/contact",
+            Some(message("karim@example.com")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+    let (s, _, b) = h
+        .send(authed(
+            "POST",
+            "/api/v1/help/contact",
+            Some(message("alice@example.com")),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+    let (s, _, list) = h
+        .send(admin("GET", "/api/v1/admin/support-requests", None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    assert_eq!(list.as_array().map_or(0, Vec::len), 2, "{list}");
+    assert!(
+        list.as_array()
+            .is_some_and(|l| l.iter().any(|r| r["user_id"].is_string())),
+        "{list}"
+    );
+    let first = list[0]["id"].as_str().unwrap_or_default().to_owned();
+    let (s, _, _) = h
+        .send(admin(
+            "POST",
+            &format!("/api/v1/admin/support-requests/{first}/handled"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, list) = h
+        .send(admin("GET", "/api/v1/admin/support-requests", None))
+        .await;
+    assert_eq!(list[1]["status"], "handled", "open ones first: {list}");
+    let (s, _, _) = h
+        .send(authed(
+            "GET",
+            "/api/v1/admin/support-requests",
+            None,
+            &alice,
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+}

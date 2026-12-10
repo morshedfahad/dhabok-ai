@@ -18,8 +18,8 @@ use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
     auth as auth_routes, capabilities, connections, credits, customer_chat, departments,
-    google_sign_in, health, knowledge, mfa, monitoring, objectives, payments, site, team, tenancy,
-    tools, workflows,
+    google_sign_in, health, help, knowledge, mfa, monitoring, objectives, payments, site, team,
+    tenancy, tools, workflows,
 };
 use crate::state::AppState;
 
@@ -30,6 +30,8 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/ready", get(health::ready))
         .route("/api/v1/openapi.json", get(openapi::openapi_json))
         .route("/api/v1/site", get(site::site))
+        .route("/api/v1/help", get(help::get_help))
+        .route("/api/v1/help/contact", post(help::contact))
         .route(
             "/api/v1/public/chat/{key}",
             get(customer_chat::public_widget),
@@ -131,6 +133,12 @@ fn admin_router() -> Router<AppState> {
             get(departments::admin_settings).put(departments::admin_update_settings),
         )
         .route("/workforce/runtime", get(departments::admin_runtime))
+        .route("/help", get(help::admin_get).put(help::admin_update))
+        .route("/support-requests", get(help::admin_requests))
+        .route(
+            "/support-requests/{request_id}/{state}",
+            post(help::admin_set_state),
+        )
         .route(
             "/department-templates",
             get(departments::admin_list).post(departments::admin_create),

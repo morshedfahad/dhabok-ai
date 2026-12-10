@@ -44,6 +44,7 @@ export const webFieldCodes: FieldCodes = {
   daily_credit_cap: ["invalid"],
   greeting: ["invalid"],
   name: ["invalid"],
+  topic: ["invalid"],
   agent_id: ["invalid", "stopped"],
   category: ["invalid"],
   note: ["invalid"],

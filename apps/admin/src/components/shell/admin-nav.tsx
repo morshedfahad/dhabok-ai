@@ -2,6 +2,8 @@
 
 import { cn } from "@dhabok/ui/cn";
 import {
+  CircleHelp,
+  Inbox,
   Activity,
   BookOpen,
   Layers,
@@ -54,6 +56,8 @@ const icons = {
   languages: Languages,
   branding: Palette,
   emails: Mail,
+  help: CircleHelp,
+  support: Inbox,
   audit: ScrollText,
 } as const;
 

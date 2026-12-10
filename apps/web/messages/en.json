@@ -13,7 +13,8 @@
     "expand": "Expand sidebar",
     "close": "Close",
     "orgs": "Organizations",
-    "account": "Account"
+    "account": "Account",
+    "help": "Help"
   },
   "preferences": {
     "title": "Display",
@@ -479,6 +480,9 @@
     },
     "daily_credit_cap": {
       "invalid": "Enter a number of credits above 0."
+    },
+    "topic": {
+      "invalid": "Choose a topic."
     }
   },
   "chat": {
@@ -1316,5 +1320,29 @@
     "busy": "The team will answer your message soon.",
     "tooLong": "Please write 4,000 characters or fewer.",
     "answerFailed": "Sorry, this message couldn't be answered. Someone from the team will reply."
+  },
+  "help": {
+    "title": "Help",
+    "intro": "Answers to common questions, and ways to reach the Dhabok team.",
+    "chat": "Chat with us",
+    "faq": "Common questions",
+    "faqEmpty": "No questions here yet.",
+    "contact": "Send us a message",
+    "contactIntro": "We answer by email, usually within one working day.",
+    "name": "Your name",
+    "email": "Your email",
+    "topic": "Topic",
+    "message": "Message",
+    "messageHint": "Tell us what happened and what you expected. Please don't include passwords.",
+    "send": "Send message",
+    "sent": "Thanks, we got your message. We'll reply by email.",
+    "sendAnother": "Send another message",
+    "topics": {
+      "account": "My account or sign-in",
+      "billing": "Credits and payments",
+      "agents": "Goals, agents and team",
+      "bug": "Something isn't working",
+      "other": "Something else"
+    }
   }
 }

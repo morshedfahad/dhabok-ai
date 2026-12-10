@@ -2157,6 +2157,83 @@
         }
       }
     },
+    "/api/v1/admin/help": {
+      "get": {
+        "tags": [
+          "help"
+        ],
+        "summary": "The help settings. Needs `admin.settings.read`.",
+        "operationId": "admin_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "help"
+        ],
+        "summary": "Change the help page. Needs `admin.settings.manage`.",
+        "operationId": "admin_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HelpSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpSettings"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/knowledge/settings": {
       "get": {
         "tags": [
@@ -2880,6 +2957,92 @@
           },
           "422": {
             "description": "Invalid name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/support-requests": {
+      "get": {
+        "tags": [
+          "help"
+        ],
+        "summary": "Messages from the contact form, open first. Needs `admin.users.read`.",
+        "operationId": "admin_requests",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SupportRequest"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/support-requests/{request_id}/{state}": {
+      "post": {
+        "tags": [
+          "help"
+        ],
+        "summary": "Mark a contact message handled (`handled`) or open again (`open`).\nNeeds `admin.users.read`.",
+        "operationId": "admin_set_state",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "path",
+            "description": "`handled` or `open`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -5077,6 +5240,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/help": {
+      "get": {
+        "tags": [
+          "help"
+        ],
+        "summary": "The help page's questions and answers, support chat box and contact address.",
+        "operationId": "get_help",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HelpSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/help/contact": {
+      "post": {
+        "tags": [
+          "help"
+        ],
+        "summary": "Send a message to the Dhabok team (signed in or not).",
+        "operationId": "contact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Received"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -14605,6 +14830,31 @@
           }
         }
       },
+      "ContactInput": {
+        "type": "object",
+        "description": "A message from the contact form.",
+        "required": [
+          "name",
+          "email",
+          "topic",
+          "message"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "topic": {
+            "type": "string",
+            "description": "`account`, `billing`, `agents`, `bug` or `other`."
+          }
+        }
+      },
       "ConversationDetail": {
         "type": "object",
         "description": "A conversation with its messages, oldest first.",
@@ -15455,6 +15705,34 @@
           }
         }
       },
+      "FaqItem": {
+        "type": "object",
+        "description": "One question and its answer, by language code (`en`, `bn-BD`).",
+        "required": [
+          "question",
+          "answer"
+        ],
+        "properties": {
+          "answer": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "question": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "GoalScheduleInput": {
         "type": "object",
         "description": "A scheduled goal, as saved.",
@@ -15770,6 +16048,35 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "HelpSettings": {
+        "type": "object",
+        "description": "The help page's content.",
+        "required": [
+          "faq"
+        ],
+        "properties": {
+          "chat_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A chat box key (Customer chat in the platform's own organization);\n`None`: no chat on the help page."
+          },
+          "contact_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown on the help page; `None`: not shown."
+          },
+          "faq": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FaqItem"
+            }
           }
         }
       },
@@ -19066,6 +19373,65 @@
           },
           "instruction": {
             "type": "string"
+          }
+        }
+      },
+      "SupportRequest": {
+        "type": "object",
+        "description": "A contact message as staff see it.",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "topic",
+          "message",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email": {
+            "type": "string"
+          },
+          "handled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "handled_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`open` or `handled`."
+          },
+          "topic": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },

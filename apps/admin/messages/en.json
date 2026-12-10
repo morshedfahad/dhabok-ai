@@ -29,7 +29,9 @@
     "credits": "Credits",
     "payments": "Payments",
     "monitoring": "Monitoring",
-    "workforce": "AI Workforce"
+    "workforce": "AI Workforce",
+    "help": "Help page",
+    "support": "Support messages"
   },
   "preferences": {
     "title": "Display",
@@ -863,6 +865,15 @@
     "icon_accent": {
       "invalid": "Enter a colour like #fbf8be.",
       "low_contrast": "The accent must stand out from both tile colours. Choose a lighter or brighter one."
+    },
+    "faq": {
+      "invalid": "Every question needs a question and an answer in the default language (questions up to 200 characters, answers up to 2,000; at most 40)."
+    },
+    "chat_key": {
+      "invalid": "Paste the chat box key exactly as Customer chat shows it."
+    },
+    "contact_email": {
+      "invalid": "Enter a valid email address."
     }
   },
   "credits": {
@@ -1270,5 +1281,46 @@
     "agents": "Agents",
     "notes": "Notes",
     "characters": "Characters"
+  },
+  "help": {
+    "title": "Help page",
+    "intro": "What customers see on the Help page: common questions in each language, the support chat box and a contact address.",
+    "chatKey": "Support chat box key",
+    "chatKeyHint": "From Customer chat in Dhabok's own organization. Leave empty for no chat.",
+    "contactEmail": "Contact email",
+    "contactEmailHint": "Shown on the Help page. Leave empty to hide it.",
+    "questions": "Common questions",
+    "noQuestions": "No questions yet.",
+    "number": "Question {n}",
+    "question": "Question",
+    "answer": "Answer",
+    "up": "Move up",
+    "down": "Move down",
+    "remove": "Remove",
+    "add": "Add a question",
+    "save": "Save help page",
+    "saved": "Help page saved."
+  },
+  "support": {
+    "title": "Support messages",
+    "intro": "Messages customers sent from the Help page. Reply by email, then mark them handled.",
+    "openCount": "{n, plural, =0 {No open messages} one {# open message} other {# open messages}}",
+    "empty": "No messages yet.",
+    "signedIn": "signed in",
+    "status": {
+      "open": "Open",
+      "handled": "Handled"
+    },
+    "handledBy": "Handled by {name}",
+    "markHandled": "Mark handled",
+    "reopen": "Open again",
+    "failed": "Couldn't change it. Try again.",
+    "topics": {
+      "account": "Account or sign-in",
+      "billing": "Credits and payments",
+      "agents": "Goals, agents and team",
+      "bug": "Something isn't working",
+      "other": "Something else"
+    }
   }
 }
