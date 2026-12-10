@@ -3172,6 +3172,102 @@
         }
       }
     },
+    "/api/v1/admin/social-apps": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "The platform's social media apps. Staff with `admin.ai.read`.",
+        "operationId": "admin_apps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialAppPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/social-apps/{provider}": {
+      "put": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Save a social media app (`meta`, `linkedin`, `x`, `tiktok`). Staff with\n`admin.ai.manage`; audited.",
+        "operationId": "admin_update_app",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocialAppInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialAppView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/support-requests": {
       "get": {
         "tags": [
@@ -5430,6 +5526,46 @@
         }
       }
     },
+    "/api/v1/connections/meta/callback": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Meta sends the browser back here after consent. Saves every Page and\nInstagram account found and goes on to the Social page with\n`?meta=connected`, `none` (nothing found), `denied` or `failed`.",
+        "operationId": "meta_callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "On to the Social page"
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -6032,6 +6168,39 @@
             }
           },
           "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/social-media/{token}": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "A post's picture through a signed address that works for an hour, for\nthe platform to fetch while publishing. No session.",
+        "operationId": "public_media",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture"
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -8418,6 +8587,1176 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Accounts, what the caller may do, what waits, and the models offered.",
+        "operationId": "page",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/accounts/{account_id}": {
+      "delete": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Remove an account and its posts. Needs `social.publish`.",
+        "operationId": "remove_account",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Switch automatic posting for an account. Needs `social.publish`.",
+        "operationId": "update_account",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/comments": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Comments on the organization's posts, newest first.",
+        "operationId": "comments",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "post_id",
+            "in": "path",
+            "description": "Only this post's.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "waiting",
+            "in": "path",
+            "description": "Only replies waiting for approval.",
+            "required": true,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/comments/{comment_id}/decision": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Approve (send) or decline a waiting reply. Needs `social.publish`.",
+        "operationId": "decide_reply",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/comments/{comment_id}/reply": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Reply to a comment. It goes out now when the account posts\nautomatically or the caller may approve; otherwise it waits. Needs\n`social.post`.",
+        "operationId": "reply",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplyResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/comments/{comment_id}/suggest": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Suggest a reply to a comment with AI (charged). Needs `social.post`.",
+        "operationId": "suggest",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "comment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written"
+                }
+              }
+            }
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/connect/meta": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Start connecting Facebook Pages and Instagram accounts: returns Meta's\nconsent address. Needs `social.publish`; `409 meta_not_configured`\nuntil staff set the Meta app up.",
+        "operationId": "connect_meta",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialConnectStart"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/media": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Upload a picture for a post (PNG or JPEG, up to 8 MB; the picture is\nthe body). Needs `social.post`.",
+        "operationId": "upload_media",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/media/{media_id}": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "A post's picture, for members.",
+        "operationId": "media",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "media_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/picture": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Draw a picture for a post with AI and keep it (charged to the\norganization). Needs `social.post`.",
+        "operationId": "picture",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PictureInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/posts": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Posts, latest first.",
+        "operationId": "posts",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "filter",
+            "in": "path",
+            "description": "`pending`, `scheduled`, `published`, `problems`; omit for all.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Write a post to one or more accounts. Each waits for approval unless\nits account posts automatically. Needs `social.post`.",
+        "operationId": "create_post",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostList"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/posts/{post_id}": {
+      "put": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Edit a post that hasn't gone out. Needs `social.post`.",
+        "operationId": "update_post",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostView"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/posts/{post_id}/decision": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Approve, decline, retry or cancel a post. Approving, declining and\nretrying need `social.publish`; the writer may cancel their own.",
+        "operationId": "decide_post",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "post_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/write": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Write a post with AI from a short brief (charged to the organization).\nNeeds `social.post`.",
+        "operationId": "write",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Written"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
             "content": {
               "application/json": {
                 "schema": {
@@ -14544,6 +15883,62 @@
           }
         }
       },
+      "AccountUpdate": {
+        "type": "object",
+        "description": "Changes an account's settings.",
+        "required": [
+          "auto_post"
+        ],
+        "properties": {
+          "auto_post": {
+            "type": "boolean",
+            "description": "Posts and replies go out without approval."
+          }
+        }
+      },
+      "AccountView": {
+        "type": "object",
+        "description": "A connected account.",
+        "required": [
+          "id",
+          "platform",
+          "name",
+          "status",
+          "auto_post",
+          "created_at"
+        ],
+        "properties": {
+          "auto_post": {
+            "type": "boolean",
+            "description": "Posts and replies go out without approval."
+          },
+          "connected_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string",
+            "description": "`facebook`, `instagram`, …"
+          },
+          "status": {
+            "type": "string",
+            "description": "`ok`, or `reconnect` when the platform refused its token."
+          }
+        }
+      },
       "AddTeamMember": {
         "type": "object",
         "required": [
@@ -16334,6 +17729,95 @@
         "properties": {
           "body": {
             "type": "string"
+          }
+        }
+      },
+      "CommentList": {
+        "type": "object",
+        "description": "Comments.",
+        "required": [
+          "comments"
+        ],
+        "properties": {
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommentView"
+            }
+          }
+        }
+      },
+      "CommentView": {
+        "type": "object",
+        "description": "A comment on one of the organization's posts.",
+        "required": [
+          "id",
+          "post_id",
+          "platform",
+          "account_name",
+          "post_excerpt",
+          "author",
+          "body",
+          "reply_status",
+          "created_at"
+        ],
+        "properties": {
+          "account_name": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "post_excerpt": {
+            "type": "string",
+            "description": "The start of the post it is on."
+          },
+          "post_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "posted_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "replied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reply_body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply_status": {
+            "type": "string",
+            "description": "`none`, `pending`, `sent`, `failed` or `declined`."
           }
         }
       },
@@ -18342,6 +19826,19 @@
           }
         }
       },
+      "MediaCreated": {
+        "type": "object",
+        "description": "A stored picture.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MemberInput": {
         "type": "object",
         "description": "One member, as saved.",
@@ -18584,19 +20081,15 @@
       },
       "ModelChoice": {
         "type": "object",
-        "description": "A model members can choose for an agent.",
+        "description": "A model a person may pick.",
         "required": [
           "id",
-          "name",
-          "is_default"
+          "name"
         ],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid"
-          },
-          "is_default": {
-            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -19740,6 +21233,33 @@
           }
         }
       },
+      "PictureInput": {
+        "type": "object",
+        "description": "A picture to draw.",
+        "required": [
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "What to draw."
+          },
+          "model_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "shape": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`square` (default), `portrait` or `landscape`."
+          }
+        }
+      },
       "PlanAgent": {
         "type": "object",
         "description": "An agent a plan names, with what is known of it now.",
@@ -20062,6 +21582,217 @@
           "tool_errors": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "PostDecision": {
+        "type": "object",
+        "description": "A decision on a post.",
+        "required": [
+          "decision"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "description": "`approve`, `decline`, `retry` (a failed post) or `cancel`."
+          }
+        }
+      },
+      "PostInput": {
+        "type": "object",
+        "description": "A new post, to one or more accounts.",
+        "required": [
+          "account_ids",
+          "body"
+        ],
+        "properties": {
+          "account_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "body": {
+            "type": "string"
+          },
+          "media_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A picture from `…/social/media` (Instagram needs one)."
+          },
+          "scheduled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it should go out (RFC 3339); omit for as soon as approved."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`person` (default), `ai` or `kotha`."
+          }
+        }
+      },
+      "PostList": {
+        "type": "object",
+        "description": "Posts.",
+        "required": [
+          "posts"
+        ],
+        "properties": {
+          "posts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostView"
+            }
+          }
+        }
+      },
+      "PostUpdate": {
+        "type": "object",
+        "description": "Changes to a post that hasn't gone out.",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "media_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "scheduled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "PostView": {
+        "type": "object",
+        "description": "A post to one account.",
+        "required": [
+          "id",
+          "account_id",
+          "platform",
+          "account_name",
+          "body",
+          "status",
+          "source",
+          "likes",
+          "comments",
+          "shares",
+          "created_at"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "comments": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who wrote it (`None` once they're gone)."
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "external_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "likes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "media_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "scheduled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it goes out; `None`: as soon as it may."
+          },
+          "shares": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
+            "type": "string",
+            "description": "`person`, `ai` or `kotha`."
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `approved`, `publishing`, `published`, `failed`,\n`declined` or `cancelled`."
           }
         }
       },
@@ -20461,6 +22192,53 @@
               "null"
             ],
             "description": "What the person wants changed, up to 4,000 characters."
+          }
+        }
+      },
+      "ReplyDecision": {
+        "type": "object",
+        "description": "A decision on a waiting reply.",
+        "required": [
+          "approve"
+        ],
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ReplyInput": {
+        "type": "object",
+        "description": "A reply.",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          }
+        }
+      },
+      "ReplyResult": {
+        "type": "object",
+        "description": "Where a reply stands.",
+        "required": [
+          "waiting"
+        ],
+        "properties": {
+          "comment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CommentView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "The reply waits for approval."
           }
         }
       },
@@ -21351,6 +23129,173 @@
           }
         }
       },
+      "SocialAppInput": {
+        "type": "object",
+        "description": "Changes to a social app.",
+        "required": [
+          "app_id"
+        ],
+        "properties": {
+          "app_id": {
+            "type": "string"
+          },
+          "app_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave empty to keep the saved one."
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SocialAppPage": {
+        "type": "object",
+        "description": "A social app, with the redirect address to register.",
+        "required": [
+          "apps",
+          "meta_redirect_uri"
+        ],
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SocialAppView"
+            }
+          },
+          "meta_redirect_uri": {
+            "type": "string",
+            "description": "The redirect URI to add to the Meta app."
+          }
+        }
+      },
+      "SocialAppView": {
+        "type": "object",
+        "description": "A social app, as staff see it.",
+        "required": [
+          "provider",
+          "app_id",
+          "has_secret",
+          "enabled"
+        ],
+        "properties": {
+          "app_id": {
+            "type": "string",
+            "description": "Empty when none is saved."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Organizations may connect accounts."
+          },
+          "has_secret": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string",
+            "description": "`meta`, `linkedin`, `x` or `tiktok`."
+          }
+        }
+      },
+      "SocialConnectStart": {
+        "type": "object",
+        "description": "Where to send the person to connect.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "SocialOverview": {
+        "type": "object",
+        "description": "The Social page's top.",
+        "required": [
+          "rights",
+          "accounts",
+          "waiting_posts",
+          "waiting_replies"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountView"
+            }
+          },
+          "rights": {
+            "$ref": "#/components/schemas/SocialRights"
+          },
+          "waiting_posts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Posts and replies waiting for approval."
+          },
+          "waiting_replies": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SocialPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SocialOverview"
+          },
+          {
+            "type": "object",
+            "required": [
+              "meta_available",
+              "writing_models",
+              "picture_models"
+            ],
+            "properties": {
+              "meta_available": {
+                "type": "boolean",
+                "description": "Staff have set up the Meta app, so Facebook and Instagram can be\nconnected."
+              },
+              "picture_models": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ModelChoice"
+                },
+                "description": "Models for pictures; the default first."
+              },
+              "writing_models": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ModelChoice"
+                },
+                "description": "Models for writing; the default first."
+              }
+            }
+          }
+        ],
+        "description": "The Social page."
+      },
+      "SocialRights": {
+        "type": "object",
+        "description": "What the caller may do.",
+        "required": [
+          "read",
+          "post",
+          "publish"
+        ],
+        "properties": {
+          "post": {
+            "type": "boolean"
+          },
+          "publish": {
+            "type": "boolean"
+          },
+          "read": {
+            "type": "boolean"
+          }
+        }
+      },
       "SourceTestInput": {
         "type": "object",
         "description": "A staff test: which symbol to price (US); the DSE prices them all.",
@@ -21571,6 +23516,26 @@
           },
           "instruction": {
             "type": "string"
+          }
+        }
+      },
+      "SuggestInput": {
+        "type": "object",
+        "description": "What the suggested reply should do.",
+        "properties": {
+          "guidance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Extra guidance, e.g. \"offer a discount code\"; optional."
+          },
+          "model_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -23696,6 +25661,63 @@
             "type": "string"
           }
         }
+      },
+      "WriteInput": {
+        "type": "object",
+        "description": "What to write.",
+        "required": [
+          "brief"
+        ],
+        "properties": {
+          "brief": {
+            "type": "string",
+            "description": "What the post is about, in the person's words."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`bn` or `en`; omit for the brief's language."
+          },
+          "model_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Platforms it is for (to fit their length and style)."
+          },
+          "tone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`friendly`, `professional`, `playful` …; omit for friendly."
+          }
+        }
+      },
+      "Written": {
+        "type": "object",
+        "description": "Written text.",
+        "required": [
+          "text",
+          "model_name"
+        ],
+        "properties": {
+          "model_name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
       }
     }
   },
@@ -23739,6 +25761,10 @@
     {
       "name": "voice",
       "description": "Speak to Dhabok and hear its answers (Azure OpenAI or Azure Speech models, set up by staff). Charged in credits."
+    },
+    {
+      "name": "social",
+      "description": "Social media: connected Facebook and Instagram accounts, posts with approval, AI writing and pictures, comments and replies."
     },
     {
       "name": "kotha",

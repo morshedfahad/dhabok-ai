@@ -25,6 +25,7 @@ pub mod notifications;
 pub mod objectives;
 pub mod payments;
 pub mod site;
+pub mod social;
 pub mod team;
 pub mod tenancy;
 pub mod tools;

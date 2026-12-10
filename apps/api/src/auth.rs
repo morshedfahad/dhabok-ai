@@ -62,6 +62,8 @@ pub struct AuthState {
     pub google: ai::google::Endpoints,
     /// Where market prices come from.
     pub markets: markets::Endpoints,
+    /// Meta's addresses (Graph API, consent dialog); tests use a stand-in.
+    pub social: social::meta::Endpoints,
     /// The browser worker (`None`: the browser tool is off).
     pub browser: Option<ai::browser::BrowserWorker>,
     pub limiter: Arc<dyn RateLimiter>,

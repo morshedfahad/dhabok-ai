@@ -45,6 +45,9 @@ pub enum Permission {
     ConnectionManage,
     MonitoringRead,
     AlertManage,
+    SocialRead,
+    SocialPost,
+    SocialPublish,
 }
 
 impl Permission {
@@ -84,6 +87,9 @@ impl Permission {
             Self::ConnectionManage => "connection.manage",
             Self::MonitoringRead => "monitoring.read",
             Self::AlertManage => "alert.manage",
+            Self::SocialRead => "social.read",
+            Self::SocialPost => "social.post",
+            Self::SocialPublish => "social.publish",
         }
     }
 }

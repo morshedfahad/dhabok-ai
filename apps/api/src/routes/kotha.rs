@@ -68,6 +68,7 @@ struct Situation {
     goal_workspace: Option<Uuid>,
     workspaces: Vec<Uuid>,
     markets: Vec<String>,
+    social: Vec<crate::kotha::SocialTarget>,
 }
 
 async fn situation(auth: &AuthState, actor: Uuid, tenant_id: Uuid) -> Result<Situation, ApiError> {
@@ -86,11 +87,26 @@ async fn situation(auth: &AuthState, actor: Uuid, tenant_id: Uuid) -> Result<Sit
         .await
         .map(|m| m.into_iter().map(|m| m.market).collect())
         .unwrap_or_default();
+    // Accounts Kotha ko may draft posts for (the person may write posts).
+    let social = match tenancy::social::overview(&auth.pool, actor, tenant_id).await {
+        Ok(o) if o.rights.post => o
+            .accounts
+            .into_iter()
+            .filter(|a| a.status == "ok")
+            .map(|a| crate::kotha::SocialTarget {
+                id: a.id,
+                platform: a.platform,
+                name: a.name,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
     Ok(Situation {
         org_name: org.name,
         goal_workspace,
         workspaces: all.iter().map(|w| w.id).collect(),
         markets,
+        social,
     })
 }
 
@@ -202,6 +218,7 @@ pub async fn message(
         goal_workspace: here.goal_workspace,
         workspaces: here.workspaces.clone(),
         markets: here.markets.clone(),
+        social: here.social.clone(),
         picture_model,
         language: crate::routes::voice::asked_language(body.language.as_deref()),
     };

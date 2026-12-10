@@ -921,6 +921,13 @@
     },
     "voice": {
       "invalid": "Choose one of the voices."
+    },
+    "app_id": {
+      "invalid": "Use the app ID from the Meta app's settings (letters, numbers, - _ .)."
+    },
+    "app_secret": {
+      "invalid": "Paste the app secret exactly, without spaces.",
+      "required": "Enter the app secret the first time you save."
     }
   },
   "credits": {
@@ -1164,7 +1171,15 @@
     "builtinBadge": "Built-in Google tool: uses the organization's connected Google account.",
     "builtinNote": "This is a built-in tool. Its key, address and parameters are fixed; you can change its names, description, order and whether it is switched on.",
     "googleSignIn": "People may sign in with Google",
-    "googleSignInHint": "Shows \"Continue with Google\" on the sign-in and sign-up pages. A Google account with the same verified email as an existing account signs in to that account. When sign-up is invitation-only, Google can't create new accounts without an invitation."
+    "googleSignInHint": "Shows \"Continue with Google\" on the sign-in and sign-up pages. A Google account with the same verified email as an existing account signs in to that account. When sign-up is invitation-only, Google can't create new accounts without an invitation.",
+    "metaTitle": "Facebook and Instagram (Meta app)",
+    "metaIntro": "Organizations connect their Facebook Pages and Instagram business accounts through this Meta app to post, read results and answer comments. Create the app at developers.facebook.com, add Facebook Login for Business, request pages_manage_posts, pages_read_engagement, pages_manage_engagement, pages_read_user_content, instagram_basic, instagram_content_publish and instagram_manage_comments, and pass Meta's app review.",
+    "metaRedirect": "Redirect address",
+    "metaRedirectHint": "Add this as a valid OAuth redirect URI in the Meta app's Facebook Login settings.",
+    "metaAppId": "App ID",
+    "metaSecret": "App secret",
+    "metaEnabled": "Organizations may connect",
+    "metaEnabledHint": "Switch off to stop new connections; connected accounts keep working."
   },
   "capabilities": {
     "title": "Capabilities",

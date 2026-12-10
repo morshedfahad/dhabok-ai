@@ -11,6 +11,7 @@ const KNOWN = {
     label: "tabWorkforce",
     also: ["/departments", "/artifacts", "/approvals", "/workforce-setup"],
   },
+  "module:social": { path: "/social", label: "tabSocial" },
   "module:markets": { path: "/markets", label: "tabMarkets" },
   members: { path: "/members", label: "tabMembers" },
   modules: { path: "/modules", label: "tabModules" },

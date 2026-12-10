@@ -16,6 +16,7 @@ export type SectionIcon =
   | "knowledge"
   | "workflows"
   | "markets"
+  | "social"
   | "connections"
   | "monitoring"
   | "members"
@@ -43,6 +44,7 @@ const BY_ENTRY: Record<string, readonly OrgSection[]> = {
     { id: "files", path: "/artifacts", group: "work" },
     { id: "teams", path: "/departments", group: "build" },
   ],
+  "module:social": [{ id: "social", path: "/social", group: "work" }],
   "module:markets": [{ id: "markets", path: "/markets", group: "work" }],
   "module:agents": [
     { id: "agents", path: "/agents", group: "build" },
