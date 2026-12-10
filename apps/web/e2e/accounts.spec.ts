@@ -190,6 +190,8 @@ test.describe("signed in", () => {
           browser,
           baseURL,
         }) => {
+          // Many pages, each checked for accessibility and overflow.
+          test.setTimeout(120_000);
           const context = await browser.newContext({ storageState: storage });
           await context.addCookies([
             { name: "dhabok_locale", value: loc.cookie, url: baseURL ?? "" },
