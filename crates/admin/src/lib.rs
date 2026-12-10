@@ -34,6 +34,7 @@ pub mod monitoring;
 pub mod payments;
 pub mod roles;
 pub mod settings;
+pub mod social;
 pub mod templates;
 pub mod tenants;
 pub mod tools;

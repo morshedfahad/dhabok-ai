@@ -80,7 +80,8 @@ pub async fn models(
 #[derive(Clone, Copy, Debug)]
 pub struct KothaUse<'a> {
     pub model_id: Uuid,
-    /// `assistant` (a reply round) or `image` (a picture).
+    /// `assistant` (a reply round), `image` (a picture) or `social`
+    /// (writing a post or reply).
     pub purpose: &'a str,
     /// Tokens read, or 1,000 per picture.
     pub input_units: u32,
