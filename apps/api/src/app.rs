@@ -6,7 +6,7 @@ use axum::handler::Handler as _;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::middleware;
 use axum::response::Response;
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use platform_core::ErrorCode;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -19,7 +19,7 @@ use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
     auth as auth_routes, capabilities, connections, credits, customer_chat, departments,
     google_sign_in, health, help, knowledge, kotha, markets, mfa, monitoring, notifications,
-    objectives, payments, site, team, tenancy, tools, voice, workflows,
+    objectives, payments, site, social, team, tenancy, tools, voice, workflows,
 };
 use crate::state::AppState;
 
@@ -67,6 +67,59 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/tenants/{tenant_id}/markets/{market}/practice/reset",
             post(markets::reset),
+        )
+        .route("/api/v1/tenants/{tenant_id}/social", get(social::page))
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/connect/meta",
+            post(social::connect_meta),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/accounts/{account_id}",
+            patch(social::update_account).delete(social::remove_account),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/posts",
+            get(social::posts).post(social::create_post),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/posts/{post_id}",
+            put(social::update_post),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/posts/{post_id}/decision",
+            post(social::decide_post),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/media",
+            post(social::upload_media.layer(DefaultBodyLimit::max(social::MEDIA_BODY_MAX))),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/media/{media_id}",
+            get(social::media),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/write",
+            post(social::write),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/picture",
+            post(social::picture),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/comments",
+            get(social::comments),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/comments/{comment_id}/reply",
+            post(social::reply),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/comments/{comment_id}/decision",
+            post(social::decide_reply),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/social/comments/{comment_id}/suggest",
+            post(social::suggest),
         )
         .route("/api/v1/tenants/{tenant_id}/kotha-ko", get(kotha::status))
         .route(
@@ -216,6 +269,8 @@ fn admin_router() -> Router<AppState> {
             "/connectors/google",
             get(connections::admin_get).put(connections::admin_update),
         )
+        .route("/social-apps", get(social::admin_apps))
+        .route("/social-apps/{provider}", put(social::admin_update_app))
         .route("/monitoring/summary", get(monitoring::admin_summary))
         .route("/monitoring/growth", get(monitoring::admin_growth))
         .route("/monitoring/alerts", get(monitoring::admin_alerts))
@@ -476,6 +531,14 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             "/api/v1/connections/google/callback",
             get(connections::callback),
+        )
+        .route(
+            "/api/v1/connections/meta/callback",
+            get(social::meta_callback),
+        )
+        .route(
+            "/api/v1/public/social-media/{token}",
+            get(social::public_media),
         )
         .route(
             "/api/v1/payments/callbacks/stripe",
