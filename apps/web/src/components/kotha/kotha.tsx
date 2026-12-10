@@ -601,16 +601,22 @@ function ActionCard({ action, picture }: { action: KothaAction; picture: string 
       ? t("actionGoal")
       : action.kind === "alert"
         ? t("actionAlert", { title: action.title })
-        : t("actionPage");
+        : action.kind === "social"
+          ? t("actionSocial")
+          : t("actionPage");
   return (
     <div className="rounded-ui border-border bg-surface flex max-w-[85%] flex-col gap-1 border px-3 py-2 text-sm">
       <span className="font-medium">{label}</span>
-      {action.kind === "goal" ? (
-        <span className="text-text-muted line-clamp-2">{action.title}</span>
+      {action.kind === "goal" || action.kind === "social" ? (
+        <span className="text-text-muted line-clamp-3 whitespace-pre-line">{action.title}</span>
       ) : null}
       {action.href ? (
         <Link href={action.href} className="text-primary underline-offset-4 hover:underline">
-          {action.kind === "goal" ? t("openGoal") : t("open")}
+          {action.kind === "goal"
+            ? t("openGoal")
+            : action.kind === "social"
+              ? t("openSocial")
+              : t("open")}
         </Link>
       ) : null}
     </div>

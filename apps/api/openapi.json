@@ -21717,6 +21717,14 @@
             "type": "string",
             "format": "date-time"
           },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who wrote it (`None` once they're gone)."
+          },
           "created_by_name": {
             "type": [
               "string",

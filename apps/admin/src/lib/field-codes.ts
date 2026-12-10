@@ -42,6 +42,8 @@ export const adminFieldCodes: FieldCodes = {
   allowed_domains: ["invalid"],
   client_id: ["invalid"],
   client_secret: ["invalid", "required"],
+  app_id: ["invalid"],
+  app_secret: ["invalid", "required"],
   max_calls_per_answer: ["invalid"],
   timeout_seconds: ["invalid"],
   max_response_kb: ["invalid"],

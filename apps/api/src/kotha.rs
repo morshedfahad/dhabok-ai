@@ -83,8 +83,18 @@ pub struct Asker<'a> {
     pub markets: Vec<String>,
     /// The picture model, when there is one.
     pub picture_model: Option<Uuid>,
+    /// Social media accounts the person may draft posts for.
+    pub social: Vec<SocialTarget>,
     /// `bn`, `en`, or `None` to answer in the person's language.
     pub language: Option<&'static str>,
+}
+
+/// A connected social media account.
+#[derive(Clone, Debug)]
+pub struct SocialTarget {
+    pub id: Uuid,
+    pub platform: String,
+    pub name: String,
 }
 
 fn spec(name: &str, description: &str, parameters: Value) -> ai::ToolSpec {
@@ -148,6 +158,20 @@ pub fn tools(asker: &Asker<'_>) -> Vec<ai::ToolSpec> {
             }, "required": ["description"] }),
         ));
     }
+    if !asker.social.is_empty() {
+        let mut platforms: Vec<&str> = asker.social.iter().map(|a| a.platform.as_str()).collect();
+        platforms.sort_unstable();
+        platforms.dedup();
+        out.push(spec(
+            "draft_social_post",
+            "Write a social media post for the organization's connected accounts. It waits for the owner's approval on the Social page (unless the account posts automatically); it is never published straight away by you. Instagram needs a picture: describe one in `picture` to have it drawn.",
+            json!({ "type": "object", "properties": {
+                "text": { "type": "string", "description": "The post, ready to publish, in the person's language, with a few hashtags." },
+                "platforms": { "type": "array", "items": { "type": "string", "enum": platforms }, "description": "Where to post; omit for every connected account." },
+                "picture": { "type": "string", "description": "Optional: what the post's picture should show, in English." }
+            }, "required": ["text"] }),
+        ));
+    }
     out.push(spec(
         "open_page",
         "Open a page of the site for the person.",
@@ -167,6 +191,7 @@ const PAGES: &[(&str, &str)] = &[
     ("knowledge", "/knowledge"),
     ("workflows", "/workflows"),
     ("markets", "/markets"),
+    ("social", "/social"),
     ("files", "/artifacts"),
     ("members", "/members"),
     ("credits", "/credits"),
@@ -480,6 +505,12 @@ async fn run_action(
                 Err(code) => json!({ "ok": false, "error": code }),
             }
         }
+        "draft_social_post" => {
+            if actions.iter().any(|a| a.kind == "social") {
+                return json!({ "ok": false, "error": "one post per message" });
+            }
+            draft_social_post(asker, args, actions, &base).await
+        }
         "open_page" => {
             let page = arg(args, "page");
             match PAGES.iter().find(|(k, _)| *k == page) {
@@ -496,6 +527,107 @@ async fn run_action(
             }
         }
         _ => json!({ "ok": false, "error": "unknown action" }),
+    }
+}
+
+/// Drafts a post for the chosen accounts (all by default); it waits for
+/// approval unless an account posts automatically.
+async fn draft_social_post(
+    asker: &Asker<'_>,
+    args: &Value,
+    actions: &mut Vec<KothaAction>,
+    base: &str,
+) -> Value {
+    let text: String = arg(args, "text").chars().take(2_200).collect();
+    if text.trim().is_empty() {
+        return json!({ "ok": false, "error": "write the post" });
+    }
+    let wanted: Vec<&str> = args
+        .get("platforms")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let mut chosen: Vec<&SocialTarget> = asker
+        .social
+        .iter()
+        .filter(|a| wanted.is_empty() || wanted.contains(&a.platform.as_str()))
+        .collect();
+    let picture: String = arg(args, "picture")
+        .chars()
+        .take(ai::media::MAX_PROMPT_CHARS)
+        .collect();
+    let mut media_id = None;
+    if !picture.trim().is_empty() && asker.picture_model.is_some() {
+        match draw(asker, &picture, "1024x1024").await {
+            Ok(png) => {
+                match crate::routes::social::keep_picture(
+                    asker.auth,
+                    asker.actor,
+                    asker.tenant_id,
+                    axum::body::Bytes::from(png),
+                    "ai",
+                )
+                .await
+                {
+                    Ok(id) => media_id = Some(id),
+                    Err(_) => {
+                        return json!({ "ok": false, "error": "the picture could not be kept" });
+                    }
+                }
+            }
+            Err(code) => return json!({ "ok": false, "error": code }),
+        }
+    }
+    let skipped: Vec<String> = if media_id.is_none() {
+        let gone = chosen
+            .iter()
+            .filter(|a| !matches!(a.platform.as_str(), "facebook" | "linkedin" | "x"))
+            .map(|a| a.name.clone())
+            .collect();
+        chosen.retain(|a| matches!(a.platform.as_str(), "facebook" | "linkedin" | "x"));
+        gone
+    } else {
+        Vec::new()
+    };
+    if chosen.is_empty() {
+        return json!({ "ok": false, "error": "these accounts need a picture; describe one in `picture`" });
+    }
+    let input = tenancy::social::PostInput {
+        account_ids: chosen.iter().map(|a| a.id).collect(),
+        body: text.clone(),
+        media_id,
+        scheduled_at: None,
+        source: Some("kotha".to_owned()),
+    };
+    match tenancy::social::create_posts(
+        &asker.auth.pool,
+        asker.actor,
+        asker.tenant_id,
+        &input,
+        &asker.meta,
+    )
+    .await
+    {
+        Ok(posts) => {
+            let waiting = posts.iter().any(|p| p.status == "pending");
+            actions.push(KothaAction {
+                kind: "social".to_owned(),
+                title: cut(&text, 140),
+                href: Some(format!(
+                    "{base}/social?tab={}",
+                    if waiting { "approvals" } else { "posts" }
+                )),
+                image: media_id
+                    .map(|m| format!("/api/v1/tenants/{}/social/media/{m}", asker.tenant_id)),
+            });
+            json!({
+                "ok": true,
+                "accounts": chosen.iter().map(|a| &a.name).collect::<Vec<_>>(),
+                "waiting_for_approval": waiting,
+                "skipped_need_picture": skipped,
+            })
+        }
+        Err(e) => json!({ "ok": false, "error": e.to_string() }),
     }
 }
 

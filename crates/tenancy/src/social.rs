@@ -413,6 +413,8 @@ pub struct PostView {
     /// `person`, `ai` or `kotha`.
     pub source: String,
     pub created_by_name: Option<String>,
+    /// Who wrote it (`None` once they're gone).
+    pub created_by: Option<Uuid>,
     pub decided_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub published_at: Option<OffsetDateTime>,
@@ -428,7 +430,7 @@ pub struct PostView {
 const POST_SELECT: &str =
     "SELECT p.id, p.account_id, a.platform, a.name, p.body, p.media_id, p.status,
         p.scheduled_at, p.source, cu.display_name, du.display_name, p.published_at, p.external_url,
-        p.error_code, p.likes, p.comments, p.shares, p.created_at
+        p.error_code, p.likes, p.comments, p.shares, p.created_at, p.created_by
    FROM social_posts p
    JOIN social_accounts a ON a.id = p.account_id
    LEFT JOIN users cu ON cu.id = p.created_by
@@ -446,6 +448,7 @@ fn post_view(r: &sqlx::postgres::PgRow) -> Result<PostView, sqlx::Error> {
         scheduled_at: r.try_get(7)?,
         source: r.try_get(8)?,
         created_by_name: r.try_get(9)?,
+        created_by: r.try_get(18)?,
         decided_by_name: r.try_get(10)?,
         published_at: r.try_get(11)?,
         external_url: r.try_get(12)?,

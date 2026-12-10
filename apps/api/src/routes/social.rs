@@ -458,7 +458,11 @@ pub fn picture_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-async fn keep_picture(
+/// Stores a picture (PNG or JPEG) for posts; returns its id.
+///
+/// # Errors
+/// `file` validation; storage and database errors.
+pub async fn keep_picture(
     auth: &AuthState,
     actor: Uuid,
     tenant_id: Uuid,

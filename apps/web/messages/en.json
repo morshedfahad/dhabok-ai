@@ -34,7 +34,8 @@
       "members": "Members",
       "credits": "Credits",
       "modules": "Modules",
-      "audit": "Audit log"
+      "audit": "Audit log",
+      "social": "Social media"
     },
     "group": {
       "work": "Work",
@@ -256,7 +257,8 @@
     "tabCredits": "Credits",
     "tabWorkforce": "AI Workforce",
     "tabMarkets": "Markets",
-    "kotha": "Kotha ko"
+    "kotha": "Kotha ko",
+    "tabSocial": "Social media"
   },
   "agents": {
     "title": "Agents",
@@ -1699,6 +1701,189 @@
       "unsupported": "This browser can't record. Try Chrome or type instead.",
       "nothing": "I didn't catch that. Try again.",
       "voice": "The voice service didn't work. The answer is written below."
+    },
+    "actionSocial": "Post drafted for your approval",
+    "openSocial": "Open Social media to approve it"
+  },
+  "social": {
+    "title": "Social media",
+    "intro": "Write posts for Facebook and Instagram, with AI if you like, approve them, schedule them and answer comments, all in one place.",
+    "notEnabled": "Social media isn't switched on for this organization. Ask Dhabok to switch on the Social media module.",
+    "notAllowed": "You don't have access to social media here. Ask an owner.",
+    "unavailable": "Social media can't be loaded right now. Try again in a moment.",
+    "sections": "Social media sections",
+    "reconnectNeeded": "An account needs to be connected again: its platform stopped accepting it. Open Accounts and choose Connect again.",
+    "emptyApprovals": "Nothing is waiting for approval.",
+    "emptyPosts": "No posts yet. Write your first one above.",
+    "meta": {
+      "connected": "Your Facebook Pages and Instagram accounts are connected.",
+      "none": "No Facebook Page was shared. Connect again and choose at least one Page.",
+      "denied": "Connecting was cancelled at Facebook.",
+      "failed": "Connecting didn't work. Try again; if it keeps failing, contact Dhabok."
+    },
+    "tabs": {
+      "posts": "Posts",
+      "approvals": "Approvals",
+      "comments": "Comments",
+      "accounts": "Accounts"
+    },
+    "status": {
+      "pending": "Waiting for approval",
+      "approved": "Scheduled",
+      "publishing": "Publishing",
+      "published": "Published",
+      "failed": "Not published",
+      "declined": "Declined",
+      "cancelled": "Cancelled"
+    },
+    "composer": {
+      "title": "New post",
+      "where": "Post to",
+      "text": "What to say",
+      "writeWithAi": "Write with AI",
+      "brief": "What is the post about?",
+      "briefExample": "e.g. Eid sale, 20% off all dresses until Friday",
+      "tone": "Tone",
+      "tones": {
+        "friendly": "Friendly",
+        "professional": "Professional",
+        "playful": "Playful",
+        "urgent": "Urgent"
+      },
+      "language": "Language",
+      "sameLanguage": "Same as what I wrote",
+      "write": "Write it",
+      "writing": "Writing…",
+      "count": "{n} / {max}",
+      "picture": "Picture",
+      "pictureAlt": "The post's picture",
+      "removePicture": "Remove the picture",
+      "upload": "Add a picture",
+      "uploading": "Adding…",
+      "drawWithAi": "Draw with AI",
+      "drawWhat": "What should the picture show?",
+      "drawExample": "e.g. a bright flat-lay of colourful Eid dresses on a cream background",
+      "shape": "Shape",
+      "shapes": {
+        "square": "Square",
+        "portrait": "Tall",
+        "landscape": "Wide"
+      },
+      "draw": "Draw it",
+      "drawing": "Drawing… (up to a minute)",
+      "pictureNeeded": "Instagram needs a picture.",
+      "when": "When",
+      "now": "As soon as approved",
+      "later": "At a set time",
+      "dateTime": "Date and time",
+      "posting": "Saving…",
+      "submit": "Send for approval",
+      "submitDirect": "Schedule post",
+      "approvalNote": "It goes out after someone who can approve says yes. Accounts set to post automatically skip this.",
+      "autoNote": "These accounts post automatically, so it goes out on time without approval.",
+      "sentForApproval": "Sent for approval. You'll find it under Approvals.",
+      "scheduled": "Scheduled. It goes out on time."
+    },
+    "errors": {
+      "body_required": "Write some text or add a picture.",
+      "body_too_long": "The text is too long for one of the chosen accounts.",
+      "media_id_required": "Instagram needs a picture. Add or draw one.",
+      "scheduled_at_invalid": "Choose a time from 5 minutes from now up to a year ahead.",
+      "account_ids_invalid": "Choose at least one account (up to 20).",
+      "file_not_a_picture": "Choose a PNG or JPEG picture.",
+      "file_too_large": "The picture is larger than 8 MB.",
+      "brief_invalid": "Say in a few words what the post is about (up to 4,000 characters).",
+      "description_invalid": "Describe the picture in up to 4,000 characters.",
+      "meta_not_configured": "Connecting Facebook isn't set up yet. Ask Dhabok.",
+      "writing_not_set_up": "No AI writing model is set up yet. Ask Dhabok.",
+      "pictures_not_set_up": "No AI picture model is set up yet. Ask Dhabok.",
+      "post_gone_out": "This post has already gone out and can't be changed.",
+      "post_not_waiting": "This post isn't waiting any more. Refresh the page.",
+      "already_replied": "This comment already has a reply.",
+      "reply_not_waiting": "This reply isn't waiting any more. Refresh the page.",
+      "credits": "Your organization is out of credits. Add credits to use AI.",
+      "slowDown": "That's a lot at once. Wait a minute and try again.",
+      "aiDown": "The AI service didn't answer. Try again in a moment.",
+      "notAllowed": "You aren't allowed to do this. Ask an owner.",
+      "generic": "Something went wrong. Try again."
+    },
+    "post": {
+      "approve": "Approve",
+      "decline": "Decline",
+      "retry": "Try again",
+      "cancel": "Cancel post",
+      "cancelSure": "Yes, cancel it",
+      "working": "Saving…",
+      "pictureAlt": "Picture in the post",
+      "publishedAt": "Published {when}",
+      "scheduledFor": "Goes out {when}",
+      "createdBy": "Written by {name}, {when}",
+      "someone": "someone",
+      "source": {
+        "ai": "written with AI",
+        "kotha": "from Kotha ko"
+      },
+      "errors": {
+        "reconnect": "The account must be connected again.",
+        "permission": "The platform didn't allow this post. Check the account's permissions.",
+        "rate_limited": "The platform asked us to slow down. Try again later.",
+        "needs_picture": "This platform needs a picture.",
+        "other": "The platform refused this post."
+      },
+      "likes": "Likes",
+      "comments": "Comments",
+      "shares": "Shares",
+      "open": "Open"
+    },
+    "comments": {
+      "empty": "No comments yet. Comments on your published posts show up here within 15 minutes.",
+      "someone": "Someone",
+      "replyStatus": {
+        "pending": "Your reply, waiting for approval",
+        "sent": "Your reply",
+        "failed": "Your reply couldn't be sent",
+        "declined": "Reply declined"
+      },
+      "sending": "Sending…",
+      "approveReply": "Approve and send",
+      "declineReply": "Decline",
+      "tryAgain": "Try again",
+      "reply": "Reply",
+      "replyTo": "Reply to {name}",
+      "send": "Send reply",
+      "sendForApproval": "Send for approval",
+      "suggest": "Suggest with AI",
+      "suggesting": "Thinking…",
+      "close": "Close"
+    },
+    "accounts": {
+      "startTitle": "Connect your accounts",
+      "startBody": "Connect your Facebook Pages and the Instagram business accounts linked to them. You choose which Pages Dhabok may use, and you can remove them at any time.",
+      "status": {
+        "ok": "Connected",
+        "reconnect": "Connect again"
+      },
+      "platform": {
+        "facebook": "Facebook Page",
+        "instagram": "Instagram",
+        "linkedin": "LinkedIn",
+        "x": "X",
+        "youtube": "YouTube",
+        "tiktok": "TikTok"
+      },
+      "connectedBy": "connected by {name}",
+      "metaNotReady": "Connecting Facebook and Instagram isn't set up on Dhabok yet.",
+      "askOwner": "No accounts are connected yet. Ask an owner to connect them.",
+      "soon": "LinkedIn, X, YouTube and TikTok are coming next.",
+      "opening": "Opening Facebook…",
+      "reconnect": "Connect more or again",
+      "connectMeta": "Connect Facebook and Instagram",
+      "autoPost": "Post automatically",
+      "autoPostOn": "Posts and replies go out without approval.",
+      "autoPostOff": "Posts and replies wait for approval.",
+      "remove": "Remove account",
+      "removeSure": "Yes, remove it and its posts",
+      "keep": "Keep it"
     }
   }
 }

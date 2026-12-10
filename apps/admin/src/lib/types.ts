@@ -618,3 +618,16 @@ export interface MarketSourceTest {
   sample?: string | null;
   error?: string | null;
 }
+
+/** A social media app (Meta, LinkedIn, X, TikTok); the secret is never returned. */
+export interface SocialAppView {
+  provider: string;
+  app_id: string;
+  has_secret: boolean;
+  enabled: boolean;
+}
+
+export interface SocialAppPage {
+  apps: SocialAppView[];
+  meta_redirect_uri: string;
+}
