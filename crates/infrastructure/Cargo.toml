@@ -11,7 +11,7 @@ async-trait = "0.1.92"
 base64 = "0.23.1"
 bytes = "1.12.2"
 http = "1.5.0"
-lettre = { version = "0.11.24", default-features = false, features = ["tokio1", "tokio1-rustls", "smtp-transport", "builder", "ring", "webpki-roots"] }
+lettre = { version = "0.11.26", default-features = false, features = ["tokio1", "tokio1-rustls", "smtp-transport", "builder", "ring", "webpki-roots"] }
 object_store = { version = "0.14.2", features = ["aws"] }
 opentelemetry = "0.33.1"
 opentelemetry-otlp = { version = "0.33.1", features = ["grpc-tonic"] }
