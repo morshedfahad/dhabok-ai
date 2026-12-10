@@ -93,6 +93,8 @@ function csrf(): string | null {
 export async function fetchSpeech(
   tenantId: string,
   text: string,
+  /** A speaking model to use instead of the default. */
+  modelId?: string,
 ): Promise<{ audio: ArrayBuffer } | { error: VoiceErrorKey }> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   const token = csrf();
@@ -102,7 +104,7 @@ export async function fetchSpeech(
     res = await fetch(`/api/v1/tenants/${tenantId}/voice/speak`, {
       method: "POST",
       headers,
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(modelId ? { text, model_id: modelId } : { text }),
       credentials: "same-origin",
       cache: "no-store",
     });

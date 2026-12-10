@@ -237,47 +237,62 @@ pub async fn test_model(
         max_output_tokens: 1024,
         tools: Vec::new(),
     };
-    let started = Instant::now();
-    let speech = || ai::speech::AzureSpeech {
-        endpoint: target.client.endpoint.clone(),
-        api_key: target.client.api_key.clone(),
+    let media = {
+        let mut conn = admin_conn(&state).await?;
+        admin::ai::media_for_test(&mut conn, &staff.access, &auth.secrets, id).await?
     };
-    let outcome = if target.kind == "text_to_speech" {
+    let started = Instant::now();
+    let done = |text: String, units: u32| ai::Completion {
+        text,
+        usage: ai::TokenUsage {
+            input_tokens: units,
+            output_tokens: 0,
+        },
+        finish_reason: None,
+        tool_calls: Vec::new(),
+    };
+    let outcome = if let Some(media) = media.as_ref().filter(|_| target.kind == "text_to_speech") {
         // Speaking: read a short line aloud; usage counts characters.
         let line = if ai::speech::language_of(&target.deployment) == "bn" {
             "হ্যালো, আমি ধাবক।"
         } else {
-            "Hello, this is Dhabok."
+            "Hello, this is Dhabok. হ্যালো, আমি ধাবক।"
         };
-        speech()
-            .synthesize(&auth.ai_http, &target.deployment, line)
-            .await
-            .map(|audio| ai::Completion {
-                text: format!("{} KB of audio", audio.len().div_ceil(1024)),
-                usage: ai::TokenUsage {
-                    input_tokens: u32::try_from(line.chars().count()).unwrap_or(0),
-                    output_tokens: 0,
-                },
-                finish_reason: None,
-                tool_calls: Vec::new(),
-            })
-    } else if target.kind == "speech_to_text" {
+        media.speak(&auth.ai_http, line).await.map(|audio| {
+            done(
+                format!("{} KB of audio", audio.len().div_ceil(1024)),
+                u32::try_from(line.chars().count()).unwrap_or(0),
+            )
+        })
+    } else if let Some(media) = media.as_ref().filter(|_| target.kind == "speech_to_text") {
         // Listening: one second of silence; usage counts seconds.
-        speech()
-            .transcribe(&auth.ai_http, &target.deployment, silent_wav(1))
+        media
+            .transcribe(&auth.ai_http, None, silent_wav(1))
             .await
-            .map(|text| ai::Completion {
-                text: if text.is_empty() {
-                    "Connected (heard silence)".to_owned()
-                } else {
-                    text
-                },
-                usage: ai::TokenUsage {
-                    input_tokens: 1,
-                    output_tokens: 0,
-                },
-                finish_reason: None,
-                tool_calls: Vec::new(),
+            .map(|text| {
+                done(
+                    if text.is_empty() {
+                        "Connected (heard silence)".to_owned()
+                    } else {
+                        text
+                    },
+                    1,
+                )
+            })
+    } else if let Some(media) = media.as_ref().filter(|_| target.kind == "image") {
+        // Pictures: one small picture; usage counts 1,000 units a picture.
+        media
+            .draw(
+                &auth.ai_http,
+                "A small blue paper boat on calm water, simple flat illustration",
+                "1024x1024",
+            )
+            .await
+            .map(|png| {
+                done(
+                    format!("A picture of {} KB", png.len().div_ceil(1024)),
+                    1_000,
+                )
             })
     } else if target.kind == "embedding" {
         // An embedding model makes vectors, not replies.

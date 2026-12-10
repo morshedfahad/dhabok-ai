@@ -229,10 +229,12 @@ export interface ModelView {
   output_price: string;
   max_output_tokens: number;
   sort_order: number;
-  /** `chat` (agents' replies) or `embedding` (knowledge search). */
+  /** `chat`, `embedding`, `speech_to_text`, `text_to_speech` or `image`. */
   kind: string;
   /** Answers instead when this model is busy or unreachable. */
   fallback_model_id: string | null;
+  /** Speaking models on Azure OpenAI: the voice. */
+  voice?: string | null;
   usage: {
     calls: number;
     errors: number;

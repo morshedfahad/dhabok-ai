@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { getTranslations } from "next-intl/server";
+import { Mic } from "lucide-react";
 import Link from "next/link";
 
 import { OrgTabs } from "@/components/orgs/org-tabs";
@@ -32,9 +33,18 @@ export default async function OrgLayout({
         <Link href="/orgs" className="text-primary text-sm underline-offset-4 hover:underline">
           {t("allOrgs")}
         </Link>
-        <p className="text-2xl font-semibold tracking-tight break-words md:text-3xl">
-          {org?.name ?? t("title")}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-2xl font-semibold tracking-tight break-words md:text-3xl">
+            {org?.name ?? t("title")}
+          </p>
+          <Link
+            href={`/orgs/${tenantId}/kotha-ko`}
+            className="bg-primary text-primary-fg inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium shadow-[0_0_16px_var(--color-primary)]"
+          >
+            <Mic aria-hidden="true" className="size-4" />
+            {t("kotha")}
+          </Link>
+        </div>
         {org ? (
           <p className="text-text-muted text-sm">
             {t("yourRoles")}: {org.my_roles.map((r) => roleLabel(tr, r)).join(", ")}

@@ -337,7 +337,7 @@
     },
     "note": "এজেন্ট ও চ্যাট আসছে এর পরে। গ্রাহকের ক্রেডিট আসবে বিলিংয়ের সাথে।",
     "kind": "ধরন",
-    "kindHint": "চ্যাট মডেল এজেন্টের উত্তর লেখে। এমবেডিং মডেল নলেজকে অর্থ দিয়ে খুঁজে পেতে দেয়।",
+    "kindHint": "চ্যাট মডেল উত্তর লেখে। এমবেডিং মডেল অর্থ দিয়ে জ্ঞান খোঁজে। শোনা, বলা ও ছবির মডেল ভয়েস আর কথা কও চালায়; একই Azure OpenAI রিসোর্সে যোগ করুন।",
     "kindChat": "চ্যাট (এজেন্টের উত্তর)",
     "kindEmbedding": "এমবেডিং (নলেজ খোঁজা)",
     "deploymentHintEmbedding": "Azure-এ এমবেডিং ডিপ্লয়মেন্টের নাম, যেমন text-embedding-3-small।",
@@ -364,7 +364,17 @@
     "speakPriceHint": "Azure-এর নিউরাল কণ্ঠের দাম, যেমন 16।",
     "isDefaultHintSpeech": "ভাষার সাথে মেলে এমন এই ধরনের মডেল না থাকলে এটি ব্যবহার হয়।",
     "priceLineListen": "প্রতি ১০ লাখ সেকেন্ড অডিওতে ${input}",
-    "priceLineSpeak": "প্রতি ১০ লাখ অক্ষরে ${input}"
+    "priceLineSpeak": "প্রতি ১০ লাখ অক্ষরে ${input}",
+    "kindImage": "ছবি (image)",
+    "imagePrice": "প্রতি ১,০০০ ছবির দাম (USD)",
+    "imagePriceHint": "Azure-এর প্রতি ছবির দাম × ১,০০০, যেমন US$0.04 হলে 40।",
+    "priceLineImage": "প্রতি ১,০০০ ছবিতে US${input}",
+    "voice": "কণ্ঠ",
+    "voiceHint": "উত্তর কেমন শোনাবে। প্রতিটি কণ্ঠ বাংলা ও ইংরেজি পড়ে।",
+    "deploymentHintSpeakOpenAi": "আপনার Azure OpenAI রিসোর্সে ডিপ্লয়মেন্টের নাম, যেমন gpt-4o-mini-tts।",
+    "deploymentHintListenOpenAi": "আপনার Azure OpenAI রিসোর্সে ডিপ্লয়মেন্টের নাম, যেমন gpt-4o-mini-transcribe বা whisper। এটি নিজেই বাংলা ও ইংরেজি বোঝে।",
+    "deploymentHintImage": "আপনার Azure OpenAI রিসোর্সে ডিপ্লয়মেন্টের নাম, যেমন gpt-image-1।",
+    "listenPriceHintOpenAi": "Azure-এর প্রতি মিনিটের দাম × ১৬,৬৬৭। মিনিটে US$0.003 হলে 50।"
   },
   "agentTemplates": {
     "title": "এজেন্ট টেমপ্লেট",
@@ -908,6 +918,9 @@
     },
     "practice_cash": {
       "invalid": "১ থেকে ১,০০,০০,০০,০০০-এর মধ্যে পূর্ণ সংখ্যা দিন।"
+    },
+    "voice": {
+      "invalid": "একটি কণ্ঠ বেছে নিন।"
     }
   },
   "credits": {

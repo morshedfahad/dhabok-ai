@@ -18,6 +18,7 @@ export const adminFieldCodes: FieldCodes = {
   api_version: ["invalid"],
   api_key: ["invalid", "required_for_new_endpoint", "required"],
   practice_cash: ["invalid"],
+  voice: ["invalid"],
   deployment: ["invalid"],
   input_price: ["invalid"],
   output_price: ["invalid"],

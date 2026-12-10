@@ -94,8 +94,10 @@ fn check_endpoint(
 fn kind_fits(provider_kind: &str, model_kind: &str) -> bool {
     matches!(
         (provider_kind, model_kind),
-        ("azure_openai", "chat" | "embedding")
-            | ("azure_speech", "speech_to_text" | "text_to_speech")
+        (
+            "azure_openai",
+            "chat" | "embedding" | "speech_to_text" | "text_to_speech" | "image"
+        ) | ("azure_speech", "speech_to_text" | "text_to_speech")
     )
 }
 
@@ -369,13 +371,15 @@ pub struct ModelView {
     pub sort_order: i32,
     pub usage: UsageSummary,
     /// `chat` (agents' replies), `embedding` (knowledge search),
-    /// `speech_to_text` (listening; deployment = language, e.g. `bn-IN`;
-    /// price per 1M seconds of audio) or `text_to_speech` (speaking;
-    /// deployment = voice name, e.g. `bn-BD-NabanitaNeural`; price per 1M
-    /// characters).
+    /// `speech_to_text` (listening; price per 1M seconds of audio),
+    /// `text_to_speech` (speaking; price per 1M characters) or `image`
+    /// (pictures; price per 1,000 pictures). On Azure Speech the deployment
+    /// is the language (`bn-IN`) or voice name (`bn-BD-NabanitaNeural`).
     pub kind: String,
     /// Answers instead when this model is busy or unreachable.
     pub fallback_model_id: Option<Uuid>,
+    /// The voice a speaking model on Azure OpenAI reads with (`coral`, …).
+    pub voice: Option<String>,
 }
 
 /// Totals for the last 30 days.
@@ -414,6 +418,10 @@ pub struct ModelInput {
     /// unreachable.
     #[serde(default)]
     pub fallback_model_id: Option<Uuid>,
+    /// Speaking models on Azure OpenAI only: one of the provider's voices
+    /// (`alloy`, `coral`, `nova`, …); empty for `coral`.
+    #[serde(default)]
+    pub voice: Option<String>,
 }
 
 fn chat_kind() -> String {
@@ -446,6 +454,27 @@ fn check_deployment(v: &str) -> Result<String, AdminError> {
         Ok(v.to_owned())
     } else {
         Err(invalid("deployment"))
+    }
+}
+
+/// A speaking model on Azure OpenAI may name one of its voices; no other
+/// model has one.
+fn check_voice(
+    provider_kind: &str,
+    model_kind: &str,
+    voice: Option<&str>,
+) -> Result<Option<String>, AdminError> {
+    let voice = voice.map(str::trim).filter(|v| !v.is_empty());
+    match voice {
+        None => Ok(None),
+        Some(v) if provider_kind == "azure_openai" && model_kind == "text_to_speech" => {
+            ai::media::VOICES
+                .iter()
+                .find(|x| x.eq_ignore_ascii_case(v))
+                .map(|x| Some((*x).to_owned()))
+                .ok_or_else(|| invalid("voice"))
+        }
+        Some(_) => Err(invalid("voice")),
     }
 }
 
@@ -496,6 +525,7 @@ fn model_view(r: &sqlx::postgres::PgRow) -> Result<ModelView, sqlx::Error> {
         },
         kind: r.try_get(17)?,
         fallback_model_id: r.try_get(18)?,
+        voice: r.try_get(19)?,
     })
 }
 
@@ -507,7 +537,8 @@ macro_rules! model_select {
                     m.max_output_tokens, m.sort_order,
                     count(u.id), count(u.id) FILTER (WHERE u.status = 'error'),
                     coalesce(sum(u.input_tokens), 0)::bigint, coalesce(sum(u.output_tokens), 0)::bigint,
-                    trim_scale(coalesce(sum(u.cost_usd), 0))::text, m.kind, m.fallback_model_id
+                    trim_scale(coalesce(sum(u.cost_usd), 0))::text, m.kind, m.fallback_model_id,
+                    m.voice
                FROM ai_models m
                JOIN ai_providers p ON p.id = m.provider_id
                LEFT JOIN ai_usage u ON u.model_id = m.id AND u.created_at > now() - interval '30 days' ",
@@ -607,7 +638,7 @@ pub async fn create_model(
     let provider_id = input.provider_id.ok_or_else(|| invalid("provider_id"))?;
     if !matches!(
         input.kind.as_str(),
-        "chat" | "embedding" | "speech_to_text" | "text_to_speech"
+        "chat" | "embedding" | "speech_to_text" | "text_to_speech" | "image"
     ) {
         return Err(invalid("kind"));
     }
@@ -625,6 +656,7 @@ pub async fn create_model(
             code: "provider_kind",
         });
     }
+    let voice = check_voice(&provider_kind, &input.kind, input.voice.as_deref())?;
     let taken: Option<bool> =
         sqlx::query_scalar("SELECT true FROM ai_models WHERE provider_id = $1 AND deployment = $2")
             .bind(provider_id)
@@ -642,8 +674,8 @@ pub async fn create_model(
     sqlx::query(
         "INSERT INTO ai_models (id, provider_id, deployment, name, enabled, is_default,
                                 input_price, output_price, max_output_tokens, sort_order, updated_by,
-                                kind, fallback_model_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9, $10, $11, $12, $13)",
+                                kind, fallback_model_id, voice)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9, $10, $11, $12, $13, $14)",
     )
     .bind(id)
     .bind(provider_id)
@@ -658,6 +690,7 @@ pub async fn create_model(
     .bind(access.user_id)
     .bind(&input.kind)
     .bind(input.fallback_model_id)
+    .bind(&voice)
     .execute(&mut **tx)
     .await?;
     audit::record(
@@ -667,7 +700,7 @@ pub async fn create_model(
         ("ai_model", &id.to_string()),
         json!({
             "provider_id": provider_id, "deployment": deployment, "name": checked.name,
-            "kind": input.kind,
+            "kind": input.kind, "voice": voice,
             "enabled": input.enabled, "is_default": input.is_default,
             "input_price": checked.input_price, "output_price": checked.output_price,
             "max_output_tokens": input.max_output_tokens,
@@ -692,15 +725,17 @@ pub async fn update_model(
 ) -> Result<(), AdminError> {
     access.require(AdminPermission::AiManage)?;
     let checked = check_model(input)?;
-    let before: Option<(bool, bool, String, String, String)> = sqlx::query_as(
-        "SELECT enabled, is_default, trim_scale(input_price)::text, trim_scale(output_price)::text,
-                kind
-           FROM ai_models WHERE id = $1 FOR UPDATE",
+    let before: Option<(bool, bool, String, String, String, String)> = sqlx::query_as(
+        "SELECT m.enabled, m.is_default, trim_scale(m.input_price)::text,
+                trim_scale(m.output_price)::text, m.kind, p.kind
+           FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+          WHERE m.id = $1 FOR UPDATE OF m",
     )
     .bind(id)
     .fetch_optional(&mut **tx)
     .await?;
     let before = before.ok_or(AdminError::NotFound)?;
+    let voice = check_voice(&before.5, &before.4, input.voice.as_deref())?;
     check_fallback(tx, id, &before.4, input.fallback_model_id).await?;
     if input.is_default {
         clear_default(tx, id, &before.4).await?;
@@ -708,7 +743,7 @@ pub async fn update_model(
     sqlx::query(
         "UPDATE ai_models SET name = $2, enabled = $3, is_default = $4, input_price = $5::numeric,
                 output_price = $6::numeric, max_output_tokens = $7, sort_order = $8,
-                updated_at = now(), updated_by = $9, fallback_model_id = $10
+                updated_at = now(), updated_by = $9, fallback_model_id = $10, voice = $11
           WHERE id = $1",
     )
     .bind(id)
@@ -721,6 +756,7 @@ pub async fn update_model(
     .bind(input.sort_order)
     .bind(access.user_id)
     .bind(input.fallback_model_id)
+    .bind(&voice)
     .execute(&mut **tx)
     .await?;
     audit::record(
@@ -736,6 +772,7 @@ pub async fn update_model(
             "output_price": { "from": before.3, "to": checked.output_price },
             "max_output_tokens": input.max_output_tokens,
             "fallback_model_id": input.fallback_model_id,
+            "voice": voice,
         }),
         meta,
     )
@@ -933,58 +970,183 @@ pub async fn embedding_target(
     }))
 }
 
-/// A switched-on speech model, with its provider's key opened.
-#[derive(Debug)]
-pub struct SpeechTarget {
-    pub model_id: Uuid,
-    /// The listening language (`bn-IN`) or voice name (`bn-BD-NabanitaNeural`).
-    pub deployment: String,
-    pub client: ai::speech::AzureSpeech,
+/// How a listening, speaking or picture model is reached.
+#[derive(Clone, Debug)]
+pub enum MediaClient {
+    /// Azure Speech: the deployment is the language or voice name.
+    Speech(ai::speech::AzureSpeech),
+    /// Azure OpenAI: the deployment is a model (`gpt-4o-mini-tts`, …).
+    OpenAi(ai::azure::AzureOpenAi),
 }
 
-/// The switched-on listening (`speech_to_text`) or speaking
-/// (`text_to_speech`) model for `language` (`bn`, `en`): one whose
-/// deployment starts with that language, the default first; otherwise the
-/// default model of that kind. `None` when there is none. No staff check:
-/// the key never leaves the server.
-///
-/// # Errors
-/// `Conflict` (`key_unreadable`); database errors.
-pub async fn speech_target(
-    conn: &mut PgConnection,
-    secrets: &SecretBox,
-    kind: &str,
-    language: &str,
-) -> Result<Option<SpeechTarget>, AdminError> {
-    let row: Option<(Uuid, Uuid, String, String, Vec<u8>)> = sqlx::query_as(
-        "SELECT m.id, p.id, m.deployment, p.endpoint, p.key_sealed
-           FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
-          WHERE m.enabled AND p.enabled AND p.kind = 'azure_speech' AND m.kind = $1
-            AND (lower(split_part(m.deployment, '-', 1)) = $2 OR m.is_default)
-          ORDER BY (lower(split_part(m.deployment, '-', 1)) = $2) DESC, m.is_default DESC,
-                   m.sort_order, m.name
-          LIMIT 1",
-    )
-    .bind(kind)
-    .bind(language)
-    .fetch_optional(conn)
-    .await?;
-    let Some((model_id, provider_id, deployment, endpoint, sealed)) = row else {
-        return Ok(None);
-    };
+/// A switched-on listening (`speech_to_text`), speaking (`text_to_speech`)
+/// or picture (`image`) model, with its provider's key opened.
+#[derive(Clone, Debug)]
+pub struct MediaTarget {
+    pub model_id: Uuid,
+    pub name: String,
+    pub deployment: String,
+    /// Azure OpenAI speaking models: the voice.
+    pub voice: Option<String>,
+    pub client: MediaClient,
+}
+
+impl MediaTarget {
+    /// What was said in a 16 kHz mono WAV recording. `language` (`bn`,
+    /// `en`) helps Azure OpenAI; Azure Speech hears its model's language.
+    ///
+    /// # Errors
+    /// See [`ai::AiError`].
+    pub async fn transcribe(
+        &self,
+        http: &ai::HttpClient,
+        language: Option<&str>,
+        wav: Vec<u8>,
+    ) -> Result<String, ai::AiError> {
+        match &self.client {
+            MediaClient::Speech(c) => c.transcribe(http, &self.deployment, wav).await,
+            MediaClient::OpenAi(c) => c.transcribe(http, &self.deployment, language, wav).await,
+        }
+    }
+
+    /// `text` read aloud, as MP3.
+    ///
+    /// # Errors
+    /// See [`ai::AiError`].
+    pub async fn speak(&self, http: &ai::HttpClient, text: &str) -> Result<Vec<u8>, ai::AiError> {
+        match &self.client {
+            MediaClient::Speech(c) => c.synthesize(http, &self.deployment, text).await,
+            MediaClient::OpenAi(c) => {
+                let voice = ai::media::voice_or_default(self.voice.as_deref());
+                c.speak(http, &self.deployment, voice, text).await
+            }
+        }
+    }
+
+    /// A picture (PNG) drawn from `prompt`.
+    ///
+    /// # Errors
+    /// See [`ai::AiError`]; `Rejected` for a model that can't draw.
+    pub async fn draw(
+        &self,
+        http: &ai::HttpClient,
+        prompt: &str,
+        size: &str,
+    ) -> Result<Vec<u8>, ai::AiError> {
+        match &self.client {
+            MediaClient::OpenAi(c) => c.draw(http, &self.deployment, prompt, size).await,
+            MediaClient::Speech(_) => Err(ai::AiError::Rejected {
+                code: "not_a_picture_model".to_owned(),
+            }),
+        }
+    }
+}
+
+type MediaRow = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    Vec<u8>,
+);
+
+fn open_media(row: MediaRow, secrets: &SecretBox) -> Result<MediaTarget, AdminError> {
+    let (
+        model_id,
+        name,
+        deployment,
+        voice,
+        provider_id,
+        provider_kind,
+        endpoint,
+        api_version,
+        sealed,
+    ) = row;
     let key = secrets
         .open(&sealed, &key_context(provider_id))
         .ok()
         .and_then(|k| String::from_utf8(k).ok())
         .ok_or(AdminError::Conflict("key_unreadable"))?;
-    Ok(Some(SpeechTarget {
-        model_id,
-        deployment,
-        client: ai::speech::AzureSpeech {
+    let client = if provider_kind == "azure_speech" {
+        MediaClient::Speech(ai::speech::AzureSpeech {
             endpoint,
             api_key: key,
-        },
-    }))
+        })
+    } else {
+        MediaClient::OpenAi(ai::azure::AzureOpenAi {
+            endpoint,
+            api_key: key,
+            api_version,
+        })
+    };
+    Ok(MediaTarget {
+        model_id,
+        name,
+        deployment,
+        voice,
+        client,
+    })
+}
+
+/// The switched-on model of `kind` (`speech_to_text`, `text_to_speech`,
+/// `image`) to use: `model_id` when given (and switched on); otherwise, for
+/// `language` (`bn`, `en`), an Azure Speech model whose deployment starts
+/// with it, then the default, then the first. `None` when there is none.
+/// No staff check: the key never leaves the server.
+///
+/// # Errors
+/// `Conflict` (`key_unreadable`); database errors.
+pub async fn media_target(
+    conn: &mut PgConnection,
+    secrets: &SecretBox,
+    kind: &str,
+    language: Option<&str>,
+    model_id: Option<Uuid>,
+) -> Result<Option<MediaTarget>, AdminError> {
+    let row: Option<MediaRow> = sqlx::query_as(
+        "SELECT m.id, m.name, m.deployment, m.voice, p.id, p.kind, p.endpoint, p.api_version,
+                p.key_sealed
+           FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+          WHERE m.enabled AND p.enabled AND m.kind = $1 AND ($3::uuid IS NULL OR m.id = $3)
+          ORDER BY (p.kind = 'azure_speech' AND lower(split_part(m.deployment, '-', 1)) = $2) DESC,
+                   m.is_default DESC, m.sort_order, m.name
+          LIMIT 1",
+    )
+    .bind(kind)
+    .bind(language.unwrap_or(""))
+    .bind(model_id)
+    .fetch_optional(conn)
+    .await?;
+    row.map(|r| open_media(r, secrets)).transpose()
+}
+
+/// A listening, speaking or picture model for a test call (switched off
+/// too); `None` for other kinds.
+///
+/// # Errors
+/// `Forbidden` without `admin.ai.manage`; `Conflict` (`key_unreadable`);
+/// database errors.
+pub async fn media_for_test(
+    conn: &mut PgConnection,
+    access: &PlatformAccess,
+    secrets: &SecretBox,
+    model_id: Uuid,
+) -> Result<Option<MediaTarget>, AdminError> {
+    access.require(AdminPermission::AiManage)?;
+    let row: Option<MediaRow> = sqlx::query_as(
+        "SELECT m.id, m.name, m.deployment, m.voice, p.id, p.kind, p.endpoint, p.api_version,
+                p.key_sealed
+           FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+          WHERE m.id = $1 AND m.kind IN ('speech_to_text', 'text_to_speech', 'image')",
+    )
+    .bind(model_id)
+    .fetch_optional(conn)
+    .await?;
+    row.map(|r| open_media(r, secrets)).transpose()
 }
 
 /// Which voice features are set up: (listening, speaking).
@@ -1142,6 +1304,19 @@ mod tests {
         assert!(kind_fits("azure_speech", "text_to_speech"));
         assert!(kind_fits("azure_openai", "embedding"));
         assert!(!kind_fits("azure_speech", "chat"));
-        assert!(!kind_fits("azure_openai", "speech_to_text"));
+        // Azure OpenAI also listens, speaks and draws; Azure Speech only listens and speaks.
+        assert!(kind_fits("azure_openai", "speech_to_text"));
+        assert!(kind_fits("azure_openai", "image"));
+        assert!(!kind_fits("azure_speech", "image"));
+        assert_eq!(
+            check_voice("azure_openai", "text_to_speech", Some("Nova")).ok(),
+            Some(Some("nova".to_owned()))
+        );
+        assert!(check_voice("azure_openai", "chat", Some("nova")).is_err());
+        assert!(check_voice("azure_speech", "text_to_speech", Some("nova")).is_err());
+        assert_eq!(
+            check_voice("azure_speech", "text_to_speech", Some(" ")).ok(),
+            Some(None)
+        );
     }
 }

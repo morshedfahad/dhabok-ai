@@ -13,6 +13,21 @@ import { type FormEvent, useState } from "react";
 import { adminFieldCodes } from "@/lib/field-codes";
 import type { ModelView, ProviderView } from "@/lib/types";
 
+/** Voices of Azure OpenAI's speaking models. */
+const VOICES = [
+  "alloy",
+  "ash",
+  "ballad",
+  "coral",
+  "echo",
+  "fable",
+  "nova",
+  "onyx",
+  "sage",
+  "shimmer",
+  "verse",
+] as const;
+
 /** Add a provider's deployment as a model, or change a model's settings. */
 export function ModelForm({
   model,
@@ -32,19 +47,38 @@ export function ModelForm({
   const embedding = kind === "embedding";
   const listening = kind === "speech_to_text";
   const speaking = kind === "text_to_speech";
+  const picture = kind === "image";
   const speech = listening || speaking;
   // Only chat models write replies: output price, length and fallback.
-  const chat = !embedding && !speech;
+  const chat = !embedding && !speech && !picture;
   const p = model ? `model-${model.id}` : "model-new";
   const fallbacks = models.filter((m) => m.kind === "chat" && m.id !== model?.id);
-  const fitting = providers.filter((pr) => (pr.kind === "azure_speech") === speech);
-  const defaults = speaking
-    ? { deployment: "bn-BD-NabanitaNeural", name: "Bangla voice", price: "16" }
-    : listening
-      ? { deployment: "bn-IN", name: "Bangla listening", price: "277.78" }
-      : embedding
-        ? { deployment: "text-embedding-3-small", name: "Text embedding 3 small", price: "0.02" }
-        : { deployment: "gpt-5-mini", name: "GPT-5 mini", price: "0.25" };
+  // Listening and speaking work on either kind of resource; the rest on Azure OpenAI.
+  const fitting = providers.filter((pr) => speech || pr.kind === "azure_openai");
+  const [providerId, setProviderId] = useState(model?.provider_id ?? fitting[0]?.id ?? "");
+  const providerKind =
+    providers.find((pr) => pr.id === (model?.provider_id ?? providerId))?.kind ??
+    fitting[0]?.kind ??
+    "azure_openai";
+  const openAi = providerKind === "azure_openai";
+  const defaults =
+    speaking && openAi
+      ? { deployment: "gpt-4o-mini-tts", name: "Speaking (GPT-4o mini TTS)", price: "16" }
+      : listening && openAi
+        ? { deployment: "gpt-4o-mini-transcribe", name: "Listening (GPT-4o mini)", price: "50" }
+        : speaking
+          ? { deployment: "bn-BD-NabanitaNeural", name: "Bangla voice", price: "16" }
+          : listening
+            ? { deployment: "bn-IN", name: "Bangla listening", price: "277.78" }
+            : picture
+              ? { deployment: "gpt-image-1", name: "Pictures (GPT Image 1)", price: "40" }
+              : embedding
+                ? {
+                    deployment: "text-embedding-3-small",
+                    name: "Text embedding 3 small",
+                    price: "0.02",
+                  }
+                : { deployment: "gpt-5-mini", name: "GPT-5 mini", price: "0.25" };
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -63,6 +97,7 @@ export function ModelForm({
         : (model?.max_output_tokens ?? 4000),
       sort_order: Number(formString(data, `${p}-sort`)) || 0,
       fallback_model_id: chat ? formString(data, `${p}-fallback`) || null : null,
+      voice: speaking && openAi ? formString(data, `${p}-voice`) || null : null,
     };
     const ok = await form.submit(() =>
       model
@@ -99,16 +134,15 @@ export function ModelForm({
             <option value="embedding">{t("kindEmbedding")}</option>
             <option value="speech_to_text">{t("kindListen")}</option>
             <option value="text_to_speech">{t("kindSpeak")}</option>
+            <option value="image">{t("kindImage")}</option>
           </SelectField>
           <SelectField
             key={`provider-${speech ? "speech" : "openai"}`}
             id={`${p}-provider`}
             label={t("provider")}
-            hint={
-              fitting.length === 0
-                ? t(speech ? "needSpeechProvider" : "needOpenAiProvider")
-                : undefined
-            }
+            hint={fitting.length === 0 ? t("needOpenAiProvider") : undefined}
+            value={providerId}
+            onChange={(e) => setProviderId(e.target.value)}
             error={form.fieldError("provider_id")}
           >
             {fitting.map((pr) => (
@@ -118,17 +152,23 @@ export function ModelForm({
             ))}
           </SelectField>
           <TextField
-            key={`deployment-${kind}`}
+            key={`deployment-${kind}-${providerKind}`}
             id={`${p}-deployment`}
             label={t("deployment")}
             hint={
-              speaking
-                ? t("deploymentHintSpeak")
-                : listening
-                  ? t("deploymentHintListen")
-                  : embedding
-                    ? t("deploymentHintEmbedding")
-                    : t("deploymentHint")
+              speaking && openAi
+                ? t("deploymentHintSpeakOpenAi")
+                : listening && openAi
+                  ? t("deploymentHintListenOpenAi")
+                  : speaking
+                    ? t("deploymentHintSpeak")
+                    : listening
+                      ? t("deploymentHintListen")
+                      : picture
+                        ? t("deploymentHintImage")
+                        : embedding
+                          ? t("deploymentHintEmbedding")
+                          : t("deploymentHint")
             }
             defaultValue={defaults.deployment}
             autoComplete="off"
@@ -139,8 +179,23 @@ export function ModelForm({
           />
         </>
       )}
+      {speaking && openAi ? (
+        <SelectField
+          id={`${p}-voice`}
+          label={t("voice")}
+          hint={t("voiceHint")}
+          defaultValue={model?.voice ?? "coral"}
+          error={form.fieldError("voice")}
+        >
+          {VOICES.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
       <TextField
-        key={`name-${kind}`}
+        key={`name-${kind}-${providerKind}`}
         id={`${p}-name`}
         label={t("modelName")}
         hint={t("modelNameHint")}
@@ -151,11 +206,29 @@ export function ModelForm({
       />
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
-          key={`input-${kind}`}
+          key={`input-${kind}-${providerKind}`}
           id={`${p}-input`}
           inputMode="decimal"
-          label={listening ? t("listenPrice") : speaking ? t("speakPrice") : t("inputPrice")}
-          hint={listening ? t("listenPriceHint") : speaking ? t("speakPriceHint") : t("priceHint")}
+          label={
+            listening
+              ? t("listenPrice")
+              : speaking
+                ? t("speakPrice")
+                : picture
+                  ? t("imagePrice")
+                  : t("inputPrice")
+          }
+          hint={
+            listening && openAi
+              ? t("listenPriceHintOpenAi")
+              : listening
+                ? t("listenPriceHint")
+                : speaking
+                  ? t("speakPriceHint")
+                  : picture
+                    ? t("imagePriceHint")
+                    : t("priceHint")
+          }
           defaultValue={model?.input_price ?? defaults.price}
           required
           error={form.fieldError("input_price")}
@@ -232,7 +305,7 @@ export function ModelForm({
         <span className="flex flex-col">
           <span className="font-medium">{t("isDefault")}</span>
           <span className="text-text-muted text-sm">
-            {speech
+            {speech || picture
               ? t("isDefaultHintSpeech")
               : embedding
                 ? t("isDefaultHintEmbedding")

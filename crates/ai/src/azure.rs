@@ -106,8 +106,23 @@ impl AzureOpenAi {
     }
 
     fn body(&self, deployment: &str, req: &ChatRequest) -> serde_json::Value {
+        let messages: Vec<serde_json::Value> =
+            req.messages
+                .iter()
+                .map(|m| {
+                    let mut v = json!(m);
+                    if !m.images.is_empty() {
+                        let mut parts = vec![json!({ "type": "text", "text": m.content })];
+                        parts.extend(m.images.iter().map(
+                            |url| json!({ "type": "image_url", "image_url": { "url": url } }),
+                        ));
+                        v["content"] = json!(parts);
+                    }
+                    v
+                })
+                .collect();
         let mut body = json!({
-            "messages": req.messages,
+            "messages": messages,
             "max_completion_tokens": req.max_output_tokens,
         });
         if self.api_version.is_none() {

@@ -1,4 +1,5 @@
-//! Voice: speak to Dhabok and hear its answers (Azure Speech).
+//! Voice: speak to Dhabok and hear its answers (Azure OpenAI or Azure
+//! Speech models, as staff set up; a person may pick which).
 //!
 //! - `GET …/voice` says what is set up.
 //! - `POST …/voice/transcribe?language=bn` takes a short recording (16 kHz,
@@ -42,12 +43,15 @@ pub struct VoiceStatus {
     pub max_seconds: u32,
 }
 
-/// The language spoken or read.
+/// The language spoken, and which listening model to use.
 #[derive(Debug, Deserialize, ToSchema, utoipa::IntoParams)]
 pub struct LanguageQuery {
-    /// `bn` or `en` (default `en`).
+    /// `bn` or `en`; omit (or `auto`) to let the model hear it.
     #[serde(default)]
     pub language: Option<String>,
+    /// A switched-on listening model; omit for the default.
+    #[serde(default)]
+    pub model_id: Option<Uuid>,
 }
 
 /// What was heard.
@@ -66,6 +70,22 @@ pub struct SpeakInput {
     /// `bn` or `en`; omit to guess from the text.
     #[serde(default)]
     pub language: Option<String>,
+    /// A switched-on speaking model; omit for the default.
+    #[serde(default)]
+    pub model_id: Option<Uuid>,
+}
+
+/// The language asked for, if any (`auto` and unknown values: none).
+pub fn asked_language(value: Option<&str>) -> Option<&'static str> {
+    match value.map(str::trim) {
+        Some(v) if v.eq_ignore_ascii_case("bn") || v.to_ascii_lowercase().starts_with("bn-") => {
+            Some("bn")
+        }
+        Some(v) if v.eq_ignore_ascii_case("en") || v.to_ascii_lowercase().starts_with("en-") => {
+            Some("en")
+        }
+        _ => None,
+    }
 }
 
 fn language(value: Option<&str>) -> &'static str {
@@ -78,7 +98,7 @@ fn language(value: Option<&str>) -> &'static str {
 }
 
 /// `bn` when the text is mostly Bangla letters.
-fn guess_language(text: &str) -> &'static str {
+pub fn guess_language(text: &str) -> &'static str {
     let (mut bangla, mut latin) = (0_usize, 0_usize);
     for c in text.chars() {
         if ('\u{0980}'..='\u{09FF}').contains(&c) {
@@ -182,19 +202,23 @@ pub async fn transcribe(
             .acquire()
             .await
             .map_err(|e| ApiError::internal(&e))?;
-        admin::ai::speech_target(
+        admin::ai::media_target(
             &mut conn,
             &auth.secrets,
             "speech_to_text",
-            language(q.language.as_deref()),
+            asked_language(q.language.as_deref()),
+            q.model_id,
         )
         .await?
         .ok_or_else(not_set_up)?
     };
     let started = Instant::now();
     let outcome = target
-        .client
-        .transcribe(&auth.ai_http, &target.deployment, body.to_vec())
+        .transcribe(
+            &auth.ai_http,
+            asked_language(q.language.as_deref()),
+            body.to_vec(),
+        )
         .await;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let units = seconds.ceil().max(1.0) as u32;
@@ -251,15 +275,18 @@ pub async fn speak(
             .acquire()
             .await
             .map_err(|e| ApiError::internal(&e))?;
-        admin::ai::speech_target(&mut conn, &auth.secrets, "text_to_speech", lang)
-            .await?
-            .ok_or_else(not_set_up)?
+        admin::ai::media_target(
+            &mut conn,
+            &auth.secrets,
+            "text_to_speech",
+            Some(lang),
+            body.model_id,
+        )
+        .await?
+        .ok_or_else(not_set_up)?
     };
     let started = Instant::now();
-    let outcome = target
-        .client
-        .synthesize(&auth.ai_http, &target.deployment, &text)
-        .await;
+    let outcome = target.speak(&auth.ai_http, &text).await;
     record(
         auth,
         actor,
@@ -295,6 +322,8 @@ mod tests {
         assert_eq!(language(Some("bn-BD")), "bn");
         assert_eq!(language(Some("en")), "en");
         assert_eq!(language(None), "en");
+        assert_eq!(asked_language(Some("auto")), None);
+        assert_eq!(asked_language(Some("en-US")), Some("en"));
         assert_eq!(guess_language("আপনার লক্ষ্য কী? OK"), "bn");
         assert_eq!(guess_language("Your goal is ready"), "en");
     }

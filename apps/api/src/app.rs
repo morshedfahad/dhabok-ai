@@ -18,8 +18,8 @@ use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
     auth as auth_routes, capabilities, connections, credits, customer_chat, departments,
-    google_sign_in, health, help, knowledge, markets, mfa, monitoring, notifications, objectives,
-    payments, site, team, tenancy, tools, voice, workflows,
+    google_sign_in, health, help, knowledge, kotha, markets, mfa, monitoring, notifications,
+    objectives, payments, site, team, tenancy, tools, voice, workflows,
 };
 use crate::state::AppState;
 
@@ -67,6 +67,11 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/tenants/{tenant_id}/markets/{market}/practice/reset",
             post(markets::reset),
+        )
+        .route("/api/v1/tenants/{tenant_id}/kotha-ko", get(kotha::status))
+        .route(
+            "/api/v1/tenants/{tenant_id}/kotha-ko/messages",
+            post(kotha::message.layer(DefaultBodyLimit::max(kotha::BODY_MAX))),
         )
         .route("/api/v1/tenants/{tenant_id}/voice", get(voice::status))
         .route(
