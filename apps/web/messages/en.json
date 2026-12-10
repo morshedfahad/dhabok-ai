@@ -1346,8 +1346,10 @@
       "billing": "Credits and payments",
       "agents": "Goals, agents and team",
       "bug": "Something isn't working",
-      "other": "Something else"
-    }
+      "other": "Something else",
+      "feedback": "Ideas and feedback"
+    },
+    "feedbackLink": "Have an idea or something to tell us? Send feedback"
   },
   "orgHome": {
     "title": "Home",

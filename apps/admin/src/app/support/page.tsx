@@ -15,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: t("title") };
 }
 
-const TOPICS = ["account", "billing", "agents", "bug", "other"] as const;
+const TOPICS = ["account", "billing", "agents", "bug", "feedback", "other"] as const;
 const isTopic = (s: string): s is (typeof TOPICS)[number] =>
   (TOPICS as readonly string[]).includes(s);
 

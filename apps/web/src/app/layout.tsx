@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 
 import { brandCss } from "@dhabok/ui/brand";
 
+import { RegisterServiceWorker } from "@/components/pwa/register-sw";
 import { AppShell } from "@/components/shell/app-shell";
 import { getPreferences } from "@/lib/preferences";
 import { brandLinks } from "@/lib/brand-assets";
@@ -96,6 +97,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body>
         <NextIntlClientProvider>
           {embed ? children : <AppShell prefs={prefs}>{children}</AppShell>}
+          {embed ? null : <RegisterServiceWorker />}
         </NextIntlClientProvider>
       </body>
     </html>

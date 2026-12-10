@@ -16,7 +16,12 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /** Help for Dhabok users: questions and answers, chat, and the contact form. */
-export default async function HelpPage() {
+export default async function HelpPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ topic?: string }>;
+}) {
+  const { topic } = await searchParams;
   const t = await getTranslations("help");
   const locale = await getLocale();
   const [res, session] = await Promise.all([apiGet<HelpSettings>("/help"), getSession()]);
@@ -86,8 +91,17 @@ export default async function HelpPage() {
           {t("contact")}
         </h2>
         <p className="text-text-muted max-w-prose">{t("contactIntro")}</p>
+        <p className="text-sm">
+          <a href="?topic=feedback#contact" className="text-primary underline underline-offset-4">
+            {t("feedbackLink")}
+          </a>
+        </p>
         <div className="rounded-ui border-border bg-surface border p-4 md:p-6">
-          <ContactForm name={user?.display_name ?? ""} email={user?.email ?? ""} />
+          <ContactForm
+            name={user?.display_name ?? ""}
+            email={user?.email ?? ""}
+            {...(topic ? { topic } : {})}
+          />
         </div>
       </section>
     </div>
