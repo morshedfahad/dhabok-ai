@@ -1,13 +1,35 @@
-import { ChevronRight, FolderKanban } from "lucide-react";
+import { ChevronRight, FolderKanban, Target } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { getFormatter, getTranslations } from "next-intl/server";
 
+import { HomeAsk } from "@/components/home/home-ask";
 import { CreateWorkspaceForm } from "@/components/orgs/forms";
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
-import { loadForPage } from "@/lib/server-api";
-import type { TenantView, WorkspaceView } from "@/lib/types";
+import { homeCounts } from "@/lib/home";
+import { apiGet, getSession, loadForPage } from "@/lib/server-api";
+import type {
+  ApprovalInbox,
+  CreditSummary,
+  ObjectiveList,
+  TenantView,
+  WorkspaceView,
+} from "@/lib/types";
+
+import { ObjectiveStatusLabel } from "./objectives/status";
+
+function Tile({ value, label, href }: { value: string; label: string; href: string }) {
+  return (
+    <Link
+      href={href}
+      className="rounded-ui border-border bg-surface hover:bg-surface-muted flex flex-col gap-1 border p-4"
+    >
+      <span className="text-2xl font-semibold tabular-nums">{value}</span>
+      <span className="text-text-muted text-sm">{label}</span>
+    </Link>
+  );
+}
 
 export const dynamic = "force-dynamic";
 
@@ -30,10 +52,107 @@ export default async function OrgOverviewPage({
     loadForPage<WorkspaceView[]>(`/tenants/${tenantId}/workspaces`, here),
   ]);
   const isOwner = org.ok && org.data.my_roles.includes("tenant_owner");
+  const th = await getTranslations("orgHome");
+  const format = await getFormatter();
+  const session = await getSession();
+  const all = workspaces.ok ? workspaces.data : [];
+  const main = all.find((w) => w.is_default) ?? all[0];
+  const [goalLists, inboxes, credits] = await Promise.all([
+    Promise.all(
+      all.map((w) => apiGet<ObjectiveList>(`/tenants/${tenantId}/workspaces/${w.id}/objectives`)),
+    ),
+    Promise.all(
+      all.map((w) => apiGet<ApprovalInbox>(`/tenants/${tenantId}/workspaces/${w.id}/approvals`)),
+    ),
+    apiGet<CreditSummary>(`/tenants/${tenantId}/credits?limit=1&offset=0`),
+  ]);
+  const goals = goalLists
+    .flatMap((r) => (r.ok ? r.data.objectives : []))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const mainGoals = main ? goalLists[all.indexOf(main)] : undefined;
+  const canAsk = mainGoals?.ok === true && mainGoals.data.can_run;
+  const waiting = inboxes.reduce(
+    (n, r) => n + (r.ok ? r.data.items.filter((i) => i.can_decide).length : 0),
+    0,
+  );
+  const counts = homeCounts(goals, waiting);
+  const hasGoals = goalLists.some((r) => r.ok);
 
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-xl font-semibold">{t("workspaces")}</h1>
+      <h1 className="text-xl font-semibold">
+        {session ? th("hello", { name: session.user.display_name }) : th("title")}
+      </h1>
+
+      {canAsk && main ? <HomeAsk tenantId={tenantId} workspaceId={main.id} /> : null}
+
+      {hasGoals || credits.ok ? (
+        <section aria-label={th("summary")} className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {hasGoals ? (
+            <>
+              <Tile
+                value={format.number(counts.approvals + counts.toConfirm)}
+                label={th("needYou")}
+                href={`${here}/approvals`}
+              />
+              <Tile
+                value={format.number(counts.running)}
+                label={th("running")}
+                href={`${here}/objectives`}
+              />
+              <Tile
+                value={format.number(counts.done)}
+                label={th("done")}
+                href={`${here}/artifacts`}
+              />
+            </>
+          ) : null}
+          {credits.ok ? (
+            <Tile
+              value={format.number(Number(credits.data.balance), { maximumFractionDigits: 0 })}
+              label={th("credits")}
+              href={`${here}/credits`}
+            />
+          ) : null}
+        </section>
+      ) : null}
+
+      {goals.length > 0 ? (
+        <section aria-labelledby="recent-goals" className="flex flex-col gap-3">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="recent-goals" className="text-lg font-semibold">
+              {th("recent")}
+            </h2>
+            <Link
+              href={`${here}/objectives`}
+              className="text-primary text-sm underline underline-offset-4"
+            >
+              {th("allGoals")}
+            </Link>
+          </div>
+          <ul className="rounded-ui border-border bg-surface divide-border divide-y border">
+            {goals.slice(0, 5).map((g) => (
+              <li key={g.id}>
+                <Link
+                  href={`${here}/objectives/${g.workspace_id}/${g.id}`}
+                  className="hover:bg-surface-muted flex items-start gap-3 p-4"
+                >
+                  <Target aria-hidden="true" className="text-primary mt-0.5 size-5 shrink-0" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="line-clamp-2 font-medium break-words">{g.goal}</span>
+                    <span className="text-sm">
+                      <ObjectiveStatusLabel status={g.status} />
+                    </span>
+                  </span>
+                  <ChevronRight aria-hidden="true" className="text-text-muted size-5 shrink-0" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <h2 className="text-lg font-semibold">{t("workspaces")}</h2>
       {!workspaces.ok ? (
         <Alert tone="danger">{te("generic")}</Alert>
       ) : (
