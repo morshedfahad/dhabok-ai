@@ -22,9 +22,11 @@ const PER_PASS: usize = 5;
 #[derive(Clone, Copy)]
 pub struct SocialEnv<'a> {
     pub pool: &'a PgPool,
+    /// For the platforms' app keys (refreshing X tokens).
+    pub admin_pool: &'a PgPool,
     pub secrets: &'a SecretBox,
     pub http: &'a ai::HttpClient,
-    pub meta: &'a social::meta::Endpoints,
+    pub endpoints: &'a social::Endpoints,
     /// The site's public address (`https://dhabok.com`).
     pub public_url: &'a str,
 }
@@ -91,7 +93,7 @@ pub async fn send_pass(env: SocialEnv<'_>) -> usize {
                     Some(token) => {
                         social::meta::send_message(
                             env.http,
-                            env.meta,
+                            &env.endpoints.meta,
                             (platform, external),
                             &token,
                             &due.recipient,
@@ -180,7 +182,7 @@ async fn publish_one(
         "facebook" | "instagram" => {
             social::meta::publish(
                 env.http,
-                env.meta,
+                &env.endpoints.meta,
                 &due.platform,
                 &due.external_account,
                 &token,
@@ -189,8 +191,121 @@ async fn publish_one(
             )
             .await
         }
+        "linkedin" => {
+            let picture = match due.media_id {
+                Some(m) => Some(picture(env, m).await?),
+                None => None,
+            };
+            social::linkedin::publish(
+                env.http,
+                &env.endpoints.linkedin,
+                &due.external_account,
+                &token,
+                &due.body,
+                picture.as_ref().map(|(b, t)| (b.clone(), t.as_str())),
+            )
+            .await
+        }
+        "x" => {
+            let access =
+                x_access(env, due.tenant_id, due.account_id, &due.external_account).await?;
+            let picture = match due.media_id {
+                Some(m) => Some(picture(env, m).await?),
+                None => None,
+            };
+            social::x::publish(
+                env.http,
+                &env.endpoints.x,
+                &access,
+                &due.body,
+                picture.as_ref().map(|(b, t)| (b.clone(), t.as_str())),
+            )
+            .await
+        }
         _ => Err(SocialError::Rejected("platform_not_ready".to_owned())),
     }
+}
+
+/// A post's picture, through its signed address (the worker has no storage).
+async fn picture(env: SocialEnv<'_>, media_id: Uuid) -> Result<(Vec<u8>, String), SocialError> {
+    let link = media_link(env.secrets, env.public_url, media_id).ok_or(SocialError::BadResponse)?;
+    let res = env
+        .http
+        .get(&link)
+        .send()
+        .await
+        .map_err(|_| SocialError::Unavailable)?;
+    if !res.status().is_success() {
+        return Err(SocialError::Unavailable);
+    }
+    let kind = res
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .filter(|t| matches!(*t, "image/png" | "image/jpeg"))
+        .unwrap_or("image/jpeg")
+        .to_owned();
+    let bytes = res.bytes().await.map_err(|_| SocialError::Unavailable)?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err(SocialError::BadResponse);
+    }
+    Ok((bytes.to_vec(), kind))
+}
+
+fn now() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
+
+/// A working X access token: refreshed (and kept) when it is about to end,
+/// one refresh at a time per account.
+async fn x_access(
+    env: SocialEnv<'_>,
+    tenant: Uuid,
+    account_id: Uuid,
+    external: &str,
+) -> Result<String, SocialError> {
+    let unavailable = |e: sqlx::Error| {
+        tracing::warn!(error = %e, "reading an X token failed");
+        SocialError::Unavailable
+    };
+    let mut tx = env.pool.begin().await.map_err(unavailable)?;
+    let sealed = store::lock_token(&mut tx, account_id)
+        .await
+        .map_err(unavailable)?
+        .ok_or(SocialError::Reconnect)?;
+    let tokens = open_token(env, tenant, "x", external, &sealed)
+        .and_then(|t| social::x::Tokens::parse(&t))
+        .ok_or(SocialError::Reconnect)?;
+    if !tokens.stale(now()) {
+        return Ok(tokens.access);
+    }
+    let client = {
+        let mut conn = env.admin_pool.acquire().await.map_err(unavailable)?;
+        admin::social::runtime(&mut conn, env.secrets, "x")
+            .await
+            .map_err(|_| SocialError::Unavailable)?
+    }
+    .ok_or_else(|| SocialError::Rejected("app_off".to_owned()))?;
+    let fresh = social::x::refresh(
+        env.http,
+        &env.endpoints.x,
+        (&client.0, &client.1),
+        &tokens,
+        now(),
+    )
+    .await?;
+    let resealed = env
+        .secrets
+        .seal(
+            fresh.to_text().as_bytes(),
+            &store::token_context(tenant, "x", external),
+        )
+        .map_err(|_| SocialError::BadResponse)?;
+    store::set_token(&mut tx, account_id, &resealed)
+        .await
+        .map_err(unavailable)?;
+    tx.commit().await.map_err(unavailable)?;
+    Ok(fresh.access)
 }
 
 /// Refreshes results and comments of recent posts; returns new comments.
@@ -204,6 +319,36 @@ pub async fn sync_pass(env: SocialEnv<'_>) -> i32 {
     };
     let mut new = 0;
     for p in posts {
+        if p.platform == "x" {
+            let metrics = match x_access(env, p.tenant_id, p.account_id, &p.account_external).await
+            {
+                Ok(access) => {
+                    social::x::metrics(env.http, &env.endpoints.x, &access, &p.external_id).await
+                }
+                Err(e) => Err(e),
+            };
+            match metrics {
+                Ok(m) => {
+                    if let Err(e) = store::store_results(
+                        env.pool,
+                        p.post_id,
+                        (m.likes, m.comments, m.shares),
+                        &json!([]),
+                    )
+                    .await
+                    {
+                        tracing::warn!(error = %e, "storing social results failed");
+                    }
+                }
+                Err(SocialError::Reconnect) => {
+                    if let Err(e) = store::needs_reconnect(env.pool, p.account_id).await {
+                        tracing::warn!(error = %e, "marking a social account failed");
+                    }
+                }
+                Err(_) => {}
+            }
+            continue;
+        }
         if !matches!(p.platform.as_str(), "facebook" | "instagram") {
             continue;
         }
@@ -216,10 +361,22 @@ pub async fn sync_pass(env: SocialEnv<'_>) -> i32 {
         ) else {
             continue;
         };
-        let metrics =
-            social::meta::metrics(env.http, env.meta, &p.platform, &p.external_id, &token).await;
-        let comments =
-            social::meta::comments(env.http, env.meta, &p.platform, &p.external_id, &token).await;
+        let metrics = social::meta::metrics(
+            env.http,
+            &env.endpoints.meta,
+            &p.platform,
+            &p.external_id,
+            &token,
+        )
+        .await;
+        let comments = social::meta::comments(
+            env.http,
+            &env.endpoints.meta,
+            &p.platform,
+            &p.external_id,
+            &token,
+        )
+        .await;
         if matches!(metrics, Err(SocialError::Reconnect))
             || matches!(comments, Err(SocialError::Reconnect))
         {

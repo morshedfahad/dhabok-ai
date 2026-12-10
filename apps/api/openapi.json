@@ -5566,6 +5566,54 @@
         }
       }
     },
+    "/api/v1/connections/{platform}/callback": {
+      "get": {
+        "tags": [
+          "social"
+        ],
+        "summary": "LinkedIn or X sends the browser back here after consent. Saves the\naccount and goes on to the Social page with `?linkedin=` or `?x=`\n`connected`, `denied` or `failed`.",
+        "operationId": "other_callback",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OtherPlatform"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "On to the Social page"
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -9111,6 +9159,82 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SocialConnectStart"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/social/connect/{platform}": {
+      "post": {
+        "tags": [
+          "social"
+        ],
+        "summary": "Start connecting a LinkedIn profile or an X account: returns the\nplatform's consent address. Needs `social.publish`; `409\napp_not_configured` until staff set the app up.",
+        "operationId": "connect_other",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "path",
+            "description": "`linkedin` or `x`",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OtherPlatform"
             }
           }
         ],
@@ -23308,7 +23432,9 @@
         "required": [
           "apps",
           "meta_redirect_uri",
-          "meta_webhook_url"
+          "meta_webhook_url",
+          "linkedin_redirect_uri",
+          "x_redirect_uri"
         ],
         "properties": {
           "apps": {
@@ -23316,6 +23442,10 @@
             "items": {
               "$ref": "#/components/schemas/SocialAppView"
             }
+          },
+          "linkedin_redirect_uri": {
+            "type": "string",
+            "description": "The redirect URIs to add to the LinkedIn and X apps."
           },
           "meta_redirect_uri": {
             "type": "string",
@@ -23331,6 +23461,9 @@
           "meta_webhook_url": {
             "type": "string",
             "description": "The webhook (callback) address to add to the Meta app, for messages."
+          },
+          "x_redirect_uri": {
+            "type": "string"
           }
         }
       },
@@ -23420,10 +23553,16 @@
             "type": "object",
             "required": [
               "meta_available",
+              "linkedin_available",
+              "x_available",
               "writing_models",
               "picture_models"
             ],
             "properties": {
+              "linkedin_available": {
+                "type": "boolean",
+                "description": "Staff have set up the LinkedIn app."
+              },
               "meta_available": {
                 "type": "boolean",
                 "description": "Staff have set up the Meta app, so Facebook and Instagram can be\nconnected."
@@ -23441,6 +23580,10 @@
                   "$ref": "#/components/schemas/ModelChoice"
                 },
                 "description": "Models for writing; the default first."
+              },
+              "x_available": {
+                "type": "boolean",
+                "description": "Staff have set up the X app."
               }
             }
           }

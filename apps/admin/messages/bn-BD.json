@@ -1193,7 +1193,15 @@
     "metaWebhook": "মেসেজের ওয়েবহুক",
     "metaWebhookHint": "মেটা অ্যাপে Webhooks অংশে Page, Instagram ও WhatsApp Business Account-এর জন্য এই কলব্যাক ঠিকানা যোগ করুন এবং “messages” সাবস্ক্রাইব করুন।",
     "metaVerifyToken": "ভেরিফাই টোকেন",
-    "metaVerifyTokenLater": "অ্যাপ সিক্রেট সেভ করার পর দেখা যাবে।"
+    "metaVerifyTokenLater": "অ্যাপ সিক্রেট সেভ করার পর দেখা যাবে।",
+    "linkedinTitle": "লিংকডইন",
+    "linkedinIntro": "প্রতিষ্ঠানগুলো এই অ্যাপের মাধ্যমে লিংকডইন প্রোফাইল যুক্ত করে সেখানে পোস্ট দেয়। linkedin.com/developers-এ অ্যাপ তৈরি করুন, “Sign In with LinkedIn using OpenID Connect” ও “Share on LinkedIn” প্রোডাক্ট যোগ করুন, এবং ক্লায়েন্ট আইডি ও সিক্রেট এখানে দিন।",
+    "linkedinRedirectHint": "লিংকডইন অ্যাপের Auth → Authorized redirect URLs-এ এটি যোগ করুন।",
+    "xTitle": "এক্স (টুইটার)",
+    "xIntro": "প্রতিষ্ঠানগুলো এই অ্যাপের মাধ্যমে এক্স অ্যাকাউন্ট যুক্ত করে পোস্ট দেয় এবং লাইক, রিপ্লাই ও রিপোস্ট দেখে। developer.x.com-এ OAuth 2.0 (Web App, confidential client) ও read and write অনুমতিসহ অ্যাপ তৈরি করুন, এবং OAuth 2.0 ক্লায়েন্ট আইডি ও সিক্রেট এখানে দিন।",
+    "xRedirectHint": "এক্স অ্যাপের user authentication settings-এ এটি Callback URI হিসেবে যোগ করুন।",
+    "clientId": "ক্লায়েন্ট আইডি",
+    "clientSecret": "ক্লায়েন্ট সিক্রেট"
   },
   "capabilities": {
     "title": "সক্ষমতা",

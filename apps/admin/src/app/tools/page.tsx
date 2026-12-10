@@ -1,3 +1,4 @@
+import { loose } from "@dhabok/ui/i18n-dynamic";
 import { Card, PageHeader } from "@dhabok/ui/card";
 import { pickText } from "@dhabok/ui/localized";
 import type { Metadata } from "next";
@@ -46,6 +47,20 @@ export default async function ToolsPage() {
     apiGet<SocialAppPage>("/admin/social-apps"),
   ]);
   const meta = social.ok ? social.data.apps.find((a) => a.provider === "meta") : undefined;
+  const others = social.ok
+    ? (["linkedin", "x"] as const).flatMap((p) => {
+        const app = social.data.apps.find((a) => a.provider === p);
+        return app
+          ? [
+              {
+                app,
+                redirect:
+                  p === "linkedin" ? social.data.linkedin_redirect_uri : social.data.x_redirect_uri,
+              },
+            ]
+          : [];
+      })
+    : [];
   if (!tools.ok || !settings.ok || !google.ok) return <LoadFailed />;
   const locale = await getLocale();
   const languages = langs?.ok ? langs.data : [];
@@ -79,6 +94,13 @@ export default async function ToolsPage() {
           />
         </Card>
       ) : null}
+      {others.map(({ app, redirect }) => (
+        <Card key={app.provider} className="flex flex-col gap-4">
+          <h2 className="text-lg font-semibold">{loose(t)(`${app.provider}Title`)}</h2>
+          <p className="text-text-muted text-sm">{loose(t)(`${app.provider}Intro`)}</p>
+          <SocialAppForm app={app} redirectUri={redirect} canManage={canManage} />
+        </Card>
+      ))}
       <h2 className="text-lg font-semibold">{t("listTitle")}</h2>
       {tools.data.length === 0 ? (
         <p className="text-text-muted">{t("empty")}</p>

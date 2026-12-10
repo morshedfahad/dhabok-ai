@@ -4,10 +4,51 @@
 //!
 //! Nothing here stores anything: the caller seals tokens and keeps posts.
 
+pub mod linkedin;
 pub mod messaging;
 pub mod meta;
+pub mod x;
 
 use serde::{Deserialize, Serialize};
+
+/// Where every platform is reached.
+#[derive(Debug, Clone)]
+pub struct Endpoints {
+    pub meta: meta::Endpoints,
+    pub linkedin: linkedin::Endpoints,
+    pub x: x::Endpoints,
+}
+
+impl Endpoints {
+    #[must_use]
+    pub fn live() -> Self {
+        Self {
+            meta: meta::Endpoints::live(),
+            linkedin: linkedin::Endpoints::live(),
+            x: x::Endpoints::live(),
+        }
+    }
+
+    /// Every platform at one stand-in address (tests): Meta at `base`,
+    /// LinkedIn under `base/li`, X under `base/x`.
+    #[must_use]
+    pub fn at(base: &str) -> Self {
+        Self {
+            meta: meta::Endpoints {
+                graph: base.to_owned(),
+                dialog: format!("{base}/dialog/oauth"),
+            },
+            linkedin: linkedin::Endpoints {
+                api: format!("{base}/li"),
+                oauth: format!("{base}/li/oauth/v2"),
+            },
+            x: x::Endpoints {
+                api: format!("{base}/x"),
+                authorize: format!("{base}/x/i/oauth2/authorize"),
+            },
+        }
+    }
+}
 
 /// Platforms an account can be on.
 pub const PLATFORMS: &[&str] = &[

@@ -1204,6 +1204,38 @@ pub struct SyncPost {
     pub account_external: String,
 }
 
+/// An account's sealed token, locked for the rest of `tx` (so only one
+/// refresh runs at a time).
+///
+/// # Errors
+/// Database errors.
+pub async fn lock_token(
+    tx: &mut Transaction<'_, Postgres>,
+    account_id: Uuid,
+) -> Result<Option<Vec<u8>>, sqlx::Error> {
+    sqlx::query_scalar("SELECT social_account_token_lock($1)")
+        .bind(account_id)
+        .fetch_one(&mut **tx)
+        .await
+}
+
+/// Keeps an account's refreshed (sealed) token.
+///
+/// # Errors
+/// Database errors.
+pub async fn set_token(
+    tx: &mut Transaction<'_, Postgres>,
+    account_id: Uuid,
+    sealed: &[u8],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT social_account_set_token($1, $2)")
+        .bind(account_id)
+        .bind(sealed)
+        .execute(&mut **tx)
+        .await
+        .map(|_| ())
+}
+
 /// Published posts to refresh.
 ///
 /// # Errors
