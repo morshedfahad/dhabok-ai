@@ -114,6 +114,8 @@ use crate::routes::{
         social::page,
         social::connect_meta,
         social::meta_callback,
+        social::connect_other,
+        social::other_callback,
         social::update_account,
         social::remove_account,
         social::posts,

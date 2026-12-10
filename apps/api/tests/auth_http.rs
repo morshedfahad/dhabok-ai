@@ -141,10 +141,7 @@ impl Harness {
                 dse: fake_markets_base.clone(),
                 finnhub: fake_markets_base.clone(),
             },
-            social: social::meta::Endpoints {
-                graph: social_base.clone(),
-                dialog: format!("{social_base}/dialog/oauth"),
-            },
+            social: social::Endpoints::at(&social_base),
             browser: Some(ai::browser::BrowserWorker {
                 url: browser_base.clone(),
                 token: "browser-token-for-tests-0001".to_owned(),
@@ -10467,7 +10464,142 @@ fn meta_sent() -> Vec<(String, String, String)> {
         .clone()
 }
 
-/// A stand-in for Meta's Graph API.
+/// LinkedIn's part of the stand-in (under `/li`).
+fn fake_linkedin(
+    method: &axum::http::Method,
+    path: &str,
+    headers: &HeaderMap,
+    token: &str,
+    body: &str,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    let ok = |v: Value| axum::Json(v).into_response();
+    let refused = || {
+        (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({ "status": 401 })),
+        )
+            .into_response()
+    };
+    match (method.as_str(), path) {
+        ("POST", "oauth/v2/accessToken") => {
+            let f: HashMap<String, String> = url::form_urlencoded::parse(body.as_bytes())
+                .into_owned()
+                .collect();
+            if f.get("code").map(String::as_str) == Some("good")
+                && f.get("client_secret").map(String::as_str) == Some("li-secret")
+            {
+                ok(json!({ "access_token": "li-token", "expires_in": 5_184_000 }))
+            } else {
+                (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(json!({ "error": "invalid_request" })),
+                )
+                    .into_response()
+            }
+        }
+        ("GET", "v2/userinfo") if token == "li-token" => {
+            ok(json!({ "sub": "liuser1", "name": "Nusrat Jahan" }))
+        }
+        ("POST", "rest/posts") if token == "li-token" => {
+            assert!(headers.get("linkedin-version").is_some());
+            let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+            assert_eq!(v["author"], "urn:li:person:liuser1");
+            assert_eq!(v["lifecycleState"], "PUBLISHED");
+            (
+                StatusCode::CREATED,
+                [("x-restli-id", "urn:li:share:7001")],
+                "",
+            )
+                .into_response()
+        }
+        _ => refused(),
+    }
+}
+
+/// X's part of the stand-in (under `/x`).
+fn fake_x(
+    method: &axum::http::Method,
+    path: &str,
+    query: &HashMap<String, String>,
+    headers: &HeaderMap,
+    token: &str,
+    body: &str,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    use base64::Engine as _;
+    let ok = |v: Value| axum::Json(v).into_response();
+    let refused = || {
+        (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({ "title": "Unauthorized" })),
+        )
+            .into_response()
+    };
+    match (method.as_str(), path) {
+        ("POST", "2/oauth2/token") => {
+            let basic = format!(
+                "Basic {}",
+                base64::engine::general_purpose::STANDARD.encode("x-client:x-secret")
+            );
+            if headers
+                .get(header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                != Some(basic.as_str())
+            {
+                return refused();
+            }
+            let f: HashMap<String, String> = url::form_urlencoded::parse(body.as_bytes())
+                .into_owned()
+                .collect();
+            let grant = f.get("grant_type").map(String::as_str);
+            match grant {
+                Some("authorization_code")
+                    if f.get("code").map(String::as_str) == Some("good")
+                        && f.get("code_verifier").is_some_and(|v| v.len() >= 43) =>
+                {
+                    ok(
+                        json!({ "access_token": "x-access-1", "refresh_token": "x-refresh-1", "expires_in": 7200 }),
+                    )
+                }
+                Some("refresh_token")
+                    if f.get("refresh_token").map(String::as_str) == Some("x-refresh-1") =>
+                {
+                    ok(
+                        json!({ "access_token": "x-access-2", "refresh_token": "x-refresh-2", "expires_in": 7200 }),
+                    )
+                }
+                _ => (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(json!({ "error": "invalid_grant" })),
+                )
+                    .into_response(),
+            }
+        }
+        _ if !token.starts_with("x-access-") => refused(),
+        ("GET", "2/users/me") => {
+            ok(json!({ "data": { "id": "xuser1", "username": "shopbd", "name": "Shop" } }))
+        }
+        ("POST", "2/tweets") => {
+            let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+            assert!(v["text"].as_str().is_some_and(|t| t.chars().count() <= 280));
+            ok(json!({ "data": { "id": "1900", "text": v["text"] } }))
+        }
+        ("GET", "2/tweets/1900")
+            if query.get("tweet.fields").map(String::as_str) == Some("public_metrics") =>
+        {
+            // Only the refreshed token reads results (the first one ran out).
+            if token != "x-access-2" {
+                return refused();
+            }
+            ok(json!({ "data": { "id": "1900", "public_metrics": {
+                "like_count": 5, "reply_count": 2, "retweet_count": 1, "quote_count": 1 } } }))
+        }
+        _ => refused(),
+    }
+}
+
+/// A stand-in for Meta's Graph API (and LinkedIn and X, under `/li` and `/x`).
 async fn fake_meta() -> String {
     use axum::http::{Method, Uri};
     use axum::response::IntoResponse as _;
@@ -10494,6 +10626,12 @@ async fn fake_meta() -> String {
         let path = uri.path().trim_start_matches('/').to_owned();
         let query: HashMap<String, String> = uri.query().map(form).unwrap_or_default();
         let token = bearer(&headers);
+        if let Some(rest) = path.strip_prefix("li/") {
+            return fake_linkedin(&method, rest, &headers, &token, &body);
+        }
+        if let Some(rest) = path.strip_prefix("x/") {
+            return fake_x(&method, rest, &query, &headers, &token, &body);
+        }
         let ok = |v: Value| axum::Json(v).into_response();
         let expired = || {
             (
@@ -10910,15 +11048,13 @@ async fn social_connects_posts_with_approval_publishes_and_replies() {
     let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
         .unwrap_or_else(|e| panic!("{e}"));
     let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
-    let endpoints = social::meta::Endpoints {
-        graph: h.social_base.clone(),
-        dialog: format!("{}/dialog/oauth", h.social_base),
-    };
+    let endpoints = social::Endpoints::at(&h.social_base);
     let env = dhabok_api::social_runner::SocialEnv {
         pool: &h.pool,
+        admin_pool: &h.admin_pool,
         secrets: &secrets,
         http: &http,
-        meta: &endpoints,
+        endpoints: &endpoints,
         public_url: ORIGIN,
     };
     assert_eq!(dhabok_api::social_runner::publish_pass(env).await, 2);
@@ -11289,15 +11425,13 @@ async fn inbox_takes_messenger_and_whatsapp_messages() {
     let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
         .unwrap_or_else(|e| panic!("{e}"));
     let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
-    let endpoints = social::meta::Endpoints {
-        graph: h.social_base.clone(),
-        dialog: format!("{}/dialog/oauth", h.social_base),
-    };
+    let endpoints = social::Endpoints::at(&h.social_base);
     let env = dhabok_api::social_runner::SocialEnv {
         pool: &h.pool,
+        admin_pool: &h.admin_pool,
         secrets: &secrets,
         http: &http,
-        meta: &endpoints,
+        endpoints: &endpoints,
         public_url: ORIGIN,
     };
     assert_eq!(dhabok_api::social_runner::send_pass(env).await, 1);
@@ -11379,5 +11513,270 @@ async fn inbox_takes_messenger_and_whatsapp_messages() {
             .await
             .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(fb_count, 1);
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn social_posts_to_linkedin_and_x() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Posting Shop" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = id(&org);
+    let base = format!("/api/v1/tenants/{tenant}/social");
+    let me = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(
+            method,
+            &format!("{base}{path}"),
+            body,
+            &alice,
+            Some(&alice_csrf),
+        )
+    };
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/social"),
+            None,
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+
+    // Not set up yet.
+    let (s, _, page) = h.send(get(&base, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{page}");
+    assert_eq!(
+        (
+            page["linkedin_available"].clone(),
+            page["x_available"].clone()
+        ),
+        (json!(false), json!(false))
+    );
+    let (s, _, b) = h.send(me("POST", "/connect/x", None)).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    let (s, _, _) = h.send(me("POST", "/connect/myspace", None)).await;
+    assert!(s.is_client_error());
+
+    for (provider, client, secret) in [
+        ("linkedin", "li-client", "li-secret"),
+        ("x", "x-client", "x-secret"),
+    ] {
+        let (s, _, b) = h
+            .send(admin(
+                "PUT",
+                &format!("/api/v1/admin/social-apps/{provider}"),
+                Some(json!({ "app_id": client, "app_secret": secret, "enabled": true })),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+    }
+    let (_, _, apps) = h.send(get("/api/v1/admin/social-apps", &staff)).await;
+    assert!(
+        apps["x_redirect_uri"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with("/api/v1/connections/x/callback")
+    );
+    assert!(
+        apps["linkedin_redirect_uri"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with("/api/v1/connections/linkedin/callback")
+    );
+
+    // Connect both.
+    for (provider, prefix) in [
+        (
+            "linkedin",
+            format!("{}/li/oauth/v2/authorization", h.social_base),
+        ),
+        ("x", format!("{}/x/i/oauth2/authorize", h.social_base)),
+    ] {
+        let (s, _, start) = h
+            .send(me("POST", &format!("/connect/{provider}"), None))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{start}");
+        let url = start["url"].as_str().unwrap_or_default().to_owned();
+        assert!(url.starts_with(&prefix), "{url}");
+        if provider == "x" {
+            assert!(url.contains("code_challenge="), "{url}");
+        }
+        let state = url::Url::parse(&url)
+            .ok()
+            .and_then(|u| {
+                u.query_pairs()
+                    .find(|(k, _)| k == "state")
+                    .map(|(_, v)| v.into_owned())
+            })
+            .unwrap_or_default();
+        let (_, headers, _) = h
+            .send(get(
+                &format!(
+                    "/api/v1/connections/{provider}/callback?code=bad&state={}",
+                    urlencoding(&state)
+                ),
+                &alice,
+            ))
+            .await;
+        assert!(
+            headers[header::LOCATION]
+                .to_str()
+                .unwrap_or_default()
+                .ends_with(&format!("{provider}=failed"))
+        );
+        let (_, headers, _) = h
+            .send(get(
+                &format!(
+                    "/api/v1/connections/{provider}/callback?code=good&state={}",
+                    urlencoding(&state)
+                ),
+                &alice,
+            ))
+            .await;
+        assert!(
+            headers[header::LOCATION]
+                .to_str()
+                .unwrap_or_default()
+                .ends_with(&format!("{provider}=connected")),
+            "{headers:?}"
+        );
+    }
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    let accounts = page["accounts"].as_array().cloned().unwrap_or_default();
+    let account = |platform: &str| {
+        accounts
+            .iter()
+            .find(|a| a["platform"] == platform)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(account("linkedin")["name"], "Nusrat Jahan", "{page}");
+    assert_eq!(account("x")["name"], "@shopbd");
+    let (li, x) = (id(&account("linkedin")), id(&account("x")));
+
+    // X takes 280 characters at most.
+    let (s, _, b) = h
+        .send(me(
+            "POST",
+            "/posts",
+            Some(json!({ "account_ids": [x], "body": "a".repeat(281) })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, created) = h
+        .send(me(
+            "POST",
+            "/posts",
+            Some(json!({ "account_ids": [li, x], "body": "New arrivals this week!" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+    for p in created["posts"].as_array().into_iter().flatten() {
+        let (s, _, b) = h
+            .send(me(
+                "POST",
+                &format!("/posts/{}/decision", id(p)),
+                Some(json!({ "decision": "approve" })),
+            ))
+            .await;
+        assert!(s.is_success(), "{b}");
+    }
+
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
+    let endpoints = social::Endpoints::at(&h.social_base);
+    let env = dhabok_api::social_runner::SocialEnv {
+        pool: &h.pool,
+        admin_pool: &h.admin_pool,
+        secrets: &secrets,
+        http: &http,
+        endpoints: &endpoints,
+        public_url: ORIGIN,
+    };
+    assert_eq!(dhabok_api::social_runner::publish_pass(env).await, 2);
+    let (_, _, posts) = h.send(get(&format!("{base}/posts"), &alice)).await;
+    let posts = posts["posts"].as_array().cloned().unwrap_or_default();
+    let url_of = |platform: &str| {
+        posts
+            .iter()
+            .find(|p| p["platform"] == platform)
+            .map(|p| (p["status"].clone(), p["external_url"].clone()))
+            .unwrap_or_default()
+    };
+    assert_eq!(
+        url_of("linkedin"),
+        (
+            json!("published"),
+            json!("https://www.linkedin.com/feed/update/urn:li:share:7001/")
+        ),
+        "{posts:?}"
+    );
+    assert_eq!(
+        url_of("x"),
+        (json!("published"), json!("https://x.com/i/web/status/1900"))
+    );
+
+    // The X token ran out: the worker refreshes it, keeps the new one, and
+    // reads the post's results.
+    let stale = social::x::Tokens {
+        access: "x-access-1".into(),
+        refresh: "x-refresh-1".into(),
+        expires_at: 0,
+    };
+    let sealed = secrets
+        .seal(
+            stale.to_text().as_bytes(),
+            &tenancy::social::token_context(
+                Uuid::parse_str(&tenant).unwrap_or_default(),
+                "x",
+                "xuser1",
+            ),
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+    sqlx::query("UPDATE social_accounts SET token_sealed = $1 WHERE platform = 'x'")
+        .bind(&sealed)
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    dhabok_api::social_runner::sync_pass(env).await;
+    let (likes, shares, kept): (i64, i64, Vec<u8>) = sqlx::query_as(
+        "SELECT p.likes, p.shares, a.token_sealed FROM social_posts p
+           JOIN social_accounts a ON a.id = p.account_id WHERE a.platform = 'x'",
+    )
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!((likes, shares), (5, 2));
+    let kept = secrets
+        .open(
+            &kept,
+            &tenancy::social::token_context(
+                Uuid::parse_str(&tenant).unwrap_or_default(),
+                "x",
+                "xuser1",
+            ),
+        )
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .and_then(|t| social::x::Tokens::parse(&t));
+    assert_eq!(kept.map(|t| t.refresh), Some("x-refresh-2".to_owned()));
     h.drop().await;
 }

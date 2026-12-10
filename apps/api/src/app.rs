@@ -74,6 +74,10 @@ pub fn routes() -> Router<AppState> {
             post(social::connect_meta),
         )
         .route(
+            "/api/v1/tenants/{tenant_id}/social/connect/{platform}",
+            post(social::connect_other),
+        )
+        .route(
             "/api/v1/tenants/{tenant_id}/social/accounts/{account_id}",
             patch(social::update_account).delete(social::remove_account),
         )
@@ -539,6 +543,10 @@ fn tenancy_router() -> Router<AppState> {
         .route(
             "/api/v1/connections/meta/callback",
             get(social::meta_callback),
+        )
+        .route(
+            "/api/v1/connections/{platform}/callback",
+            get(social::other_callback),
         )
         .route(
             "/api/v1/public/social-media/{token}",

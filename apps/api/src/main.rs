@@ -227,7 +227,7 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         ai_endpoints: ai::endpoint::EndpointPolicy::Strict,
         google: ai::google::Endpoints::google(),
         markets: markets::Endpoints::live(),
-        social: social::meta::Endpoints::live(),
+        social: social::Endpoints::live(),
         browser: browser.clone(),
         limiter: Arc::new(limiter),
         storage: Arc::new(storage),
@@ -276,7 +276,7 @@ struct Shared {
     site_url: String,
     admin_url: String,
     markets: markets::Endpoints,
-    social: social::meta::Endpoints,
+    social: social::Endpoints,
 }
 
 /// One pass of a job; returns how long to wait before the next.
@@ -322,7 +322,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         site_url,
         admin_url,
         markets: markets::Endpoints::live(),
-        social: social::meta::Endpoints::live(),
+        social: social::Endpoints::live(),
     });
     let jobs: [(&'static str, Pass); 11] = [
         ("email", email_pass),
@@ -451,9 +451,10 @@ fn price_alerts_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + 
 fn social_env(s: &Shared) -> dhabok_api::social_runner::SocialEnv<'_> {
     dhabok_api::social_runner::SocialEnv {
         pool: &s.pool,
+        admin_pool: &s.admin_pool,
         secrets: &s.secrets,
         http: &s.ai_http,
-        meta: &s.social,
+        endpoints: &s.social,
         public_url: &s.site_url,
     }
 }

@@ -44,6 +44,7 @@ workspace = true
 
 [dev-dependencies]
 admin = { path = "../../crates/admin" }
+base64 = "0.23.1"
 http-body-util = "0.1.5"
 identity = { path = "../../crates/identity" }
 opentelemetry_sdk = { version = "0.33.1", features = ["testing", "rt-tokio"] }

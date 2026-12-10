@@ -64,6 +64,10 @@ pub struct SocialPage {
     /// Staff have set up the Meta app, so Facebook and Instagram can be
     /// connected.
     pub meta_available: bool,
+    /// Staff have set up the LinkedIn app.
+    pub linkedin_available: bool,
+    /// Staff have set up the X app.
+    pub x_available: bool,
     /// Models for writing; the default first.
     pub writing_models: Vec<ModelChoice>,
     /// Models for pictures; the default first.
@@ -99,6 +103,8 @@ pub async fn page(
     Ok(Json(SocialPage {
         overview,
         meta_available: app(auth, "meta").await?.is_some(),
+        linkedin_available: app(auth, "linkedin").await?.is_some(),
+        x_available: app(auth, "x").await?.is_some(),
         writing_models: pick(models.chat),
         picture_models: pick(models.image),
     }))
@@ -117,13 +123,20 @@ struct OauthState {
     t: Uuid,
     u: Uuid,
     e: i64,
+    /// The PKCE verifier (X), kept sealed in the state until the callback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    v: Option<String>,
+}
+
+fn redirect(auth: &AuthState, provider: &str) -> String {
+    format!(
+        "{}/api/v1/connections/{provider}/callback",
+        auth.public_url.trim_end_matches('/')
+    )
 }
 
 fn meta_redirect(auth: &AuthState) -> String {
-    format!(
-        "{}/api/v1/connections/meta/callback",
-        auth.public_url.trim_end_matches('/')
-    )
+    redirect(auth, "meta")
 }
 
 /// Start connecting Facebook Pages and Instagram accounts: returns Meta's
@@ -158,6 +171,7 @@ pub async fn connect_meta(
         t: tenant_id,
         u: actor,
         e: OffsetDateTime::now_utc().unix_timestamp() + STATE_SECONDS,
+        v: None,
     })
     .to_string();
     let sealed = auth
@@ -165,7 +179,7 @@ pub async fn connect_meta(
         .seal(payload.as_bytes(), STATE_CONTEXT)
         .map_err(|e| ApiError::internal(&e))?;
     let url = social::meta::auth_url(
-        &auth.social,
+        &auth.social.meta,
         &app_id,
         &meta_redirect(auth),
         &URL_SAFE_NO_PAD.encode(sealed),
@@ -192,12 +206,209 @@ fn open_state(auth: &AuthState, raw: &str) -> Option<OauthState> {
 }
 
 fn back(auth: &AuthState, tenant_id: Option<Uuid>, outcome: &str) -> Response {
+    back_to(auth, tenant_id, "meta", outcome)
+}
+
+/// On to the Social page with `?<provider>=<outcome>`.
+fn back_to(auth: &AuthState, tenant_id: Option<Uuid>, provider: &str, outcome: &str) -> Response {
     let base = auth.public_url.trim_end_matches('/');
     let to = match tenant_id {
-        Some(t) => format!("{base}/orgs/{t}/social?tab=accounts&meta={outcome}"),
+        Some(t) => format!("{base}/orgs/{t}/social?tab=accounts&{provider}={outcome}"),
         None => format!("{base}/orgs"),
     };
     (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response()
+}
+
+/// Seals the tokens of the accounts found and saves them.
+async fn keep_accounts(
+    auth: &AuthState,
+    st: &OauthState,
+    found: &[social::FoundAccount],
+    meta: &ClientMeta,
+) -> Result<(), ApiError> {
+    let mut sealed = Vec::new();
+    for a in found {
+        let ctx = store::token_context(st.t, &a.platform, &a.external_id);
+        sealed.push(
+            auth.secrets
+                .seal(a.token.as_bytes(), &ctx)
+                .map_err(|e| ApiError::internal(&e))?,
+        );
+    }
+    let accounts: Vec<NewAccount<'_>> = found
+        .iter()
+        .zip(sealed)
+        .map(|(a, token_sealed)| NewAccount {
+            platform: &a.platform,
+            external_id: &a.external_id,
+            name: &a.name,
+            token_sealed,
+        })
+        .collect();
+    store::save_accounts(&auth.pool, st.u, st.t, &accounts, &meta.request_meta()).await?;
+    Ok(())
+}
+
+/// LinkedIn or X.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OtherPlatform {
+    Linkedin,
+    X,
+}
+
+impl OtherPlatform {
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Linkedin => "linkedin",
+            Self::X => "x",
+        }
+    }
+}
+
+/// Start connecting a LinkedIn profile or an X account: returns the
+/// platform's consent address. Needs `social.publish`; `409
+/// app_not_configured` until staff set the app up.
+#[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/social/connect/{platform}", tag = "social",
+    params(("tenant_id" = Uuid, Path), ("platform" = OtherPlatform, Path, description = "`linkedin` or `x`")),
+    responses((status = 200, body = SocialConnectStart), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope), (status = 409, body = platform_core::ErrorEnvelope),
+              (status = 429, body = platform_core::ErrorEnvelope)))]
+pub async fn connect_other(
+    State(state): State<AppState>,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, platform)): Path<(Uuid, OtherPlatform)>,
+) -> Result<Json<SocialConnectStart>, ApiError> {
+    let auth = auth_state(&state)?;
+    let actor = s.user.id;
+    enforce(
+        auth,
+        &[Limit {
+            key: format!("social-connect:{actor}"),
+            max: 20,
+            window: Duration::from_secs(3600),
+        }],
+    )
+    .await?;
+    store::require_publish(&auth.pool, actor, tenant_id).await?;
+    let (client_id, _) = app(auth, platform.key())
+        .await?
+        .ok_or(TenancyError::Conflict("app_not_configured"))?;
+    let verifier = (platform == OtherPlatform::X).then(|| identity::token::generate().plain);
+    let payload = json!(OauthState {
+        t: tenant_id,
+        u: actor,
+        e: OffsetDateTime::now_utc().unix_timestamp() + STATE_SECONDS,
+        v: verifier.clone(),
+    })
+    .to_string();
+    let sealed = auth
+        .secrets
+        .seal(payload.as_bytes(), STATE_CONTEXT)
+        .map_err(|e| ApiError::internal(&e))?;
+    let state_text = URL_SAFE_NO_PAD.encode(sealed);
+    let back_uri = redirect(auth, platform.key());
+    let url = match platform {
+        OtherPlatform::Linkedin => {
+            social::linkedin::auth_url(&auth.social.linkedin, &client_id, &back_uri, &state_text)
+        }
+        OtherPlatform::X => social::x::auth_url(
+            &auth.social.x,
+            &client_id,
+            &back_uri,
+            &state_text,
+            verifier.as_deref().unwrap_or_default(),
+        ),
+    };
+    Ok(Json(SocialConnectStart { url }))
+}
+
+/// LinkedIn or X sends the browser back here after consent. Saves the
+/// account and goes on to the Social page with `?linkedin=` or `?x=`
+/// `connected`, `denied` or `failed`.
+#[utoipa::path(get, path = "/api/v1/connections/{platform}/callback", tag = "social",
+    params(("platform" = OtherPlatform, Path), ("code" = Option<String>, Query), ("state" = Option<String>, Query),
+           ("error" = Option<String>, Query)),
+    responses((status = 303, description = "On to the Social page")))]
+pub async fn other_callback(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    session: Result<RequireSession, ApiError>,
+    Path(platform): Path<OtherPlatform>,
+    Query(q): Query<MetaCallbackQuery>,
+) -> Result<Response, ApiError> {
+    let auth = auth_state(&state)?;
+    let key = platform.key();
+    let Some(st) = q.state.as_deref().and_then(|raw| open_state(auth, raw)) else {
+        return Ok(back_to(auth, None, key, "failed"));
+    };
+    let Ok(RequireSession(s)) = session else {
+        return Ok(back_to(auth, Some(st.t), key, "failed"));
+    };
+    if s.user.id != st.u {
+        return Ok(back_to(auth, Some(st.t), key, "failed"));
+    }
+    if q.error.is_some() {
+        return Ok(back_to(auth, Some(st.t), key, "denied"));
+    }
+    let Some(code) = q
+        .code
+        .as_deref()
+        .filter(|c| !c.is_empty() && c.len() <= 2000)
+    else {
+        return Ok(back_to(auth, Some(st.t), key, "failed"));
+    };
+    let Some(client) = app(auth, key).await? else {
+        return Ok(back_to(auth, Some(st.t), key, "failed"));
+    };
+    let back_uri = redirect(auth, key);
+    let found = match platform {
+        OtherPlatform::Linkedin => {
+            match social::linkedin::exchange(
+                &auth.ai_http,
+                &auth.social.linkedin,
+                (&client.0, &client.1),
+                &back_uri,
+                code,
+            )
+            .await
+            {
+                Ok(token) => {
+                    social::linkedin::accounts(&auth.ai_http, &auth.social.linkedin, &token).await
+                }
+                Err(e) => Err(e),
+            }
+        }
+        OtherPlatform::X => {
+            let Some(verifier) = st.v.as_deref() else {
+                return Ok(back_to(auth, Some(st.t), key, "failed"));
+            };
+            match social::x::exchange(
+                &auth.ai_http,
+                &auth.social.x,
+                (&client.0, &client.1),
+                (&back_uri, verifier),
+                code,
+                OffsetDateTime::now_utc().unix_timestamp(),
+            )
+            .await
+            {
+                Ok(tokens) => social::x::accounts(&auth.ai_http, &auth.social.x, &tokens).await,
+                Err(e) => Err(e),
+            }
+        }
+    };
+    match found {
+        Ok(found) if !found.is_empty() => {
+            keep_accounts(auth, &st, &found, &meta).await?;
+            Ok(back_to(auth, Some(st.t), key, "connected"))
+        }
+        Ok(_) => Ok(back_to(auth, Some(st.t), key, "none")),
+        Err(e) => {
+            tracing::warn!(error = %e, platform = key, "connecting failed");
+            Ok(back_to(auth, Some(st.t), key, "failed"))
+        }
+    }
 }
 
 /// Meta sends the browser back here after consent. Saves every Page and
@@ -238,14 +449,16 @@ pub async fn meta_callback(
     };
     let found = match social::meta::exchange(
         &auth.ai_http,
-        &auth.social,
+        &auth.social.meta,
         (&client.0, &client.1),
         &meta_redirect(auth),
         code,
     )
     .await
     {
-        Ok(user_token) => social::meta::accounts(&auth.ai_http, &auth.social, &user_token).await,
+        Ok(user_token) => {
+            social::meta::accounts(&auth.ai_http, &auth.social.meta, &user_token).await
+        }
         Err(e) => Err(e),
     };
     let found = match found {
@@ -258,26 +471,7 @@ pub async fn meta_callback(
     if found.is_empty() {
         return Ok(back(auth, Some(st.t), "none"));
     }
-    let mut sealed = Vec::new();
-    for a in &found {
-        let ctx = store::token_context(st.t, &a.platform, &a.external_id);
-        sealed.push(
-            auth.secrets
-                .seal(a.token.as_bytes(), &ctx)
-                .map_err(|e| ApiError::internal(&e))?,
-        );
-    }
-    let accounts: Vec<NewAccount<'_>> = found
-        .iter()
-        .zip(sealed)
-        .map(|(a, token_sealed)| NewAccount {
-            platform: &a.platform,
-            external_id: &a.external_id,
-            name: &a.name,
-            token_sealed,
-        })
-        .collect();
-    store::save_accounts(&auth.pool, st.u, st.t, &accounts, &meta.request_meta()).await?;
+    keep_accounts(auth, &st, &found, &meta).await?;
     Ok(back(auth, Some(st.t), "connected"))
 }
 
@@ -924,7 +1118,7 @@ async fn send_reply(
         Some(token) if matches!(job.platform.as_str(), "facebook" | "instagram") => {
             social::meta::reply(
                 &auth.ai_http,
-                &auth.social,
+                &auth.social.meta,
                 &job.platform,
                 &job.external_comment_id,
                 &token,
@@ -1080,6 +1274,9 @@ pub struct SocialAppPage {
     pub meta_redirect_uri: String,
     /// The webhook (callback) address to add to the Meta app, for messages.
     pub meta_webhook_url: String,
+    /// The redirect URIs to add to the LinkedIn and X apps.
+    pub linkedin_redirect_uri: String,
+    pub x_redirect_uri: String,
     /// The verify token for that webhook (once the app secret is saved).
     pub meta_verify_token: Option<String>,
 }
@@ -1098,6 +1295,8 @@ pub async fn admin_apps(
     Ok(Json(SocialAppPage {
         apps,
         meta_redirect_uri: meta_redirect(auth),
+        linkedin_redirect_uri: redirect(auth, "linkedin"),
+        x_redirect_uri: redirect(auth, "x"),
         meta_webhook_url: format!(
             "{}/api/v1/webhooks/meta",
             auth.public_url.trim_end_matches('/')
