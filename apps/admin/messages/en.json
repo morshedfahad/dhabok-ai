@@ -1328,5 +1328,13 @@
     "failed": "This page couldn't be shown. Please try again.",
     "reference": "Reference: {id}",
     "tryAgain": "Try again"
+  },
+  "navGroup": {
+    "people": "People",
+    "features": "Features",
+    "ai": "AI",
+    "money": "Money",
+    "site": "Site",
+    "activity": "Activity"
   }
 }

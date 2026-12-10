@@ -52,7 +52,12 @@ export async function AdminShell({ prefs, children }: { prefs: Prefs; children: 
     audit: t("nav.audit"),
   };
   const nav: NavLink[] = staff
-    ? visibleNav(staff).map(({ id, href }) => ({ id, href, label: labels[id] }))
+    ? visibleNav(staff).map(({ id, href, group }) => ({
+        id,
+        href,
+        label: labels[id],
+        ...(group === "start" ? {} : { group: t(`navGroup.${group}`) }),
+      }))
     : [];
 
   return (

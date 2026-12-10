@@ -55,39 +55,42 @@ export type NavIconName =
   | "support"
   | "audit";
 
+export type NavGroup = "start" | "people" | "features" | "ai" | "money" | "site" | "activity";
+
 export interface NavItem {
   id: NavIconName;
   href: string;
   permission: Permission;
+  group: NavGroup;
 }
 
 /** The admin sections, in menu order. */
 export const adminNav: readonly NavItem[] = [
-  { id: "overview", href: "/", permission: P.access },
-  { id: "users", href: "/users", permission: P.usersRead },
-  { id: "organizations", href: "/organizations", permission: P.tenantsRead },
-  { id: "support", href: "/support", permission: P.usersRead },
-  { id: "roles", href: "/roles", permission: P.rolesRead },
-  { id: "modules", href: "/modules", permission: P.modulesRead },
-  { id: "bundles", href: "/bundles", permission: P.modulesRead },
-  { id: "ai", href: "/ai", permission: P.aiRead },
-  { id: "agentTemplates", href: "/agent-templates", permission: P.aiRead },
-  { id: "workflowTemplates", href: "/workflow-templates", permission: P.aiRead },
-  { id: "tools", href: "/tools", permission: P.aiRead },
-  { id: "capabilities", href: "/capabilities", permission: P.aiRead },
-  { id: "departmentTemplates", href: "/department-templates", permission: P.aiRead },
-  { id: "workforce", href: "/workforce", permission: P.settingsRead },
-  { id: "knowledge", href: "/knowledge", permission: P.settingsRead },
-  { id: "workflows", href: "/workflows", permission: P.settingsRead },
-  { id: "credits", href: "/credits", permission: P.billingRead },
-  { id: "payments", href: "/payments", permission: P.billingRead },
-  { id: "monitoring", href: "/monitoring", permission: P.monitoringRead },
-  { id: "settings", href: "/settings", permission: P.settingsRead },
-  { id: "languages", href: "/languages", permission: P.settingsRead },
-  { id: "branding", href: "/branding", permission: P.settingsRead },
-  { id: "emails", href: "/email-templates", permission: P.settingsRead },
-  { id: "help", href: "/help", permission: P.settingsRead },
-  { id: "audit", href: "/audit", permission: P.auditRead },
+  { id: "overview", href: "/", permission: P.access, group: "start" },
+  { id: "users", href: "/users", permission: P.usersRead, group: "people" },
+  { id: "organizations", href: "/organizations", permission: P.tenantsRead, group: "people" },
+  { id: "support", href: "/support", permission: P.usersRead, group: "people" },
+  { id: "roles", href: "/roles", permission: P.rolesRead, group: "people" },
+  { id: "modules", href: "/modules", permission: P.modulesRead, group: "features" },
+  { id: "bundles", href: "/bundles", permission: P.modulesRead, group: "features" },
+  { id: "ai", href: "/ai", permission: P.aiRead, group: "ai" },
+  { id: "agentTemplates", href: "/agent-templates", permission: P.aiRead, group: "ai" },
+  { id: "workflowTemplates", href: "/workflow-templates", permission: P.aiRead, group: "ai" },
+  { id: "tools", href: "/tools", permission: P.aiRead, group: "ai" },
+  { id: "capabilities", href: "/capabilities", permission: P.aiRead, group: "ai" },
+  { id: "departmentTemplates", href: "/department-templates", permission: P.aiRead, group: "ai" },
+  { id: "workforce", href: "/workforce", permission: P.settingsRead, group: "ai" },
+  { id: "knowledge", href: "/knowledge", permission: P.settingsRead, group: "ai" },
+  { id: "workflows", href: "/workflows", permission: P.settingsRead, group: "ai" },
+  { id: "credits", href: "/credits", permission: P.billingRead, group: "money" },
+  { id: "payments", href: "/payments", permission: P.billingRead, group: "money" },
+  { id: "settings", href: "/settings", permission: P.settingsRead, group: "site" },
+  { id: "languages", href: "/languages", permission: P.settingsRead, group: "site" },
+  { id: "branding", href: "/branding", permission: P.settingsRead, group: "site" },
+  { id: "emails", href: "/email-templates", permission: P.settingsRead, group: "site" },
+  { id: "help", href: "/help", permission: P.settingsRead, group: "site" },
+  { id: "monitoring", href: "/monitoring", permission: P.monitoringRead, group: "activity" },
+  { id: "audit", href: "/audit", permission: P.auditRead, group: "activity" },
 ];
 
 /** The sections this staff member may open. */
