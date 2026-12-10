@@ -84,6 +84,8 @@ use crate::routes::{
         team::add_comment,
         team::reassign,
         customer_chat::list_widgets,
+        customer_chat::meta_webhook_check,
+        customer_chat::meta_webhook,
         customer_chat::create_widget,
         customer_chat::update_widget,
         customer_chat::inbox,

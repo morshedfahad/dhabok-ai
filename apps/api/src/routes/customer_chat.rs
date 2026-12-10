@@ -19,7 +19,9 @@ use uuid::Uuid;
 
 use crate::auth::{AuthState, ClientMeta, Limit, RequireSession, auth_state, enforce};
 use crate::error::ApiError;
+use crate::routes::admin::db_error;
 use crate::state::AppState;
+use platform_core::ErrorCode;
 
 const HOUR: Duration = Duration::from_secs(3600);
 /// The longest a visitor waits for an answer.
@@ -325,33 +327,161 @@ pub async fn send(
     let token = token(&headers);
     let next = chat::visitor_send(&auth.pool, &key, conversation_id, &token, &body).await?;
     if let VisitorNext::Answer(prepared) = next {
-        let reply = match tokio::time::timeout(ANSWER_TIMEOUT, answer(auth, &prepared)).await {
-            Ok(r) => r,
-            Err(_) => Answered {
-                text: String::new(),
-                model_id: None,
-                usage: ai::TokenUsage::default(),
-                error: Some("timeout".into()),
-                latency_ms: u32::try_from(ANSWER_TIMEOUT.as_millis()).unwrap_or(u32::MAX),
-            },
-        };
-        chat::visitor_finish(
-            &auth.pool,
-            &prepared,
-            &VisitorReply {
-                text: &reply.text,
-                model_id: reply.model_id,
-                input_tokens: reply.usage.input_tokens,
-                output_tokens: reply.usage.output_tokens,
-                latency_ms: reply.latency_ms,
-                error: reply.error.as_deref(),
-            },
-        )
-        .await?;
+        answer_and_store(auth, &prepared).await?;
     }
     Ok(Json(
         chat::visitor_thread(&auth.pool, &key, conversation_id, &token).await?,
     ))
+}
+
+/// The team member answers, and the answer is stored (and queued for the
+/// platform the conversation came from).
+async fn answer_and_store(auth: &AuthState, prepared: &VisitorPrepared) -> Result<(), ApiError> {
+    let reply = match tokio::time::timeout(ANSWER_TIMEOUT, answer(auth, prepared)).await {
+        Ok(r) => r,
+        Err(_) => Answered {
+            text: String::new(),
+            model_id: None,
+            usage: ai::TokenUsage::default(),
+            error: Some("timeout".into()),
+            latency_ms: u32::try_from(ANSWER_TIMEOUT.as_millis()).unwrap_or(u32::MAX),
+        },
+    };
+    chat::visitor_finish(
+        &auth.pool,
+        prepared,
+        &VisitorReply {
+            text: &reply.text,
+            model_id: reply.model_id,
+            input_tokens: reply.usage.input_tokens,
+            output_tokens: reply.usage.output_tokens,
+            latency_ms: reply.latency_ms,
+            error: reply.error.as_deref(),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Meta's check when the webhook is set up: `hub.challenge` is echoed when
+/// `hub.verify_token` matches.
+#[derive(Debug, Deserialize, IntoParams)]
+pub struct WebhookCheck {
+    #[serde(rename = "hub.mode")]
+    #[param(rename = "hub.mode")]
+    pub mode: Option<String>,
+    #[serde(rename = "hub.verify_token")]
+    #[param(rename = "hub.verify_token")]
+    pub verify_token: Option<String>,
+    #[serde(rename = "hub.challenge")]
+    #[param(rename = "hub.challenge")]
+    pub challenge: Option<String>,
+}
+
+async fn meta_secret(auth: &AuthState) -> Result<Option<String>, ApiError> {
+    let mut conn = auth.admin_pool.acquire().await.map_err(db_error)?;
+    Ok(admin::social::app_secret(&mut conn, &auth.secrets, "meta").await?)
+}
+
+/// Meta confirms the messages webhook (Admin → Tools shows the token).
+#[utoipa::path(get, path = "/api/v1/webhooks/meta", tag = "customer-chat", params(WebhookCheck),
+    responses((status = 200, body = String), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope)))]
+pub async fn meta_webhook_check(
+    State(state): State<AppState>,
+    Query(q): Query<WebhookCheck>,
+) -> Result<String, ApiError> {
+    let auth = auth_state(&state)?;
+    let secret = meta_secret(auth)
+        .await?
+        .ok_or_else(|| ApiError::new(ErrorCode::NotFound))?;
+    let expected = social::messaging::verify_token(&secret);
+    let given = q.verify_token.unwrap_or_default();
+    let challenge = q.challenge.unwrap_or_default();
+    let ok = q.mode.as_deref() == Some("subscribe")
+        && given.len() == expected.len()
+        && bool::from(subtle::ConstantTimeEq::ct_eq(
+            given.as_bytes(),
+            expected.as_bytes(),
+        ))
+        && !challenge.is_empty()
+        && challenge.len() <= 200
+        && challenge
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    if ok {
+        Ok(challenge)
+    } else {
+        Err(ApiError::new(ErrorCode::Forbidden))
+    }
+}
+
+/// Messages to connected Facebook Pages, Instagram accounts and WhatsApp
+/// numbers. Only deliveries signed with the Meta app secret are read; each
+/// message goes to the inbox of the chat box chosen for its account, and
+/// that chat box's team member answers (after the reply, in the background).
+#[utoipa::path(post, path = "/api/v1/webhooks/meta", tag = "customer-chat",
+    request_body(content = String, content_type = "application/json"),
+    responses((status = 200, description = "Received"), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope)))]
+pub async fn meta_webhook(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<StatusCode, ApiError> {
+    let auth = auth_state(&state)?;
+    let secret = meta_secret(auth)
+        .await?
+        .ok_or_else(|| ApiError::new(ErrorCode::NotFound))?;
+    let signature = headers
+        .get("x-hub-signature-256")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if !social::messaging::signed(&secret, &body, signature) {
+        return Err(ApiError::new(ErrorCode::Forbidden));
+    }
+    let messages = social::messaging::parse(&body);
+    if !messages.is_empty() {
+        // Meta wants a quick answer; the team member answers afterwards.
+        tokio::spawn(async move {
+            let Ok(auth) = auth_state(&state) else {
+                return;
+            };
+            for m in messages {
+                if let Err(e) = receive(auth, &m).await {
+                    tracing::warn!(error = ?e, platform = %m.platform, "taking in a message failed");
+                }
+            }
+        });
+    }
+    Ok(StatusCode::OK)
+}
+
+async fn receive(auth: &AuthState, m: &social::messaging::Inbound) -> Result<(), ApiError> {
+    let Some((tenant_id, account_id, Some(widget_id))) =
+        chat::channel_account(&auth.pool, &m.platform, &m.account).await?
+    else {
+        // Not connected here, or no chat box answers it.
+        return Ok(());
+    };
+    let next = chat::channel_receive(
+        &auth.pool,
+        &chat::ChannelMessage {
+            tenant_id,
+            account_id,
+            widget_id,
+            channel: &m.platform,
+            sender: &m.sender,
+            sender_name: m.sender_name.as_deref(),
+            message_id: &m.message_id,
+            text: &m.text,
+        },
+    )
+    .await?;
+    if let Some(VisitorNext::Answer(prepared)) = next {
+        answer_and_store(auth, &prepared).await?;
+    }
+    Ok(())
 }
 
 struct Answered {

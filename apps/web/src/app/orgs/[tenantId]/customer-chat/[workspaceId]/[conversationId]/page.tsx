@@ -51,6 +51,8 @@ export default async function ConversationPage({ params }: { params: Params }) {
         <p className="text-text-muted text-sm break-words">
           {t(`status.${c.item.status}`)}
           {" · "}
+          {t(`channel.${c.item.channel}`)}
+          {" · "}
           {c.item.widget_name}
           {c.item.visitor_contact ? ` · ${c.item.visitor_contact}` : ""}
           {c.page_url ? ` · ${c.page_url}` : ""}
@@ -77,6 +79,17 @@ export default async function ConversationPage({ params }: { params: Params }) {
               <p className="text-sm break-words whitespace-pre-wrap">
                 {m.error_code ? t("answerFailed") : m.body}
               </p>
+              {m.delivery ? (
+                <span
+                  className={`text-xs ${m.delivery === "failed" ? "text-danger" : "text-text-muted"}`}
+                >
+                  {m.delivery === "failed"
+                    ? m.delivery_error === "outside_window"
+                      ? t("delivery.outside_window")
+                      : t("delivery.failed")
+                    : t(`delivery.${m.delivery}`)}
+                </span>
+              ) : null}
             </Card>
           </li>
         ))}

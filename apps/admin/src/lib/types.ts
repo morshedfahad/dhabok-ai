@@ -630,4 +630,7 @@ export interface SocialAppView {
 export interface SocialAppPage {
   apps: SocialAppView[];
   meta_redirect_uri: string;
+  /** For messages: the callback address and its verify token. */
+  meta_webhook_url: string;
+  meta_verify_token: string | null;
 }

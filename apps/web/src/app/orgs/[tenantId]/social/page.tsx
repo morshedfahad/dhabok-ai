@@ -339,7 +339,14 @@ export default async function SocialPage({
                       : ""}
                   </p>
                   {rights.publish ? (
-                    <AccountControls tenantId={tenantId} accountId={a.id} autoPost={a.auto_post} />
+                    <AccountControls
+                      tenantId={tenantId}
+                      accountId={a.id}
+                      autoPost={a.auto_post}
+                      platform={a.platform}
+                      chatWidgetId={a.chat_widget_id}
+                      chatBoxes={data.chat_boxes}
+                    />
                   ) : null}
                 </li>
               ))}

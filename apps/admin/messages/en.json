@@ -1183,13 +1183,17 @@
     "googleSignIn": "People may sign in with Google",
     "googleSignInHint": "Shows \"Continue with Google\" on the sign-in and sign-up pages. A Google account with the same verified email as an existing account signs in to that account. When sign-up is invitation-only, Google can't create new accounts without an invitation.",
     "metaTitle": "Facebook and Instagram (Meta app)",
-    "metaIntro": "Organizations connect their Facebook Pages and Instagram business accounts through this Meta app to post, read results and answer comments. Create the app at developers.facebook.com, add Facebook Login for Business, request pages_manage_posts, pages_read_engagement, pages_manage_engagement, pages_read_user_content, instagram_basic, instagram_content_publish and instagram_manage_comments, and pass Meta's app review.",
+    "metaIntro": "Organizations connect their Facebook Pages, Instagram business accounts and WhatsApp numbers through this Meta app to post, read results, answer comments and answer messages. Create the app at developers.facebook.com, add Facebook Login for Business, Messenger, Instagram and WhatsApp, request pages_manage_posts, pages_read_engagement, pages_manage_engagement, pages_read_user_content, pages_messaging, instagram_basic, instagram_content_publish, instagram_manage_comments, instagram_manage_messages, whatsapp_business_management and whatsapp_business_messaging, and pass Meta's app review.",
     "metaRedirect": "Redirect address",
     "metaRedirectHint": "Add this as a valid OAuth redirect URI in the Meta app's Facebook Login settings.",
     "metaAppId": "App ID",
     "metaSecret": "App secret",
     "metaEnabled": "Organizations may connect",
-    "metaEnabledHint": "Switch off to stop new connections; connected accounts keep working."
+    "metaEnabledHint": "Switch off to stop new connections; connected accounts keep working.",
+    "metaWebhook": "Webhook for messages",
+    "metaWebhookHint": "In the Meta app, add this callback address under Webhooks for Page, Instagram and WhatsApp Business Account, and subscribe to “messages”.",
+    "metaVerifyToken": "Verify token",
+    "metaVerifyTokenLater": "Shown after the app secret is saved."
   },
   "capabilities": {
     "title": "Capabilities",

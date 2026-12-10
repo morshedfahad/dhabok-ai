@@ -4,6 +4,7 @@
 //!
 //! Nothing here stores anything: the caller seals tokens and keeps posts.
 
+pub mod messaging;
 pub mod meta;
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub const PLATFORMS: &[&str] = &[
     "facebook",
     "instagram",
+    "whatsapp",
     "linkedin",
     "x",
     "youtube",
@@ -111,8 +113,21 @@ pub fn max_text(platform: &str) -> usize {
         "x" => 280,
         "youtube" => 5_000,
         "tiktok" => 2_200,
+        "whatsapp" => 4_096,
         _ => 2_000,
     }
+}
+
+/// Whether people can post to the platform's feed (WhatsApp is messages only).
+#[must_use]
+pub fn can_post(platform: &str) -> bool {
+    platform != "whatsapp"
+}
+
+/// Whether the platform's messages can come into the inbox.
+#[must_use]
+pub fn can_message(platform: &str) -> bool {
+    matches!(platform, "facebook" | "instagram" | "whatsapp")
 }
 
 /// Whether a platform can post text without a picture.
@@ -130,6 +145,8 @@ mod tests {
         assert_eq!(max_text("instagram"), 2_200);
         assert!(text_only_ok("facebook"));
         assert!(!text_only_ok("instagram"));
+        assert!(!can_post("whatsapp"));
+        assert!(can_message("whatsapp") && !can_message("x"));
         assert_eq!(SocialError::Reconnect.code(), "reconnect");
         assert!(SocialError::RateLimited.retryable());
         assert!(!SocialError::Permission.retryable());

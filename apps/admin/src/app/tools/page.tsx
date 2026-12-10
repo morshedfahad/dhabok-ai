@@ -73,6 +73,8 @@ export default async function ToolsPage() {
           <SocialAppForm
             app={meta}
             redirectUri={social.data.meta_redirect_uri}
+            webhookUrl={social.data.meta_webhook_url}
+            verifyToken={social.data.meta_verify_token}
             canManage={canManage}
           />
         </Card>

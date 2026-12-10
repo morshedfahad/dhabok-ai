@@ -10457,6 +10457,15 @@ async fn kotha_ko_talks_listens_draws_and_works() {
 
 /// The picture address Meta was asked to fetch last.
 static META_IMAGE_URL: Mutex<Option<String>> = Mutex::new(None);
+/// Messages the stand-in for Meta was asked to send: (account, recipient, text).
+static META_SENT: Mutex<Vec<(String, String, String)>> = Mutex::new(Vec::new());
+
+fn meta_sent() -> Vec<(String, String, String)> {
+    META_SENT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
 
 /// A stand-in for Meta's Graph API.
 async fn fake_meta() -> String {
@@ -10516,10 +10525,58 @@ async fn fake_meta() -> String {
                 "instagram_business_account": { "id": "ig1", "username": "shop" }
             }] }));
         }
+        let record = |account: &str, to: &str, text: &str| {
+            META_SENT
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((account.to_owned(), to.to_owned(), text.to_owned()));
+        };
+        if token == "long-user" {
+            return match (method.as_str(), path.as_str()) {
+                ("GET", "me/businesses") => ok(json!({ "data": [{ "id": "biz1",
+                    "owned_whatsapp_business_accounts": { "data": [{ "id": "waba1",
+                        "phone_numbers": { "data": [{ "id": "wa1",
+                            "display_phone_number": "+880 1711-000000", "verified_name": "Shop" }] } }] } }] })),
+                ("POST", "waba1/subscribed_apps") => ok(json!({ "success": true })),
+                ("POST", "wa1/messages") => {
+                    let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+                    assert_eq!(v["messaging_product"], "whatsapp");
+                    record(
+                        "wa1",
+                        v["to"].as_str().unwrap_or_default(),
+                        v["text"]["body"].as_str().unwrap_or_default(),
+                    );
+                    ok(json!({ "messages": [{ "id": "wamid.out" }] }))
+                }
+                _ => expired(),
+            };
+        }
         if token != "page-token" {
             return expired();
         }
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if method == Method::POST && path == "page1/subscribed_apps" {
+            return ok(json!({ "success": true }));
+        }
+        if method == Method::POST && path == "me/messages" {
+            let v: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let text = v["message"]["text"].as_str().unwrap_or_default();
+            if text.contains("LATE") {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(json!({ "error": { "code": 551, "message": "window" } })),
+                )
+                    .into_response();
+            }
+            record(
+                "page1",
+                v["recipient"]["id"].as_str().unwrap_or_default(),
+                text,
+            );
+            return ok(
+                json!({ "recipient_id": v["recipient"]["id"], "message_id": format!("mid.out{n}") }),
+            );
+        }
         let parts: Vec<&str> = path.split('/').collect();
         match (method.as_str(), parts.as_slice()) {
             ("POST", ["page1", "feed" | "photos"]) => {
@@ -10720,7 +10777,8 @@ async fn social_connects_posts_with_approval_publishes_and_replies() {
     );
     let (_, _, page) = h.send(get(&base, &alice)).await;
     let accounts = page["accounts"].as_array().cloned().unwrap_or_default();
-    assert_eq!(accounts.len(), 2, "{page}");
+    // The Page, its Instagram account, and the business's WhatsApp number.
+    assert_eq!(accounts.len(), 3, "{page}");
     let account = |platform: &str| {
         accounts
             .iter()
@@ -10730,6 +10788,15 @@ async fn social_connects_posts_with_approval_publishes_and_replies() {
     };
     let (fb, ig) = (account("facebook"), account("instagram"));
     assert!(accounts.iter().any(|a| a["name"] == "@shop"));
+    // WhatsApp takes messages only, no posts.
+    let (s, _, body) = h
+        .send(me(
+            "POST",
+            "/posts",
+            Some(json!({ "account_ids": [account("whatsapp")], "body": "Hello" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
 
     // Instagram needs a picture; only real pictures are kept.
     let (s, _, body) = h
@@ -10970,4 +11037,347 @@ async fn social_connects_posts_with_approval_publishes_and_replies() {
 
 fn urlencoding(raw: &str) -> String {
     url::form_urlencoded::byte_serialize(raw.as_bytes()).collect()
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn inbox_takes_messenger_and_whatsapp_messages() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Inbox Shop" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    for module in ["agents", "social"] {
+        let (s, _, b) = h
+            .send(admin(
+                "PUT",
+                &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+                None,
+            ))
+            .await;
+        assert!(s.is_success(), "{b}");
+    }
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(json!({
+                "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "gpt-5-mini",
+                "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+                "max_output_tokens": 4000,
+            })),
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let base = format!("/api/v1/tenants/{tenant}/workspaces/{}", id(&workspaces[0]));
+    let (s, _, agent) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/agents"),
+            Some(json!({ "name": "Helper", "instructions": "Help shop customers." })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{agent}");
+    let (s, _, widget) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/chat-widgets"),
+            Some(
+                json!({ "agent_id": id(&agent), "name": "Shop help", "greeting": "Hi!",
+                          "allowed_origins": [], "daily_credit_cap": 50.0 }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{widget}");
+
+    // Staff save the Meta app; Admin shows the webhook and its verify token.
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/social-apps/meta",
+            Some(json!({ "app_id": "meta-app-1", "app_secret": "meta-secret", "enabled": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (_, _, apps) = h.send(get("/api/v1/admin/social-apps", &staff)).await;
+    let verify = apps["meta_verify_token"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(verify, social::messaging::verify_token("meta-secret"));
+    assert!(
+        apps["meta_webhook_url"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with("/api/v1/webhooks/meta")
+    );
+    let check = |token: &str| {
+        Request::builder()
+            .uri(format!(
+                "/api/v1/webhooks/meta?hub.mode=subscribe&hub.verify_token={token}&hub.challenge=1158201444"
+            ))
+            .body(Body::empty())
+            .unwrap_or_default()
+    };
+    let (s, _, challenge) = h.send(check(&verify)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(challenge, json!(1_158_201_444));
+    let (s, _, _) = h.send(check("wrong-token-wrong-token-wrong-tok")).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // Alice connects the Page and the WhatsApp number.
+    let social_base = format!("/api/v1/tenants/{tenant}/social");
+    let (s, _, start) = h
+        .send(as_alice(
+            "POST",
+            &format!("{social_base}/connect/meta"),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{start}");
+    let state = url::Url::parse(start["url"].as_str().unwrap_or_default())
+        .ok()
+        .and_then(|u| {
+            u.query_pairs()
+                .find(|(k, _)| k == "state")
+                .map(|(_, v)| v.into_owned())
+        })
+        .unwrap_or_default();
+    let (_, headers, _) = h
+        .send(get(
+            &format!(
+                "/api/v1/connections/meta/callback?code=good&state={}",
+                urlencoding(&state)
+            ),
+            &alice,
+        ))
+        .await;
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap_or_default()
+            .ends_with("meta=connected")
+    );
+    let (_, _, page) = h.send(get(&social_base, &alice)).await;
+    assert_eq!(page["chat_boxes"][0]["name"], "Shop help", "{page}");
+    let account = |platform: &str| {
+        page["accounts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|a| a["platform"] == platform)
+            .map(id)
+            .unwrap_or_default()
+    };
+    let (fb, wa) = (account("facebook"), account("whatsapp"));
+    // Messages come in only once a chat box answers them.
+    let webhook = |body: &Value, secret: &str| {
+        let bytes = body.to_string().into_bytes();
+        Request::builder()
+            .method("POST")
+            .uri("/api/v1/webhooks/meta")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(
+                "x-hub-signature-256",
+                social::messaging::sign(secret, &bytes),
+            )
+            .body(Body::from(bytes))
+            .unwrap_or_default()
+    };
+    let messenger = |mid: &str, text: &str| {
+        json!({ "object": "page", "entry": [{ "id": "page1", "messaging": [
+            { "sender": { "id": "U77" }, "recipient": { "id": "page1" },
+              "message": { "mid": mid, "text": text } }] }] })
+    };
+    let inbox_path = format!("{base}/visitor-conversations");
+    let (s, _, _) = h
+        .send(webhook(&messenger("m0", "Before"), "meta-secret"))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        h.send(get(&inbox_path, &alice)).await.2["conversations"],
+        json!([])
+    );
+    let (s, _, b) = h
+        .send(as_alice(
+            "PATCH",
+            &format!("{social_base}/accounts/{fb}"),
+            Some(json!({ "chat_widget_id": Uuid::now_v7() })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    for account in [&fb, &wa] {
+        let (s, _, b) = h
+            .send(as_alice(
+                "PATCH",
+                &format!("{social_base}/accounts/{account}"),
+                Some(json!({ "chat_widget_id": id(&widget) })),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+    }
+
+    // Unsigned deliveries are refused; signed ones come in and are answered.
+    let (s, _, _) = h
+        .send(webhook(&messenger("m1", "Hi"), "not-the-secret"))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _, _) = h
+        .send(webhook(&messenger("m1", "Do you deliver?"), "meta-secret"))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let mut conversation = Value::Null;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let list = h.send(get(&inbox_path, &alice)).await.2;
+        if let Some(c) = list["conversations"].as_array().and_then(|c| c.first()) {
+            let (_, _, full) = h
+                .send(get(
+                    &format!("{base}/visitor-conversations/{}", id(c)),
+                    &alice,
+                ))
+                .await;
+            if full["messages"].as_array().map_or(0, Vec::len) == 2 {
+                conversation = full;
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        conversation["item"]["channel"], "facebook",
+        "{conversation}"
+    );
+    assert_eq!(conversation["messages"][0]["body"], "Do you deliver?");
+    assert_eq!(conversation["messages"][1]["author"], "agent");
+    assert_eq!(conversation["messages"][1]["delivery"], "pending");
+    // The same delivery again is stored once.
+    let (s, _, _) = h
+        .send(webhook(&messenger("m1", "Do you deliver?"), "meta-secret"))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // The worker sends the answer back through the Page.
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
+    let endpoints = social::meta::Endpoints {
+        graph: h.social_base.clone(),
+        dialog: format!("{}/dialog/oauth", h.social_base),
+    };
+    let env = dhabok_api::social_runner::SocialEnv {
+        pool: &h.pool,
+        secrets: &secrets,
+        http: &http,
+        meta: &endpoints,
+        public_url: ORIGIN,
+    };
+    assert_eq!(dhabok_api::social_runner::send_pass(env).await, 1);
+    assert_eq!(dhabok_api::social_runner::send_pass(env).await, 0);
+    assert!(
+        meta_sent()
+            .iter()
+            .any(|(a, to, text)| a == "page1" && to == "U77" && text.contains("DO YOU DELIVER?")),
+        "{:?}",
+        meta_sent()
+    );
+    let conv_path = format!(
+        "{base}/visitor-conversations/{}",
+        conversation["item"]["id"].as_str().unwrap_or_default()
+    );
+    let (_, _, full) = h.send(get(&conv_path, &alice)).await;
+    assert_eq!(full["messages"].as_array().map_or(0, Vec::len), 2, "{full}");
+    assert_eq!(full["messages"][1]["delivery"], "sent");
+
+    // A person's answer after the 24-hour window fails, and says why.
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{conv_path}/reply"),
+            Some(json!({ "body": "Sorry, LATE answer" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(dhabok_api::social_runner::send_pass(env).await, 1);
+    let (_, _, full) = h.send(get(&conv_path, &alice)).await;
+    assert_eq!(full["messages"][2]["delivery"], "failed", "{full}");
+    assert_eq!(full["messages"][2]["delivery_error"], "outside_window");
+
+    // WhatsApp: the person's name and number come along; a person answers.
+    let whatsapp = json!({ "object": "whatsapp_business_account", "entry": [{ "id": "waba1", "changes": [{
+        "field": "messages", "value": {
+            "metadata": { "phone_number_id": "wa1" },
+            "contacts": [{ "wa_id": "8801700000001", "profile": { "name": "Rahim" } }],
+            "messages": [{ "from": "8801700000001", "id": "wamid.in1", "type": "text",
+                           "text": { "body": "I want a person" } }] } }] }] });
+    let (s, _, _) = h.send(webhook(&whatsapp, "meta-secret")).await;
+    assert_eq!(s, StatusCode::OK);
+    let mut wa_item = Value::Null;
+    for _ in 0..50 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let list = h.send(get(&inbox_path, &alice)).await.2;
+        if let Some(c) = list["conversations"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|c| c["channel"] == "whatsapp")
+        {
+            wa_item = c.clone();
+            break;
+        }
+    }
+    assert_eq!(wa_item["visitor_name"], "Rahim", "{wa_item}");
+    assert_eq!(wa_item["visitor_contact"], "+8801700000001");
+    let (s, _, b) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/visitor-conversations/{}/reply", id(&wa_item)),
+            Some(json!({ "body": "Hello Rahim, this is Alice." })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    // The worker may also send the team member's earlier answer.
+    assert!(dhabok_api::social_runner::send_pass(env).await >= 1);
+    assert!(
+        meta_sent().iter().any(|(a, to, text)| a == "wa1"
+            && to == "8801700000001"
+            && text == "Hello Rahim, this is Alice."),
+        "{:?}",
+        meta_sent()
+    );
+    let (fb_count,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM visitor_messages WHERE external_id = 'm1'")
+            .fetch_one(&h.owner)
+            .await
+            .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(fb_count, 1);
+    h.drop().await;
 }

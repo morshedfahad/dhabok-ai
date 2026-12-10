@@ -15856,6 +15856,119 @@
           }
         }
       }
+    },
+    "/api/v1/webhooks/meta": {
+      "get": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "Meta confirms the messages webhook (Admin → Tools shows the token).",
+        "operationId": "meta_webhook_check",
+        "parameters": [
+          {
+            "name": "hub.mode",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "hub.verify_token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "hub.challenge",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "customer-chat"
+        ],
+        "summary": "Messages to connected Facebook Pages, Instagram accounts and WhatsApp\nnumbers. Only deliveries signed with the Meta app secret are read; each\nmessage goes to the inbox of the chat box chosen for its account, and\nthat chat box's team member answers (after the reply, in the background).",
+        "operationId": "meta_webhook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Received"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -15886,13 +15999,21 @@
       "AccountUpdate": {
         "type": "object",
         "description": "Changes an account's settings.",
-        "required": [
-          "auto_post"
-        ],
         "properties": {
           "auto_post": {
-            "type": "boolean",
-            "description": "Posts and replies go out without approval."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Posts and replies go out without approval (unchanged when left out)."
+          },
+          "chat_widget_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The chat box that answers its messages; `null` stops taking them in\n(unchanged when left out)."
           }
         }
       },
@@ -15911,6 +16032,14 @@
           "auto_post": {
             "type": "boolean",
             "description": "Posts and replies go out without approval."
+          },
+          "chat_widget_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The chat box that answers its messages (Facebook, Instagram, WhatsApp)."
           },
           "connected_by_name": {
             "type": [
@@ -17679,6 +17808,23 @@
           }
         }
       },
+      "ChatBoxRef": {
+        "type": "object",
+        "description": "A chat box that can answer an account's messages.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "ChatInput": {
         "type": "object",
         "description": "A message to an agent.",
@@ -19249,6 +19395,7 @@
         "description": "One conversation in the inbox list.",
         "required": [
           "id",
+          "channel",
           "widget_id",
           "widget_name",
           "status",
@@ -19256,6 +19403,10 @@
           "last_message_at"
         ],
         "properties": {
+          "channel": {
+            "type": "string",
+            "description": "Where it came from: `web`, `facebook`, `instagram` or `whatsapp`."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -23156,7 +23307,8 @@
         "description": "A social app, with the redirect address to register.",
         "required": [
           "apps",
-          "meta_redirect_uri"
+          "meta_redirect_uri",
+          "meta_webhook_url"
         ],
         "properties": {
           "apps": {
@@ -23168,6 +23320,17 @@
           "meta_redirect_uri": {
             "type": "string",
             "description": "The redirect URI to add to the Meta app."
+          },
+          "meta_verify_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The verify token for that webhook (once the app secret is saved)."
+          },
+          "meta_webhook_url": {
+            "type": "string",
+            "description": "The webhook (callback) address to add to the Meta app, for messages."
           }
         }
       },
@@ -23216,6 +23379,7 @@
         "required": [
           "rights",
           "accounts",
+          "chat_boxes",
           "waiting_posts",
           "waiting_replies"
         ],
@@ -23225,6 +23389,13 @@
             "items": {
               "$ref": "#/components/schemas/AccountView"
             }
+          },
+          "chat_boxes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatBoxRef"
+            },
+            "description": "Chat boxes (switched on) that can answer messages."
           },
           "rights": {
             "$ref": "#/components/schemas/SocialRights"
@@ -25008,6 +25179,20 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "delivery": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For answers to Facebook, Instagram or WhatsApp: `pending`, `sending`,\n`sent` or `failed` (inbox only)."
+          },
+          "delivery_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why sending failed, like `outside_window` (inbox only)."
           },
           "error_code": {
             "type": [

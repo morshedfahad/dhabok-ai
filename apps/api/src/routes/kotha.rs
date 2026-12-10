@@ -92,7 +92,7 @@ async fn situation(auth: &AuthState, actor: Uuid, tenant_id: Uuid) -> Result<Sit
         Ok(o) if o.rights.post => o
             .accounts
             .into_iter()
-            .filter(|a| a.status == "ok")
+            .filter(|a| a.status == "ok" && social::can_post(&a.platform))
             .map(|a| crate::kotha::SocialTarget {
                 id: a.id,
                 platform: a.platform,

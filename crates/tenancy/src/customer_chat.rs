@@ -124,6 +124,11 @@ pub struct VisitorMessage {
     pub author_name: Option<String>,
     pub body: String,
     pub error_code: Option<String>,
+    /// For answers to Facebook, Instagram or WhatsApp: `pending`, `sending`,
+    /// `sent` or `failed` (inbox only).
+    pub delivery: Option<String>,
+    /// Why sending failed, like `outside_window` (inbox only).
+    pub delivery_error: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -142,6 +147,8 @@ pub struct VisitorThread {
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct InboxItem {
     pub id: Uuid,
+    /// Where it came from: `web`, `facebook`, `instagram` or `whatsapp`.
+    pub channel: String,
     pub widget_id: Uuid,
     pub widget_name: String,
     pub status: String,
@@ -575,19 +582,39 @@ async fn find(pool: &PgPool, key: &str) -> Result<Found, TenancyError> {
         .fetch_one(pool)
         .await?;
     let tenant_id = tenant.ok_or(TenancyError::NotFound)?;
-    let mut tx = context::scoped(pool, Uuid::nil(), Some(tenant_id)).await?;
-    // The chat box needs the agents module.
+    let tx = context::scoped(pool, Uuid::nil(), Some(tenant_id)).await?;
+    found(tx, tenant_id, WidgetBy::Key(key)).await
+}
+
+enum WidgetBy<'a> {
+    Key(&'a str),
+    Id(Uuid),
+}
+
+/// The chat box inside its organization's transaction; it needs the agents
+/// module and must be switched on.
+async fn found(
+    mut tx: Transaction<'static, Postgres>,
+    tenant_id: Uuid,
+    by: WidgetBy<'_>,
+) -> Result<Found, TenancyError> {
     let enabled = crate::modules::enabled(&mut tx, tenant_id).await?;
     if !enabled.iter().any(|k| k == keys::AGENTS) {
         return Err(TenancyError::NotFound);
     }
+    let (key, id) = match by {
+        WidgetBy::Key(k) => (Some(k), None),
+        WidgetBy::Id(i) => (None, Some(i)),
+    };
     let row = sqlx::query(
         "SELECT id, workspace_id, agent_id, name, greeting, allowed_origins,
                 daily_credit_cap::float8 AS cap
-           FROM chat_widgets WHERE tenant_id = $1 AND public_key = $2 AND enabled",
+           FROM chat_widgets
+          WHERE tenant_id = $1 AND (public_key = $2 OR id = $3) AND enabled",
     )
     .bind(tenant_id)
     .bind(key)
+    .bind(id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(TenancyError::NotFound)?;
@@ -698,8 +725,10 @@ async fn messages(
     names: bool,
 ) -> Result<Vec<VisitorMessage>, sqlx::Error> {
     sqlx::query(
-        "SELECT m.id, m.author, u.display_name, m.body, m.error_code, m.created_at
+        "SELECT m.id, m.author, u.display_name, m.body, m.error_code, m.created_at,
+                o.status AS delivery, o.error_code AS delivery_error
            FROM visitor_messages m LEFT JOIN users u ON u.id = m.author_user
+           LEFT JOIN channel_outbox o ON o.tenant_id = m.tenant_id AND o.message_id = m.id
           WHERE m.tenant_id = $1 AND m.conversation_id = $2
           ORDER BY m.created_at, m.id",
     )
@@ -719,6 +748,12 @@ async fn messages(
             },
             body: r.try_get("body")?,
             error_code: r.try_get("error_code")?,
+            delivery: if names { r.try_get("delivery")? } else { None },
+            delivery_error: if names {
+                r.try_get("delivery_error")?
+            } else {
+                None
+            },
             created_at: r.try_get("created_at")?,
         })
     })
@@ -790,7 +825,153 @@ pub async fn visitor_send(
         .execute(&mut *f.tx)
         .await?;
     }
-    let wants_person = input.ask_person || status == "needs_person" || with_person;
+    after_message(
+        f,
+        conversation_id,
+        &status,
+        with_person,
+        input.ask_person,
+        body,
+    )
+    .await
+}
+
+/// A message to an organization's Facebook Page, Instagram account or
+/// WhatsApp number, from Meta's webhook (see `channel_account` for the
+/// organization, account and chat box). A repeated delivery is ignored.
+#[derive(Clone, Debug)]
+pub struct ChannelMessage<'a> {
+    pub tenant_id: Uuid,
+    pub account_id: Uuid,
+    pub widget_id: Uuid,
+    /// `facebook`, `instagram` or `whatsapp`.
+    pub channel: &'a str,
+    pub sender: &'a str,
+    pub sender_name: Option<&'a str>,
+    pub message_id: &'a str,
+    pub text: &'a str,
+}
+
+/// Which organization, account and chat box a platform account belongs to.
+///
+/// # Errors
+/// Database errors.
+pub async fn channel_account(
+    pool: &PgPool,
+    platform: &str,
+    external_id: &str,
+) -> Result<Option<(Uuid, Uuid, Option<Uuid>)>, TenancyError> {
+    Ok(sqlx::query_as("SELECT * FROM channel_account($1, $2)")
+        .bind(platform)
+        .bind(external_id)
+        .fetch_optional(pool)
+        .await?)
+}
+
+/// Stores a message that came from a platform, in the person's conversation
+/// (started on their first message), and goes on as for a website visitor.
+/// `Ok(None)` when it was already stored.
+///
+/// # Errors
+/// `NotFound` (chat box off or gone, no agents module); database errors.
+pub async fn channel_receive(
+    pool: &PgPool,
+    m: &ChannelMessage<'_>,
+) -> Result<Option<VisitorNext>, TenancyError> {
+    if !matches!(m.channel, "facebook" | "instagram" | "whatsapp") {
+        return Err(TenancyError::NotFound);
+    }
+    let mut tx = context::scoped(pool, Uuid::nil(), Some(m.tenant_id)).await?;
+    // An existing conversation keeps its chat box.
+    let existing: Option<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT id, widget_id FROM visitor_conversations
+          WHERE tenant_id = $1 AND social_account_id = $2 AND external_user = $3",
+    )
+    .bind(m.tenant_id)
+    .bind(m.account_id)
+    .bind(m.sender)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let widget_id = existing.map_or(m.widget_id, |e| e.1);
+    let mut f = found(tx, m.tenant_id, WidgetBy::Id(widget_id)).await?;
+    let conversation_id = if let Some((id, _)) = existing {
+        id
+    } else {
+        let id = Uuid::now_v7();
+        // Random; the person never needs it (they write through the platform).
+        let token = identity::token::generate();
+        let contact = (m.channel == "whatsapp").then(|| format!("+{}", m.sender));
+        sqlx::query(
+            "INSERT INTO visitor_conversations (id, tenant_id, workspace_id, widget_id, token_hash,
+                                                visitor_name, visitor_contact, channel,
+                                                social_account_id, external_user)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        )
+        .bind(id)
+        .bind(m.tenant_id)
+        .bind(f.workspace_id)
+        .bind(f.widget_id)
+        .bind(&token.hash)
+        .bind(clip(m.sender_name, 80))
+        .bind(clip(contact.as_deref(), 200))
+        .bind(m.channel)
+        .bind(m.account_id)
+        .bind(clip(Some(m.sender), 200))
+        .execute(&mut *f.tx)
+        .await?;
+        id
+    };
+    let (status, with_person): (String, bool) = sqlx::query_as(
+        "SELECT status, taken_over_by IS NOT NULL FROM visitor_conversations
+          WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(m.tenant_id)
+    .bind(conversation_id)
+    .fetch_one(&mut *f.tx)
+    .await?;
+    let body: String = m
+        .text
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .take(MESSAGE_MAX)
+        .collect();
+    let body = if body.trim().is_empty() {
+        "…".to_owned()
+    } else {
+        body.trim().to_owned()
+    };
+    let stored = sqlx::query(
+        "INSERT INTO visitor_messages (id, tenant_id, conversation_id, author, body, external_id)
+         VALUES ($1, $2, $3, 'visitor', $4, $5)
+         ON CONFLICT (tenant_id, external_id) WHERE external_id IS NOT NULL DO NOTHING",
+    )
+    .bind(Uuid::now_v7())
+    .bind(m.tenant_id)
+    .bind(conversation_id)
+    .bind(&body)
+    .bind(clip(Some(m.message_id), 200))
+    .execute(&mut *f.tx)
+    .await?
+    .rows_affected();
+    if stored == 0 {
+        f.tx.commit().await?;
+        return Ok(None);
+    }
+    Ok(Some(
+        after_message(f, conversation_id, &status, with_person, false, Some(body)).await?,
+    ))
+}
+
+/// After a visitor's message is stored: who answers.
+async fn after_message(
+    mut f: Found,
+    conversation_id: Uuid,
+    status: &str,
+    with_person: bool,
+    ask_person: bool,
+    body: Option<String>,
+) -> Result<VisitorNext, TenancyError> {
+    let wants_person = ask_person || status == "needs_person" || with_person;
     sqlx::query(
         "UPDATE visitor_conversations
             SET last_message_at = now(),
@@ -800,7 +981,7 @@ pub async fn visitor_send(
     )
     .bind(f.tenant_id)
     .bind(conversation_id)
-    .bind(input.ask_person || (status == "needs_person" && !with_person))
+    .bind(ask_person || (status == "needs_person" && !with_person))
     .execute(&mut *f.tx)
     .await?;
     let Some(question) = body.filter(|_| !wants_person) else {
@@ -887,6 +1068,28 @@ pub async fn visitor_send(
     })))
 }
 
+/// Queues an answer for the platform the conversation came from (nothing
+/// for website conversations; the visitor's page reads it).
+async fn send_back(
+    conn: &mut PgConnection,
+    tenant_id: Uuid,
+    conversation_id: Uuid,
+    message_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO channel_outbox (id, tenant_id, conversation_id, message_id)
+         SELECT $1, $2, $3, $4 FROM visitor_conversations
+          WHERE tenant_id = $2 AND id = $3 AND channel <> 'web'",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant_id)
+    .bind(conversation_id)
+    .bind(message_id)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
 async fn mark_waiting(
     conn: &mut PgConnection,
     tenant_id: Uuid,
@@ -943,6 +1146,16 @@ pub async fn visitor_finish(
     .bind(person || failed)
     .execute(&mut *tx)
     .await?;
+    if !failed {
+        let message_id: Uuid = row.try_get("id")?;
+        send_back(
+            &mut tx,
+            prepared.tenant_id,
+            prepared.conversation_id,
+            message_id,
+        )
+        .await?;
+    }
     if let Some(model_id) = reply.model_id {
         let usage_id = Uuid::now_v7();
         sqlx::query(
@@ -982,12 +1195,14 @@ pub async fn visitor_finish(
         author_name: None,
         body: row.try_get("body")?,
         error_code: row.try_get("error_code")?,
+        delivery: None,
+        delivery_error: None,
         created_at: row.try_get("created_at")?,
     })
 }
 
 const INBOX_SELECT: &str =
-    "SELECT c.id, c.widget_id, w.name AS widget_name, c.status, c.visitor_name,
+    "SELECT c.id, c.channel, c.widget_id, w.name AS widget_name, c.status, c.visitor_name,
         c.visitor_contact, u.display_name AS taken_over_by_name, c.taken_over_by, c.page_url,
         c.last_message_at,
         coalesce((SELECT left(m.body, 140) FROM visitor_messages m
@@ -1001,6 +1216,7 @@ const INBOX_SELECT: &str =
 fn inbox_item(r: &PgRow) -> Result<InboxItem, sqlx::Error> {
     Ok(InboxItem {
         id: r.try_get("id")?,
+        channel: r.try_get("channel")?,
         widget_id: r.try_get("widget_id")?,
         widget_name: r.try_get("widget_name")?,
         status: r.try_get("status")?,
@@ -1108,17 +1324,19 @@ pub async fn reply(
     if !access.can_in(Permission::AgentChat, workspace_id) {
         return Err(TenancyError::Forbidden);
     }
+    let message_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO visitor_messages (id, tenant_id, conversation_id, author, author_user, body)
          VALUES ($1, $2, $3, 'person', $4, $5)",
     )
-    .bind(Uuid::now_v7())
+    .bind(message_id)
     .bind(tenant_id)
     .bind(conversation_id)
     .bind(actor)
     .bind(&body)
     .execute(&mut *tx)
     .await?;
+    send_back(&mut tx, tenant_id, conversation_id, message_id).await?;
     sqlx::query(
         "UPDATE visitor_conversations
             SET taken_over_by = coalesce(taken_over_by, $3), status = 'open', last_message_at = now()
@@ -1213,6 +1431,87 @@ pub async fn act(
     let c = conversation(&mut tx, &access, tenant_id, workspace_id, conversation_id).await?;
     tx.commit().await?;
     Ok(c)
+}
+
+/// An answer to send to Facebook, Instagram or WhatsApp.
+#[derive(Clone, Debug)]
+pub struct DueAnswer {
+    pub outbox_id: Uuid,
+    pub tenant_id: Uuid,
+    /// The account it goes out from (gone: it fails).
+    pub account: Option<(String, String, Vec<u8>)>,
+    pub recipient: String,
+    pub body: String,
+    pub attempts: i32,
+}
+
+/// Claims one answer to send, with a lease of `lease_seconds`.
+///
+/// # Errors
+/// Database errors.
+pub async fn claim_answer(
+    pool: &PgPool,
+    lease_seconds: i32,
+) -> Result<Option<DueAnswer>, sqlx::Error> {
+    type Row = (
+        Uuid,
+        Uuid,
+        Option<Uuid>,
+        Option<String>,
+        Option<String>,
+        Option<Vec<u8>>,
+        Option<String>,
+        String,
+        i32,
+    );
+    let row: Option<Row> = sqlx::query_as("SELECT * FROM claim_channel_message($1)")
+        .bind(lease_seconds)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|r| DueAnswer {
+        outbox_id: r.0,
+        tenant_id: r.1,
+        account: match (r.3, r.4, r.5) {
+            (Some(platform), Some(external), Some(token)) => Some((platform, external, token)),
+            _ => None,
+        },
+        recipient: r.6.unwrap_or_default(),
+        body: r.7,
+        attempts: r.8,
+    }))
+}
+
+/// How sending an answer went.
+#[derive(Clone, Debug)]
+pub enum Sent<'a> {
+    Sent(&'a str),
+    Retry(&'a str),
+    Failed { code: &'a str, reconnect: bool },
+}
+
+/// Records how sending went.
+///
+/// # Errors
+/// Database errors.
+pub async fn finish_answer(
+    pool: &PgPool,
+    outbox_id: Uuid,
+    sent: &Sent<'_>,
+) -> Result<(), sqlx::Error> {
+    let (outcome, external, error, reconnect) = match sent {
+        Sent::Sent(id) => ("sent", Some(*id), None, false),
+        Sent::Retry(code) => ("retry", None, Some(*code), false),
+        Sent::Failed { code, reconnect } => ("failed", None, Some(*code), *reconnect),
+    };
+    sqlx::query("SELECT finish_channel_message($1, $2, $3, $4, $5)")
+        .bind(outbox_id)
+        .bind(outcome)
+        .bind(external)
+        .bind(error)
+        .bind(reconnect)
+        .execute(pool)
+        .await
+        .map(|_| ())
 }
 
 #[cfg(test)]

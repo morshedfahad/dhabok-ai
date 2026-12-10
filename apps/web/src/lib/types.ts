@@ -899,6 +899,9 @@ export interface VisitorMessage {
   author_name?: string | null;
   body: string;
   error_code?: string | null;
+  /** Answers to Facebook, Instagram or WhatsApp (inbox only). */
+  delivery?: "pending" | "sending" | "sent" | "failed" | null;
+  delivery_error?: string | null;
   created_at: string;
 }
 
@@ -910,6 +913,8 @@ export interface VisitorThread {
 
 export interface VisitorInboxItem {
   id: string;
+  /** Where it came from. */
+  channel: "web" | "facebook" | "instagram" | "whatsapp";
   widget_id: string;
   widget_name: string;
   status: VisitorThread["status"];

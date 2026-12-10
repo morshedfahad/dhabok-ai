@@ -324,7 +324,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         markets: markets::Endpoints::live(),
         social: social::meta::Endpoints::live(),
     });
-    let jobs: [(&'static str, Pass); 10] = [
+    let jobs: [(&'static str, Pass); 11] = [
         ("email", email_pass),
         ("alerts", alerts_pass),
         ("retention", retention_pass),
@@ -335,6 +335,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         ("price_alerts", price_alerts_pass),
         ("social_publish", social_publish_pass),
         ("social_sync", social_sync_pass),
+        ("inbox_send", inbox_send_pass),
     ];
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let mut running = tokio::task::JoinSet::new();
@@ -465,6 +466,19 @@ fn social_publish_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> 
             n => {
                 tracing::info!(posts = n, "social posts published or tried");
                 Duration::from_secs(2)
+            }
+        }
+    })
+}
+
+/// Sends answers to Facebook, Instagram and WhatsApp conversations.
+fn inbox_send_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        match dhabok_api::social_runner::send_pass(social_env(&s)).await {
+            0 => Duration::from_secs(3),
+            n => {
+                tracing::info!(answers = n, "inbox answers sent or tried");
+                Duration::from_millis(200)
             }
         }
     })
