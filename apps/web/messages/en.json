@@ -1367,5 +1367,11 @@
     "credits": "credits left",
     "recent": "Recent goals",
     "allGoals": "All goals"
+  },
+  "states": {
+    "loading": "Loading…",
+    "failed": "This page couldn't be shown. Please try again.",
+    "reference": "Reference: {id}",
+    "tryAgain": "Try again"
   }
 }
