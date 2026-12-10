@@ -223,3 +223,29 @@ pub async fn admin_update_alert(
     tx.commit().await.map_err(db_error)?;
     Ok(Json(saved))
 }
+
+/// How new accounts get on: sign-up to first result, and coming back.
+/// Needs `admin.monitoring.read`.
+#[utoipa::path(get, path = "/api/v1/admin/monitoring/growth", tag = "monitoring",
+    params(PeriodQuery),
+    responses((status = 200, body = admin::growth::GrowthFunnel),
+              (status = 403, description = DENIED, body = platform_core::ErrorEnvelope)))]
+pub async fn admin_growth(
+    State(state): State<AppState>,
+    staff: Staff,
+    Query(q): Query<PeriodQuery>,
+) -> Result<Json<admin::growth::GrowthFunnel>, ApiError> {
+    let mut conn = auth_state(&state)?
+        .admin_pool
+        .acquire()
+        .await
+        .map_err(db_error)?;
+    Ok(Json(
+        admin::growth::funnel(
+            &mut conn,
+            &staff.access,
+            admin::monitoring::clamp_days(q.days),
+        )
+        .await?,
+    ))
+}

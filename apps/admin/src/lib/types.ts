@@ -584,3 +584,16 @@ export interface SupportRequest {
   handled_at?: string | null;
   created_at: string;
 }
+
+/** New accounts in a period and how far they got (UX phase L). */
+export interface GrowthFunnel {
+  days: number;
+  signed_up: number;
+  verified: number;
+  in_organization: number;
+  has_team: number;
+  first_goal: number;
+  first_result: number;
+  came_back: number;
+  median_minutes_to_first_result?: number | null;
+}

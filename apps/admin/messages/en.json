@@ -1337,5 +1337,23 @@
     "money": "Money",
     "site": "Site",
     "activity": "Activity"
+  },
+  "growth": {
+    "title": "From sign-up to first result",
+    "intro": "Accounts created in the last {days} days and how far they got. Counted inside Dhabok, no names.",
+    "step": "Step",
+    "people": "Accounts",
+    "share": "Share of sign-ups",
+    "steps": {
+      "signed_up": "Signed up",
+      "verified": "Confirmed email",
+      "in_organization": "In an organization",
+      "has_team": "Has an AI team",
+      "first_goal": "Asked for a first goal",
+      "first_result": "Got a first result",
+      "came_back": "Came back another day"
+    },
+    "median": "Typical time to a first result: {minutes} minutes.",
+    "noResultYet": "No first results yet in this period."
   }
 }

@@ -9326,4 +9326,31 @@ async fn help_page_and_contact_form() {
         ))
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // Growth counts for staff: the two accounts made in this test.
+    let (s, _, g) = h
+        .send(admin(
+            "GET",
+            "/api/v1/admin/monitoring/growth?days=30",
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{g}");
+    assert_eq!(
+        (g["days"].as_i64(), g["signed_up"].as_i64()),
+        (Some(30), Some(2)),
+        "{g}"
+    );
+    assert_eq!(g["verified"], 2, "{g}");
+    assert!(g["median_minutes_to_first_result"].is_null(), "{g}");
+    let (s, _, _) = h
+        .send(authed(
+            "GET",
+            "/api/v1/admin/monitoring/growth",
+            None,
+            &alice,
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
 }

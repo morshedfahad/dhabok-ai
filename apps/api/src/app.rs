@@ -164,6 +164,7 @@ fn admin_router() -> Router<AppState> {
             get(connections::admin_get).put(connections::admin_update),
         )
         .route("/monitoring/summary", get(monitoring::admin_summary))
+        .route("/monitoring/growth", get(monitoring::admin_growth))
         .route("/monitoring/alerts", get(monitoring::admin_alerts))
         .route(
             "/monitoring/alerts/{kind}",

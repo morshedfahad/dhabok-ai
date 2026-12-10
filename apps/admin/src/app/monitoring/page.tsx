@@ -1,3 +1,4 @@
+import { GrowthFunnel as GrowthFunnelCard } from "@/components/monitoring/growth-funnel";
 import { Card, PageHeader } from "@dhabok/ui/card";
 import { ScrollRegion } from "@dhabok/ui/scroll-region";
 import type { Metadata } from "next";
@@ -8,7 +9,7 @@ import { LoadFailed, NoPermission } from "@/components/list-tools";
 import { PlatformAlertForm } from "@/components/monitoring/alert-form";
 import { can, P } from "@/lib/permissions";
 import { apiGet, requireStaff } from "@/lib/server-api";
-import type { PlatformAlerts, PlatformSummary } from "@/lib/types";
+import type { PlatformAlerts, PlatformSummary, GrowthFunnel } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -41,9 +42,10 @@ export default async function MonitoringPage({
   }
   const { days: rawDays } = await searchParams;
   const days = PERIODS.find((p) => String(p) === String(rawDays ?? "")) ?? 7;
-  const [summary, alerts] = await Promise.all([
+  const [summary, alerts, growth] = await Promise.all([
     apiGet<PlatformSummary>(`/admin/monitoring/summary?days=${days}`),
     apiGet<PlatformAlerts>("/admin/monitoring/alerts"),
+    apiGet<GrowthFunnel>(`/admin/monitoring/growth?days=${days}`),
   ]);
   if (!summary.ok || !alerts.ok) return <LoadFailed />;
   const format = await getFormatter();
@@ -84,6 +86,7 @@ export default async function MonitoringPage({
           </Link>
         ))}
       </nav>
+      {growth.ok ? <GrowthFunnelCard funnel={growth.data} /> : null}
 
       <section aria-labelledby="totals-title" className="flex flex-col gap-3">
         <h2 id="totals-title" className="sr-only">

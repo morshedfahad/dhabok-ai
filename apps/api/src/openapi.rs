@@ -194,6 +194,7 @@ use crate::routes::{
         monitoring::alerts,
         monitoring::update_alert,
         monitoring::admin_summary,
+        monitoring::admin_growth,
         monitoring::admin_alerts,
         monitoring::admin_update_alert,
         admin::me,
