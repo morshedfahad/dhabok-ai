@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isActive, P, visibleNav } from "./permissions";
+import { adminNav, isActive, P, visibleNav } from "./permissions";
 
 describe("admin menu", () => {
   it("shows only the sections the staff member's permissions allow", () => {
@@ -46,5 +46,18 @@ describe("admin menu", () => {
     expect(isActive("/", "/users")).toBe(false);
     expect(isActive("/users", "/users/abc")).toBe(true);
     expect(isActive("/users", "/usersx")).toBe(false);
+  });
+});
+
+describe("admin menu groups", () => {
+  it("keeps each group's sections together", () => {
+    const seen: string[] = [];
+    for (const item of adminNav) {
+      if (seen.at(-1) !== item.group) {
+        expect(seen, item.id).not.toContain(item.group);
+        seen.push(item.group);
+      }
+    }
+    expect(seen).toEqual(["start", "people", "features", "ai", "money", "site", "activity"]);
   });
 });
