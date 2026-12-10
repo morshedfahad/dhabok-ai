@@ -1,3 +1,4 @@
+import { MemberAvatar } from "@/components/agents/member-avatar";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
@@ -78,7 +79,10 @@ export default async function AgentPage({ params }: { params: Params }) {
         >
           {t("back")}
         </Link>
-        <h1 className="text-xl font-semibold break-words">{a.name}</h1>
+        <div className="flex items-center gap-3">
+          <MemberAvatar id={a.id} name={a.name} size="lg" />
+          <h1 className="text-xl font-semibold break-words">{a.name}</h1>
+        </div>
         <p className="text-text-muted text-sm">
           {t("versionLine", { version: a.version })}
           {" · "}

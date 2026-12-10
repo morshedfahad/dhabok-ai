@@ -1,3 +1,4 @@
+import { MemberAvatar } from "@/components/agents/member-avatar";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
@@ -321,8 +322,9 @@ export default async function ObjectivePage({ params }: { params: Params }) {
                     {task.agent_id ? (
                       <Link
                         href={`/orgs/${tenantId}/agents/${workspaceId}/${task.agent_id}`}
-                        className="text-primary underline-offset-4 hover:underline"
+                        className="text-primary inline-flex items-center gap-2 underline-offset-4 hover:underline"
                       >
+                        <MemberAvatar id={task.agent_id} name={task.agent_name ?? ""} size="sm" />
                         {task.agent_name}
                       </Link>
                     ) : (
