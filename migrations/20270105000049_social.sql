@@ -163,6 +163,7 @@ BEGIN
     RETURN NEW;
 END
 $$;
+REVOKE ALL ON FUNCTION social_posts_notify() FROM PUBLIC;
 CREATE TRIGGER social_posts_notify AFTER INSERT OR UPDATE OF status ON social_posts
     FOR EACH ROW EXECUTE FUNCTION social_posts_notify();
 

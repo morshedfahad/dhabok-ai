@@ -634,7 +634,17 @@
     "reference": "Reference ID: {id}",
     "sign_up_closed": "New accounts can only be created from an invitation. Open the invitation link you were sent.",
     "module_not_enabled": "Your organization doesn't have this module.",
-    "insufficient_credits": "Your organization has no credits left. Ask the platform team to add more."
+    "insufficient_credits": "Your organization has no credits left. Ask the platform team to add more.",
+    "moduleMissing": {
+      "agents": "This needs the Agents module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
+      "knowledge": "This needs the Knowledge module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
+      "workflows": "This needs the Workflows module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
+      "tools": "This needs the Tools and connections module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
+      "monitoring": "This needs the Monitoring module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
+      "workforce": "This needs the AI Workforce module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
+      "markets": "This needs the Markets module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
+      "social": "This needs the Social media module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on."
+    }
   },
   "fieldErrors": {
     "invalid": "This value isn't valid.",

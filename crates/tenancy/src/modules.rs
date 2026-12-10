@@ -34,19 +34,24 @@ pub mod keys {
 pub type Localized = BTreeMap<String, String>;
 
 /// Enabled modules of one organization, sorted. Runs inside a transaction
-/// scoped to that organization.
+/// scoped to that organization. AI Workforce brings Agents with it.
 ///
 /// # Errors
 /// Returns a database error.
 pub async fn enabled(conn: &mut PgConnection, tenant_id: Uuid) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT m.key FROM modules m
+        "WITH given AS (
+             SELECT tm.module_key AS key FROM tenant_modules tm WHERE tm.tenant_id = $1
+             UNION
+             SELECT bm.module_key FROM tenant_bundles tb
+               JOIN bundle_modules bm ON bm.bundle_id = tb.bundle_id
+              WHERE tb.tenant_id = $1)
+         SELECT m.key FROM modules m
           WHERE m.shipped AND m.available
-            AND (EXISTS (SELECT 1 FROM tenant_modules tm
-                          WHERE tm.tenant_id = $1 AND tm.module_key = m.key)
-                 OR EXISTS (SELECT 1 FROM tenant_bundles tb
-                              JOIN bundle_modules bm ON bm.bundle_id = tb.bundle_id
-                             WHERE tb.tenant_id = $1 AND bm.module_key = m.key))
+            AND (m.key IN (SELECT key FROM given)
+                 -- The AI Workforce builds its team from agents, so it
+                 -- brings the Agents module with it.
+                 OR (m.key = 'agents' AND 'workforce' IN (SELECT key FROM given)))
           ORDER BY m.sort_order, m.key",
     )
     .bind(tenant_id)
@@ -172,6 +177,12 @@ pub async fn list(
             direct: is_direct,
             key,
         });
+    }
+    // AI Workforce brings Agents with it (as in [`enabled`]).
+    if modules.iter().any(|m| m.key == "workforce" && m.enabled) {
+        for m in modules.iter_mut().filter(|m| m.key == "agents") {
+            m.enabled = true;
+        }
     }
     Ok(TenantModules { bundles, modules })
 }
