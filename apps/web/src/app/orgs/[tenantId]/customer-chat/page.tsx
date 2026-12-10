@@ -5,6 +5,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
+import { PlatformIcon } from "@/components/social/platform-icon";
 import { WidgetForm, embedCode } from "@/components/customer-chat/widget-form";
 import { apiGet, loadForPage } from "@/lib/server-api";
 import type { AgentList, VisitorInbox, WidgetList, WorkspaceView } from "@/lib/types";
@@ -66,6 +67,15 @@ export default async function CustomerChatPage({
         </Link>
         <h1 className="text-xl font-semibold">{t("title")}</h1>
         <p className="text-text-muted max-w-prose">{t("intro")}</p>
+        <p className="text-text-muted max-w-prose text-sm">
+          {t("channelsIntro")}{" "}
+          <Link
+            href={`/orgs/${tenantId}/social?tab=accounts`}
+            className="text-primary underline-offset-4 hover:underline"
+          >
+            {t("channelsLink")}
+          </Link>
+        </p>
       </div>
       {!workspaces.ok ? (
         <Alert tone="danger">{te("generic")}</Alert>
@@ -100,12 +110,15 @@ export default async function CustomerChatPage({
                       <li key={c.id}>
                         <Card className="flex flex-col gap-1">
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <Link
-                              href={`${here}/${workspace.id}/${c.id}`}
-                              className="font-semibold break-words underline-offset-4 hover:underline"
-                            >
-                              {c.visitor_name ?? t("visitor")}
-                            </Link>
+                            <span className="flex min-w-0 items-center gap-2">
+                              <PlatformIcon platform={c.channel} />
+                              <Link
+                                href={`${here}/${workspace.id}/${c.id}`}
+                                className="font-semibold break-words underline-offset-4 hover:underline"
+                              >
+                                {c.visitor_name ?? t("visitor")}
+                              </Link>
+                            </span>
                             <span
                               className={`rounded-ui px-2 py-0.5 text-sm ${c.status === "needs_person" ? "bg-danger-bg text-danger" : c.status === "solved" ? "bg-success-bg text-success" : "bg-surface-muted"}`}
                             >
@@ -114,6 +127,8 @@ export default async function CustomerChatPage({
                           </div>
                           <p className="text-text-muted text-sm break-words">{c.preview}</p>
                           <p className="text-text-muted text-xs">
+                            {t(`channel.${c.channel}`)}
+                            {" · "}
                             {c.widget_name}
                             {" · "}
                             {format.dateTime(new Date(c.last_message_at), {

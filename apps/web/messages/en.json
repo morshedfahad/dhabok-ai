@@ -1370,7 +1370,22 @@
       "hand_back": "Hand back to the team member",
       "solve": "Mark solved",
       "reopen": "Reopen"
-    }
+    },
+    "channelsIntro": "Messages to your Facebook Page, Instagram and WhatsApp come here too, once you choose a chat box for them on the Social media page.",
+    "channel": {
+      "web": "Website",
+      "facebook": "Facebook Messenger",
+      "instagram": "Instagram",
+      "whatsapp": "WhatsApp"
+    },
+    "delivery": {
+      "pending": "Waiting to send",
+      "sending": "Sending…",
+      "sent": "Sent",
+      "failed": "Couldn't send",
+      "outside_window": "Couldn't send: they last wrote more than 24 hours ago. The app only allows answers within 24 hours."
+    },
+    "channelsLink": "Choose chat boxes for your accounts"
   },
   "visitorChat": {
     "title": "Chat",
@@ -1879,7 +1894,8 @@
         "linkedin": "LinkedIn",
         "x": "X",
         "youtube": "YouTube",
-        "tiktok": "TikTok"
+        "tiktok": "TikTok",
+        "whatsapp": "WhatsApp"
       },
       "connectedBy": "connected by {name}",
       "metaNotReady": "Connecting Facebook and Instagram isn't set up on Dhabok yet.",
@@ -1893,7 +1909,11 @@
       "autoPostOff": "Posts and replies wait for approval.",
       "remove": "Remove account",
       "removeSure": "Yes, remove it and its posts",
-      "keep": "Keep it"
+      "keep": "Keep it",
+      "answeredBy": "Answer messages with",
+      "answeredByNone": "Don't take messages in",
+      "answeredByHint": "Messages come to Customer chat; this chat box's team member answers, and you can take over.",
+      "answeredByNeedBox": "Create a chat box in Customer chat first; it answers these messages."
     }
   }
 }

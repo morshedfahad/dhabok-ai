@@ -3,7 +3,8 @@
 //! Connecting: an organization owner consents with Facebook Login; the code
 //! becomes a long-lived user token, which lists the Pages they manage with a
 //! Page token each (these don't expire) and any Instagram business account
-//! linked to a Page (it uses the Page's token).
+//! linked to a Page (it uses the Page's token), and WhatsApp numbers of
+//! the businesses they manage (these use the user token).
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -11,7 +12,7 @@ use serde_json::Value;
 use crate::{Comment, FoundAccount, Metrics, Published, SocialError};
 
 /// Permissions asked for at consent.
-pub const SCOPES: &str = "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement,pages_read_user_content,instagram_basic,instagram_content_publish,instagram_manage_comments,business_management";
+pub const SCOPES: &str = "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_engagement,pages_read_user_content,instagram_basic,instagram_content_publish,instagram_manage_comments,business_management,pages_messaging,instagram_manage_messages,whatsapp_business_management,whatsapp_business_messaging";
 
 /// Where Meta is reached (tests point these at a stand-in).
 #[derive(Debug, Clone)]
@@ -196,6 +197,14 @@ pub async fn accounts(
                 token: token.clone(),
             });
         }
+        // Messages to the Page (and its Instagram) come to Dhabok's webhook.
+        subscribe(
+            http,
+            &format!("{}/{id}/subscribed_apps", ep.graph),
+            &token,
+            true,
+        )
+        .await;
         out.push(FoundAccount {
             platform: "facebook".to_owned(),
             external_id: id,
@@ -203,7 +212,144 @@ pub async fn accounts(
             token,
         });
     }
+    out.extend(whatsapp_numbers(http, ep, user_token).await);
     Ok(out)
+}
+
+/// Asks the platform to send this account's messages to the webhook. Best
+/// effort: without it, messages just don't arrive (owners reconnect).
+async fn subscribe(http: &reqwest::Client, url: &str, token: &str, page: bool) {
+    let form: &[(&str, &str)] = if page {
+        &[("subscribed_fields", "messages")]
+    } else {
+        &[]
+    };
+    if let Err(e) = post(http, url, token, form).await {
+        tracing::warn!(error = %e, "subscribing to messages failed");
+    }
+}
+
+/// WhatsApp numbers of the businesses the person manages (none when the
+/// permission wasn't given).
+async fn whatsapp_numbers(
+    http: &reqwest::Client,
+    ep: &Endpoints,
+    user_token: &str,
+) -> Vec<FoundAccount> {
+    let url = format!(
+        "{}/me/businesses?fields=owned_whatsapp_business_accounts%7Bid,phone_numbers%7Bid,display_phone_number,verified_name%7D%7D&limit=50",
+        ep.graph
+    );
+    let Ok(v) = get(http, &url, user_token).await else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let list = |v: &Value, key: &str| -> Vec<Value> {
+        v.get(key)
+            .and_then(|x| x.get("data"))
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    for business in v
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        for waba in list(business, "owned_whatsapp_business_accounts") {
+            let Some(waba_id) = text(&waba, "id") else {
+                continue;
+            };
+            subscribe(
+                http,
+                &format!("{}/{waba_id}/subscribed_apps", ep.graph),
+                user_token,
+                false,
+            )
+            .await;
+            for number in list(&waba, "phone_numbers") {
+                let Some(id) = text(&number, "id") else {
+                    continue;
+                };
+                let shown = text(&number, "display_phone_number").unwrap_or_else(|| id.clone());
+                let name = match text(&number, "verified_name") {
+                    Some(n) => format!("{n} ({shown})"),
+                    None => shown,
+                };
+                out.push(FoundAccount {
+                    platform: "whatsapp".to_owned(),
+                    external_id: id,
+                    name,
+                    token: user_token.to_owned(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Sends a text message to someone who wrote to the account: a Facebook
+/// Page or Instagram account (`recipient` is their id there), or a WhatsApp
+/// number (`recipient` is their phone number). Returns the message id.
+///
+/// # Errors
+/// See [`SocialError`]; `Rejected("outside_window")` when the person last
+/// wrote more than 24 hours ago (the platforms then refuse free text).
+pub async fn send_message(
+    http: &reqwest::Client,
+    ep: &Endpoints,
+    (platform, account): (&str, &str),
+    token: &str,
+    recipient: &str,
+    body: &str,
+) -> Result<String, SocialError> {
+    let (url, payload) = if platform == "whatsapp" {
+        (
+            format!("{}/{account}/messages", ep.graph),
+            serde_json::json!({
+                "messaging_product": "whatsapp",
+                "to": recipient,
+                "type": "text",
+                "text": { "body": body },
+            }),
+        )
+    } else {
+        (
+            format!("{}/me/messages", ep.graph),
+            serde_json::json!({
+                "recipient": { "id": recipient },
+                "messaging_type": "RESPONSE",
+                "message": { "text": body },
+            }),
+        )
+    };
+    let v = read(
+        http.post(&url)
+            .bearer_auth(token)
+            .json(&payload)
+            .send()
+            .await,
+    )
+    .await
+    .map_err(|e| match e {
+        // Messenger 551 and WhatsApp 131047: the 24-hour window closed.
+        SocialError::Rejected(c) if c == "551" || c == "131047" => {
+            SocialError::Rejected("outside_window".to_owned())
+        }
+        other => other,
+    })?;
+    v.get("message_id")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            v.get("messages")
+                .and_then(Value::as_array)
+                .and_then(|m| m.first())
+                .and_then(|m| m.get("id"))
+                .and_then(Value::as_str)
+        })
+        .map(str::to_owned)
+        .ok_or(SocialError::BadResponse)
 }
 
 /// Publishes a post. `image_url` must be reachable by Meta; Instagram needs one.

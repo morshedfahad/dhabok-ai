@@ -1078,6 +1078,10 @@ pub struct SocialAppPage {
     pub apps: Vec<SocialAppView>,
     /// The redirect URI to add to the Meta app.
     pub meta_redirect_uri: String,
+    /// The webhook (callback) address to add to the Meta app, for messages.
+    pub meta_webhook_url: String,
+    /// The verify token for that webhook (once the app secret is saved).
+    pub meta_verify_token: Option<String>,
 }
 
 /// The platform's social media apps. Staff with `admin.ai.read`.
@@ -1090,9 +1094,15 @@ pub async fn admin_apps(
     let auth = auth_state(&state)?;
     let mut conn = auth.admin_pool.acquire().await.map_err(db_error)?;
     let apps = admin::social::list(&mut conn, &staff.access).await?;
+    let secret = admin::social::app_secret(&mut conn, &auth.secrets, "meta").await?;
     Ok(Json(SocialAppPage {
         apps,
         meta_redirect_uri: meta_redirect(auth),
+        meta_webhook_url: format!(
+            "{}/api/v1/webhooks/meta",
+            auth.public_url.trim_end_matches('/')
+        ),
+        meta_verify_token: secret.as_deref().map(social::messaging::verify_token),
     }))
 }
 

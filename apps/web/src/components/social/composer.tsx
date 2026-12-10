@@ -15,6 +15,7 @@ import {
   knownReason,
   localToIso,
   minLocal,
+  canPost,
   needsPicture,
   textLimit,
   type ModelChoice,
@@ -61,7 +62,7 @@ export function Composer({
   const explain = useSocialError();
   const id = useId();
   const fileRef = useRef<HTMLInputElement>(null);
-  const usable = accounts.filter((a) => a.status === "ok");
+  const usable = accounts.filter((a) => a.status === "ok" && canPost(a.platform));
   const [chosen, setChosen] = useState<string[]>(usable.slice(0, 1).map((a) => a.id));
   const [body, setBody] = useState("");
   const [mediaId, setMediaId] = useState<string | null>(null);

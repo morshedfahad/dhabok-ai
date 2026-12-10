@@ -157,6 +157,10 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/public/chat/{key}/conversations/{conversation_id}/messages",
             post(customer_chat::send),
         )
+        .route(
+            "/api/v1/webhooks/meta",
+            get(customer_chat::meta_webhook_check).post(customer_chat::meta_webhook),
+        )
         .route("/api/v1/site/logo/{variant}", get(site::logo))
         .nest("/api/v1/auth", auth_router())
         .merge(tenancy_router())

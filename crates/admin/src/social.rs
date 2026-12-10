@@ -169,6 +169,8 @@ pub async fn update(
 /// A switched-on app with its secret opened: (app id, secret). `None` when
 /// it isn't set up or is off.
 ///
+/// See also [`app_secret`], which ignores the switch.
+///
 /// # Errors
 /// Database errors.
 pub async fn runtime(
@@ -187,4 +189,24 @@ pub async fn runtime(
         .ok()
         .and_then(|b| String::from_utf8(b).ok())
         .map(|secret| (app_id, secret)))
+}
+
+/// The app's secret even while it is switched off (to check webhook
+/// deliveries and show the verify token); `None` when none is saved.
+///
+/// # Errors
+/// Database errors.
+pub async fn app_secret(
+    conn: &mut PgConnection,
+    secrets: &SecretBox,
+    provider: &str,
+) -> Result<Option<String>, AdminError> {
+    let Some((_, sealed, _)) = read(conn, provider).await? else {
+        return Ok(None);
+    };
+    Ok(secrets
+        .open(&sealed, &context(provider))
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .filter(|s| !s.is_empty()))
 }

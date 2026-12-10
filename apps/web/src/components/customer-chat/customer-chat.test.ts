@@ -37,6 +37,7 @@ describe("visitor sessions", () => {
 describe("inbox actions", () => {
   const item = {
     id: "c",
+    channel: "web",
     widget_id: "w",
     widget_name: "Help",
     preview: "",

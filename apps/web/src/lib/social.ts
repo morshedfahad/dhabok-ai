@@ -12,8 +12,25 @@ export interface SocialAccount {
   name: string;
   status: "ok" | "reconnect";
   auto_post: boolean;
+  /** The chat box that answers its messages. */
+  chat_widget_id: string | null;
   connected_by_name: string | null;
   created_at: string;
+}
+
+export interface ChatBox {
+  id: string;
+  name: string;
+}
+
+/** WhatsApp takes messages only; the others can be posted to. */
+export function canPost(platform: string): boolean {
+  return platform !== "whatsapp";
+}
+
+/** Platforms whose messages can come into the inbox. */
+export function canMessage(platform: string): boolean {
+  return platform === "facebook" || platform === "instagram" || platform === "whatsapp";
 }
 
 export interface ModelChoice {
@@ -24,6 +41,7 @@ export interface ModelChoice {
 export interface SocialPageData {
   rights: SocialRights;
   accounts: SocialAccount[];
+  chat_boxes: ChatBox[];
   waiting_posts: number;
   waiting_replies: number;
   meta_available: boolean;

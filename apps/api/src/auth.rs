@@ -165,8 +165,12 @@ pub async fn require_allowed_origin(
 ) -> Response {
     let safe = matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     // Payment providers call back from their own sites, with no session;
-    // those routes check every payment with the provider itself.
-    if safe || req.uri().path().starts_with("/api/v1/payments/callbacks/") {
+    // those routes check every payment with the provider itself. Webhooks
+    // check the sender's signature.
+    if safe
+        || req.uri().path().starts_with("/api/v1/payments/callbacks/")
+        || req.uri().path().starts_with("/api/v1/webhooks/")
+    {
         return next.run(req).await;
     }
     let Some(auth) = state.auth.as_ref() else {

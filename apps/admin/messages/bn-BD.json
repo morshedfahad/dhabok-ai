@@ -1183,13 +1183,17 @@
     "googleSignIn": "মানুষ গুগল দিয়ে সাইন ইন করতে পারবে",
     "googleSignInHint": "সাইন-ইন ও সাইন-আপ পাতায় \"Google দিয়ে চালিয়ে যান\" দেখায়। কোনো বিদ্যমান অ্যাকাউন্টের একই যাচাই করা ইমেইলের গুগল অ্যাকাউন্ট সেই অ্যাকাউন্টেই সাইন ইন করে। সাইন-আপ শুধু আমন্ত্রণে হলে, আমন্ত্রণ ছাড়া গুগল নতুন অ্যাকাউন্ট খুলতে পারে না।",
     "metaTitle": "ফেসবুক ও ইনস্টাগ্রাম (মেটা অ্যাপ)",
-    "metaIntro": "প্রতিষ্ঠানগুলো এই মেটা অ্যাপের মাধ্যমে তাদের ফেসবুক পেজ ও ইনস্টাগ্রাম বিজনেস অ্যাকাউন্ট যুক্ত করে পোস্ট করে, ফলাফল দেখে ও মন্তব্যের উত্তর দেয়। developers.facebook.com-এ অ্যাপ তৈরি করুন, Facebook Login for Business যোগ করুন, pages_manage_posts, pages_read_engagement, pages_manage_engagement, pages_read_user_content, instagram_basic, instagram_content_publish ও instagram_manage_comments চেয়ে মেটার অ্যাপ রিভিউ পাস করুন।",
+    "metaIntro": "প্রতিষ্ঠানগুলো এই মেটা অ্যাপের মাধ্যমে তাদের ফেসবুক পেজ, ইনস্টাগ্রাম বিজনেস অ্যাকাউন্ট ও হোয়াটসঅ্যাপ নম্বর যুক্ত করে পোস্ট দেয়, ফলাফল দেখে, কমেন্ট ও মেসেজের উত্তর দেয়। developers.facebook.com-এ অ্যাপ তৈরি করুন, Facebook Login for Business, Messenger, Instagram ও WhatsApp যোগ করুন, pages_manage_posts, pages_read_engagement, pages_manage_engagement, pages_read_user_content, pages_messaging, instagram_basic, instagram_content_publish, instagram_manage_comments, instagram_manage_messages, whatsapp_business_management ও whatsapp_business_messaging চান, এবং মেটার অ্যাপ রিভিউ পার হন।",
     "metaRedirect": "রিডাইরেক্ট ঠিকানা",
     "metaRedirectHint": "মেটা অ্যাপের Facebook Login সেটিংসে এটি বৈধ OAuth রিডাইরেক্ট URI হিসেবে যোগ করুন।",
     "metaAppId": "অ্যাপ আইডি",
     "metaSecret": "অ্যাপ সিক্রেট",
     "metaEnabled": "প্রতিষ্ঠানগুলো যুক্ত করতে পারবে",
-    "metaEnabledHint": "বন্ধ করলে নতুন সংযোগ বন্ধ হবে; যুক্ত অ্যাকাউন্ট চলতে থাকবে।"
+    "metaEnabledHint": "বন্ধ করলে নতুন সংযোগ বন্ধ হবে; যুক্ত অ্যাকাউন্ট চলতে থাকবে।",
+    "metaWebhook": "মেসেজের ওয়েবহুক",
+    "metaWebhookHint": "মেটা অ্যাপে Webhooks অংশে Page, Instagram ও WhatsApp Business Account-এর জন্য এই কলব্যাক ঠিকানা যোগ করুন এবং “messages” সাবস্ক্রাইব করুন।",
+    "metaVerifyToken": "ভেরিফাই টোকেন",
+    "metaVerifyTokenLater": "অ্যাপ সিক্রেট সেভ করার পর দেখা যাবে।"
   },
   "capabilities": {
     "title": "সক্ষমতা",

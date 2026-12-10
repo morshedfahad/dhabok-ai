@@ -68,6 +68,64 @@ fn open_token(
         .and_then(|b| String::from_utf8(b).ok())
 }
 
+/// Sends up to a few answers to Facebook, Instagram and WhatsApp
+/// conversations; returns how many were tried.
+pub async fn send_pass(env: SocialEnv<'_>) -> usize {
+    use tenancy::customer_chat::{Sent, claim_answer, finish_answer};
+    let mut tried = 0;
+    while tried < PER_PASS * 4 {
+        let due = match claim_answer(env.pool, 60).await {
+            Ok(Some(d)) => d,
+            Ok(None) => break,
+            Err(e) => {
+                tracing::warn!(error = %e, "claiming an answer to send failed");
+                break;
+            }
+        };
+        tried += 1;
+        let outcome = match &due.account {
+            None => Err(SocialError::Rejected("account_removed".to_owned())),
+            Some((platform, external, sealed)) => {
+                match open_token(env, due.tenant_id, platform, external, sealed) {
+                    None => Err(SocialError::Reconnect),
+                    Some(token) => {
+                        social::meta::send_message(
+                            env.http,
+                            env.meta,
+                            (platform, external),
+                            &token,
+                            &due.recipient,
+                            &due.body,
+                        )
+                        .await
+                    }
+                }
+            }
+        };
+        let code;
+        let record = match &outcome {
+            Ok(id) => Sent::Sent(id),
+            Err(e) if e.retryable() && due.attempts < 5 => Sent::Retry(e.code()),
+            Err(e) => {
+                code = match e {
+                    SocialError::Rejected(c) if c == "outside_window" || c == "account_removed" => {
+                        c.as_str()
+                    }
+                    other => other.code(),
+                };
+                Sent::Failed {
+                    code,
+                    reconnect: *e == SocialError::Reconnect,
+                }
+            }
+        };
+        if let Err(e) = finish_answer(env.pool, due.outbox_id, &record).await {
+            tracing::error!(error = %e, outbox = %due.outbox_id, "recording a sent answer failed");
+        }
+    }
+    tried
+}
+
 /// Publishes up to a few due posts; returns how many were tried.
 pub async fn publish_pass(env: SocialEnv<'_>) -> usize {
     let mut tried = 0;

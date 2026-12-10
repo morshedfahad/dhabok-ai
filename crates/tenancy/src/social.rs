@@ -73,9 +73,18 @@ pub struct AccountView {
     pub status: String,
     /// Posts and replies go out without approval.
     pub auto_post: bool,
+    /// The chat box that answers its messages (Facebook, Instagram, WhatsApp).
+    pub chat_widget_id: Option<Uuid>,
     pub connected_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+}
+
+/// A chat box that can answer an account's messages.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ChatBoxRef {
+    pub id: Uuid,
+    pub name: String,
 }
 
 /// The Social page's top.
@@ -83,6 +92,8 @@ pub struct AccountView {
 pub struct SocialOverview {
     pub rights: SocialRights,
     pub accounts: Vec<AccountView>,
+    /// Chat boxes (switched on) that can answer messages.
+    pub chat_boxes: Vec<ChatBoxRef>,
     /// Posts and replies waiting for approval.
     pub waiting_posts: i64,
     pub waiting_replies: i64,
@@ -92,7 +103,8 @@ async fn accounts(
     tx: &mut Transaction<'static, Postgres>,
 ) -> Result<Vec<AccountView>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT a.id, a.platform, a.name, a.status, a.auto_post, u.display_name, a.created_at
+        "SELECT a.id, a.platform, a.name, a.status, a.auto_post, u.display_name, a.created_at,
+                a.chat_widget_id
            FROM social_accounts a LEFT JOIN users u ON u.id = a.connected_by
           ORDER BY a.platform, a.name",
     )
@@ -106,6 +118,7 @@ async fn accounts(
                 name: r.try_get(2)?,
                 status: r.try_get(3)?,
                 auto_post: r.try_get(4)?,
+                chat_widget_id: r.try_get(7)?,
                 connected_by_name: r.try_get(5)?,
                 created_at: r.try_get(6)?,
             })
@@ -124,6 +137,14 @@ pub async fn overview(
 ) -> Result<SocialOverview, TenancyError> {
     let (mut tx, rights) = open(pool, actor, tenant_id).await?;
     let accounts = accounts(&mut tx).await?;
+    let chat_boxes = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, name FROM chat_widgets WHERE enabled ORDER BY name",
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .map(|(id, name)| ChatBoxRef { id, name })
+    .collect();
     let (waiting_posts, waiting_replies): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM social_posts WHERE status = 'pending'),
                 (SELECT count(*) FROM social_comments WHERE reply_status = 'pending')",
@@ -134,6 +155,7 @@ pub async fn overview(
     Ok(SocialOverview {
         rights,
         accounts,
+        chat_boxes,
         waiting_posts,
         waiting_replies,
     })
@@ -222,8 +244,19 @@ pub async fn save_accounts(
 /// Changes an account's settings.
 #[derive(Clone, Debug, Deserialize, ToSchema)]
 pub struct AccountUpdate {
-    /// Posts and replies go out without approval.
-    pub auto_post: bool,
+    /// Posts and replies go out without approval (unchanged when left out).
+    #[serde(default)]
+    pub auto_post: Option<bool>,
+    /// The chat box that answers its messages; `null` stops taking them in
+    /// (unchanged when left out).
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    pub chat_widget_id: Option<Option<Uuid>>,
+}
+
+/// A field that was sent, even as `null`.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(d).map(Some)
 }
 
 /// Switches automatic posting for an account. Needs `social.publish`.
@@ -242,14 +275,34 @@ pub async fn update_account(
     if !r.publish {
         return Err(TenancyError::Forbidden);
     }
-    let name: Option<String> = sqlx::query_scalar(
-        "UPDATE social_accounts SET auto_post = $2, updated_at = now() WHERE id = $1 RETURNING name",
+    let platform: Option<String> =
+        sqlx::query_scalar("SELECT platform FROM social_accounts WHERE id = $1")
+            .bind(account_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let platform = platform.ok_or(TenancyError::NotFound)?;
+    if let Some(Some(widget)) = input.chat_widget_id {
+        let known: Option<bool> = sqlx::query_scalar("SELECT true FROM chat_widgets WHERE id = $1")
+            .bind(widget)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if known.is_none() || !matches!(platform.as_str(), "facebook" | "instagram" | "whatsapp") {
+            return Err(TenancyError::field("chat_widget_id", "invalid"));
+        }
+    }
+    let name: String = sqlx::query_scalar(
+        "UPDATE social_accounts
+            SET auto_post = coalesce($2, auto_post),
+                chat_widget_id = CASE WHEN $3 THEN $4 ELSE chat_widget_id END,
+                updated_at = now()
+          WHERE id = $1 RETURNING name",
     )
     .bind(account_id)
     .bind(input.auto_post)
-    .fetch_optional(&mut *tx)
+    .bind(input.chat_widget_id.is_some())
+    .bind(input.chat_widget_id.flatten())
+    .fetch_one(&mut *tx)
     .await?;
-    let name = name.ok_or(TenancyError::NotFound)?;
     audit::record(
         &mut tx,
         Event {
@@ -259,7 +312,7 @@ pub async fn update_account(
             action: "social.account.updated",
             target_type: "social_account",
             target_id: Some(account_id.to_string()),
-            metadata: json!({ "name": name, "auto_post": input.auto_post }),
+            metadata: json!({ "name": name, "auto_post": input.auto_post, "chat_widget_id": input.chat_widget_id }),
         },
         meta,
     )
@@ -602,6 +655,10 @@ pub async fn create_posts(
         return Err(TenancyError::field("account_ids", "invalid"));
     }
     let mut created = Vec::new();
+    if accounts.iter().any(|a| a.1 == "whatsapp") {
+        // WhatsApp numbers take messages only.
+        return Err(TenancyError::field("account_ids", "invalid"));
+    }
     for (account_id, platform, auto_post, _) in &accounts {
         check_body(platform, &input.body, input.media_id.is_some())?;
         let id = Uuid::now_v7();

@@ -14,16 +14,20 @@ import { adminFieldCodes } from "@/lib/field-codes";
 import type { SocialAppView } from "@/lib/types";
 
 /**
- * The Meta app organizations connect Facebook Pages and Instagram accounts
- * through. The secret is never shown.
+ * The Meta app organizations connect Facebook Pages, Instagram accounts and
+ * WhatsApp numbers through, with its messages webhook. The secret is never shown.
  */
 export function SocialAppForm({
   app,
   redirectUri,
+  webhookUrl,
+  verifyToken,
   canManage,
 }: {
   app: SocialAppView;
   redirectUri: string;
+  webhookUrl: string;
+  verifyToken: string | null;
   canManage: boolean;
 }) {
   const t = useTranslations("tools");
@@ -61,6 +65,21 @@ export function SocialAppForm({
         <code className="bg-surface-muted rounded-ui p-2 text-sm break-all" dir="ltr">
           {redirectUri}
         </code>
+      </div>
+      <div className="flex flex-col gap-1">
+        <p className="text-sm font-medium">{t("metaWebhook")}</p>
+        <p className="text-text-muted text-sm">{t("metaWebhookHint")}</p>
+        <code className="bg-surface-muted rounded-ui p-2 text-sm break-all" dir="ltr">
+          {webhookUrl}
+        </code>
+        <p className="text-sm font-medium">{t("metaVerifyToken")}</p>
+        {verifyToken ? (
+          <code className="bg-surface-muted rounded-ui p-2 text-sm break-all" dir="ltr">
+            {verifyToken}
+          </code>
+        ) : (
+          <p className="text-text-muted text-sm">{t("metaVerifyTokenLater")}</p>
+        )}
       </div>
       <fieldset disabled={!canManage} className="flex flex-col gap-4">
         <legend className="sr-only">{t("metaTitle")}</legend>

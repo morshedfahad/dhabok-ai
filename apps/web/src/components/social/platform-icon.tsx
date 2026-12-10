@@ -6,6 +6,8 @@ const LOOK: Record<string, { letter: string; className: string }> = {
     letter: "IG",
     className: "bg-[linear-gradient(45deg,#F58529,#DD2A7B,#8134AF)] text-white",
   },
+  whatsapp: { letter: "W", className: "bg-[#075E54] text-white" },
+  web: { letter: "www", className: "bg-primary text-primary-fg text-[0.45rem]" },
   linkedin: { letter: "in", className: "bg-[#0A66C2] text-white" },
   x: { letter: "X", className: "bg-black text-white dark:bg-white dark:text-black" },
   youtube: { letter: "▶", className: "bg-[#CC0000] text-white" },

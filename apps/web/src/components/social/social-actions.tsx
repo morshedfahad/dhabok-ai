@@ -9,7 +9,7 @@ import { apiCall } from "@dhabok/ui/api-client";
 import { Button } from "@dhabok/ui/button";
 import { cn } from "@dhabok/ui/cn";
 import { loose } from "@dhabok/ui/i18n-dynamic";
-import type { SocialComment } from "@/lib/social";
+import { type ChatBox, canMessage, canPost, type SocialComment } from "@/lib/social";
 
 import { useSocialError } from "./composer";
 
@@ -256,38 +256,73 @@ export function ConnectMeta({ tenantId, again = false }: { tenantId: string; aga
   );
 }
 
-/** Switch automatic posting, or remove an account. */
+/** Switch automatic posting, choose who answers messages, or remove an account. */
 export function AccountControls({
   tenantId,
   accountId,
   autoPost,
+  platform,
+  chatWidgetId,
+  chatBoxes,
 }: {
   tenantId: string;
   accountId: string;
   autoPost: boolean;
+  platform: string;
+  chatWidgetId: string | null;
+  chatBoxes: ChatBox[];
 }) {
   const t = useTranslations("social.accounts");
   const { busy, error, run } = useRun();
   const [asking, setAsking] = useState(false);
   const path = `/tenants/${tenantId}/social/accounts/${accountId}`;
+  const selectId = `answer-${accountId}`;
   return (
     <div className="flex flex-col gap-2">
-      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={autoPost}
-          disabled={busy !== null}
-          onChange={(e) => void run("auto", "PATCH", path, { auto_post: e.target.checked })}
-          className="accent-primary size-5"
-        />
-        <span>
-          <span className="font-medium">{t("autoPost")}</span>
-          <span className="text-text-muted block text-xs">
-            {autoPost ? t("autoPostOn") : t("autoPostOff")}
+      {canMessage(platform) ? (
+        <div className="flex flex-col gap-1">
+          <label htmlFor={selectId} className="text-sm font-medium">
+            {t("answeredBy")}
+          </label>
+          <select
+            id={selectId}
+            value={chatWidgetId ?? ""}
+            disabled={busy !== null || chatBoxes.length === 0}
+            onChange={(e) =>
+              void run("answer", "PATCH", path, { chat_widget_id: e.target.value || null })
+            }
+            className="border-border bg-surface rounded-ui min-h-11 border px-3 text-sm"
+          >
+            <option value="">{t("answeredByNone")}</option>
+            {chatBoxes.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          <span className="text-text-muted text-xs">
+            {chatBoxes.length === 0 ? t("answeredByNeedBox") : t("answeredByHint")}
           </span>
-        </span>
-      </label>
+        </div>
+      ) : null}
+      {canPost(platform) ? (
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={autoPost}
+            disabled={busy !== null}
+            onChange={(e) => void run("auto", "PATCH", path, { auto_post: e.target.checked })}
+            className="accent-primary size-5"
+          />
+          <span>
+            <span className="font-medium">{t("autoPost")}</span>
+            <span className="text-text-muted block text-xs">
+              {autoPost ? t("autoPostOn") : t("autoPostOff")}
+            </span>
+          </span>
+        </label>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         {asking ? (
           <>
