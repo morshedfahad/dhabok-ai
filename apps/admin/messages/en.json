@@ -86,7 +86,19 @@
     "signedInAs": "Signed in as {name}",
     "yourRoles": "Your staff roles",
     "total": "{count} in total",
-    "open": "Open"
+    "open": "Open",
+    "searchLabel": "Find a setting",
+    "searchPlaceholder": "For example: logo, smtp, prices, Bangla",
+    "searchResults": "{n, plural, =0 {Nothing found} one {# section found} other {# sections found}}",
+    "attention": "Needs attention",
+    "allClear": "Nothing needs attention right now.",
+    "needs": {
+      "alerts": "{n, plural, one {# alert} other {# alerts}} fired in the last 24 hours",
+      "support": "{n, plural, one {# support message is} other {# support messages are}} waiting for an answer",
+      "noModels": "No AI model is switched on: customers can't use AI",
+      "noPayments": "No payment method is switched on: customers can't buy credits",
+      "testPayments": "Payments are in test mode: no real money is taken"
+    }
   },
   "common": {
     "search": "Search",
@@ -1355,5 +1367,32 @@
     },
     "median": "Typical time to a first result: {minutes} minutes.",
     "noResultYet": "No first results yet in this period."
+  },
+  "searchKeywords": {
+    "overview": "home start summary attention",
+    "users": "accounts people users sign-in disable two-step",
+    "organizations": "tenants organizations customers businesses credits modules",
+    "support": "contact form messages help requests feedback",
+    "roles": "permissions staff access roles",
+    "modules": "features switch on entitlements",
+    "bundles": "plans packages modules",
+    "ai": "models providers azure openai keys deployment price",
+    "agentTemplates": "agents templates instructions",
+    "workflowTemplates": "workflows templates steps",
+    "tools": "tools http google browser integrations",
+    "capabilities": "skills capabilities",
+    "departmentTemplates": "departments teams templates",
+    "workforce": "ai ceo goals limits memory runtime",
+    "knowledge": "documents files embeddings search limits",
+    "workflows": "workflow runs limits schedules",
+    "credits": "credits balance grant usage",
+    "payments": "payments stripe sslcommerz packs prices taka dollars",
+    "monitoring": "alerts runs errors growth funnel sign-ups",
+    "settings": "site name sign-up email smtp sender",
+    "languages": "languages bangla english translation",
+    "branding": "logo colours favicon icon brand",
+    "emails": "email templates messages",
+    "help": "help page faq questions chat contact",
+    "audit": "audit log history who changed"
   }
 }
