@@ -226,15 +226,35 @@ export function CommentReply({
 }
 
 /** Connect Facebook and Instagram through Meta. */
-export function ConnectMeta({ tenantId, again = false }: { tenantId: string; again?: boolean }) {
+export function ConnectMeta({
+  tenantId,
+  again = false,
+  provider = "meta",
+}: {
+  tenantId: string;
+  again?: boolean;
+  /** `meta` (Facebook, Instagram, WhatsApp), `linkedin` or `x`. */
+  provider?: "meta" | "linkedin" | "x";
+}) {
   const t = useTranslations("social.accounts");
   const explain = useSocialError();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const label =
+    provider === "linkedin"
+      ? t("connectLinkedin")
+      : provider === "x"
+        ? t("connectX")
+        : again
+          ? t("reconnect")
+          : t("connectMeta");
   async function go() {
     setBusy(true);
     setError(null);
-    const res = await apiCall<{ url: string }>("POST", `/tenants/${tenantId}/social/connect/meta`);
+    const res = await apiCall<{ url: string }>(
+      "POST",
+      `/tenants/${tenantId}/social/connect/${provider}`,
+    );
     if (res.ok) {
       window.location.assign(res.data.url);
       return;
@@ -244,8 +264,13 @@ export function ConnectMeta({ tenantId, again = false }: { tenantId: string; aga
   }
   return (
     <div className="flex flex-col gap-1">
-      <Button onClick={() => void go()} disabled={busy} className="self-start">
-        {busy ? t("opening") : again ? t("reconnect") : t("connectMeta")}
+      <Button
+        onClick={() => void go()}
+        disabled={busy}
+        variant={provider === "meta" ? "primary" : "outline"}
+        className="self-start"
+      >
+        {busy ? t("opening") : label}
       </Button>
       {error ? (
         <p role="alert" className="text-danger text-sm">

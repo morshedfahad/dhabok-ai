@@ -45,6 +45,8 @@ export interface SocialPageData {
   waiting_posts: number;
   waiting_replies: number;
   meta_available: boolean;
+  linkedin_available: boolean;
+  x_available: boolean;
   writing_models: ModelChoice[];
   picture_models: ModelChoice[];
 }
@@ -162,6 +164,7 @@ export function knownError(details: unknown): KnownError | null {
 
 const REASONS = [
   "meta_not_configured",
+  "app_not_configured",
   "writing_not_set_up",
   "pictures_not_set_up",
   "post_gone_out",

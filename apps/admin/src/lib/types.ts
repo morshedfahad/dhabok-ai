@@ -632,5 +632,7 @@ export interface SocialAppPage {
   meta_redirect_uri: string;
   /** For messages: the callback address and its verify token. */
   meta_webhook_url: string;
+  linkedin_redirect_uri: string;
+  x_redirect_uri: string;
   meta_verify_token: string | null;
 }

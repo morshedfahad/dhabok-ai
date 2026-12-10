@@ -1830,7 +1830,8 @@
       "slowDown": "That's a lot at once. Wait a minute and try again.",
       "aiDown": "The AI service didn't answer. Try again in a moment.",
       "notAllowed": "You aren't allowed to do this. Ask an owner.",
-      "generic": "Something went wrong. Try again."
+      "generic": "Something went wrong. Try again.",
+      "app_not_configured": "This platform isn't set up on Dhabok yet."
     },
     "post": {
       "approve": "Approve",
@@ -1898,12 +1899,12 @@
         "whatsapp": "WhatsApp"
       },
       "connectedBy": "connected by {name}",
-      "metaNotReady": "Connecting Facebook and Instagram isn't set up on Dhabok yet.",
+      "metaNotReady": "Connecting social media accounts isn't set up on Dhabok yet.",
       "askOwner": "No accounts are connected yet. Ask an owner to connect them.",
-      "soon": "LinkedIn, X, YouTube and TikTok are coming next.",
+      "soon": "YouTube and TikTok are coming next.",
       "opening": "Opening Facebook…",
-      "reconnect": "Connect more or again",
-      "connectMeta": "Connect Facebook and Instagram",
+      "reconnect": "Connect more Facebook, Instagram or WhatsApp",
+      "connectMeta": "Connect Facebook, Instagram and WhatsApp",
       "autoPost": "Post automatically",
       "autoPostOn": "Posts and replies go out without approval.",
       "autoPostOff": "Posts and replies wait for approval.",
@@ -1913,7 +1914,14 @@
       "answeredBy": "Answer messages with",
       "answeredByNone": "Don't take messages in",
       "answeredByHint": "Messages come to Customer chat; this chat box's team member answers, and you can take over.",
-      "answeredByNeedBox": "Create a chat box in Customer chat first; it answers these messages."
+      "answeredByNeedBox": "Create a chat box in Customer chat first; it answers these messages.",
+      "connectLinkedin": "Connect LinkedIn",
+      "connectX": "Connect X"
+    },
+    "connectResult": {
+      "connected": "Your {platform} account is connected.",
+      "denied": "Connecting was cancelled at {platform}.",
+      "failed": "Connecting {platform} didn't work. Try again; if it keeps failing, contact Dhabok."
     }
   }
 }

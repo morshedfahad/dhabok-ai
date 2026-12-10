@@ -1193,7 +1193,15 @@
     "metaWebhook": "Webhook for messages",
     "metaWebhookHint": "In the Meta app, add this callback address under Webhooks for Page, Instagram and WhatsApp Business Account, and subscribe to “messages”.",
     "metaVerifyToken": "Verify token",
-    "metaVerifyTokenLater": "Shown after the app secret is saved."
+    "metaVerifyTokenLater": "Shown after the app secret is saved.",
+    "linkedinTitle": "LinkedIn",
+    "linkedinIntro": "Organizations connect a LinkedIn profile through this app to post there. Create the app at linkedin.com/developers, add the products “Sign In with LinkedIn using OpenID Connect” and “Share on LinkedIn”, and copy its client ID and secret here.",
+    "linkedinRedirectHint": "Add this under Auth → Authorized redirect URLs in the LinkedIn app.",
+    "xTitle": "X (Twitter)",
+    "xIntro": "Organizations connect an X account through this app to post there and read likes, replies and reposts. Create the app at developer.x.com with OAuth 2.0 (type: Web App, confidential client), read and write permission, and copy its OAuth 2.0 client ID and secret here.",
+    "xRedirectHint": "Add this as the Callback URI in the X app's user authentication settings.",
+    "clientId": "Client ID",
+    "clientSecret": "Client secret"
   },
   "capabilities": {
     "title": "Capabilities",

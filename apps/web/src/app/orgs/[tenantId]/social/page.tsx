@@ -115,6 +115,19 @@ export default async function SocialPage({
           {t(`meta.${["connected", "none", "denied"].includes(meta) ? meta : "failed"}`)}
         </Alert>
       ) : null}
+      {(["linkedin", "x"] as const).map((p) => {
+        const outcome = one(query[p]);
+        if (!outcome) return null;
+        const known = ["connected", "denied"].includes(outcome) ? outcome : "failed";
+        return (
+          <Alert
+            key={p}
+            tone={known === "connected" ? "success" : known === "denied" ? "info" : "danger"}
+          >
+            {t(`connectResult.${known}`, { platform: t(`accounts.platform.${p}`) })}
+          </Alert>
+        );
+      })}
       {data.accounts.some((a) => a.status === "reconnect") ? (
         <Alert tone="danger">{t("reconnectNeeded")}</Alert>
       ) : null}
@@ -353,8 +366,19 @@ export default async function SocialPage({
             </ul>
           )}
           {rights.publish ? (
-            data.meta_available ? (
-              <ConnectMeta tenantId={tenantId} again={data.accounts.length > 0} />
+            data.meta_available || data.linkedin_available || data.x_available ? (
+              <div className="flex flex-wrap gap-2">
+                {data.meta_available ? (
+                  <ConnectMeta
+                    tenantId={tenantId}
+                    again={data.accounts.some((a) => a.platform === "facebook")}
+                  />
+                ) : null}
+                {data.linkedin_available ? (
+                  <ConnectMeta tenantId={tenantId} provider="linkedin" />
+                ) : null}
+                {data.x_available ? <ConnectMeta tenantId={tenantId} provider="x" /> : null}
+              </div>
             ) : (
               <Alert tone="info">{t("accounts.metaNotReady")}</Alert>
             )
