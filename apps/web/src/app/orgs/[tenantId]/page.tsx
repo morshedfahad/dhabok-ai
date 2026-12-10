@@ -4,13 +4,19 @@ import Link from "next/link";
 import { getFormatter, getTranslations } from "next-intl/server";
 
 import { HomeAsk } from "@/components/home/home-ask";
+import { SetupChecklist } from "@/components/home/setup-checklist";
 import { CreateWorkspaceForm } from "@/components/orgs/forms";
 import { Alert } from "@dhabok/ui/alert";
 import { Card } from "@dhabok/ui/card";
 import { homeCounts } from "@/lib/home";
 import { apiGet, getSession, loadForPage } from "@/lib/server-api";
 import type {
+  AgentList,
   ApprovalInbox,
+  InvitationView,
+  KnowledgeList,
+  MemberView,
+  WidgetList,
   CreditSummary,
   ObjectiveList,
   TenantView,
@@ -76,6 +82,17 @@ export default async function OrgOverviewPage({
     0,
   );
   const counts = homeCounts(goals, waiting);
+  const ws = main ? `/tenants/${tenantId}/workspaces/${main.id}` : null;
+  const [agents, docs, members, invites, widgets] =
+    isOwner && ws
+      ? await Promise.all([
+          apiGet<AgentList>(`${ws}/agents`),
+          apiGet<KnowledgeList>(`${ws}/knowledge`),
+          apiGet<MemberView[]>(`/tenants/${tenantId}/members`),
+          apiGet<InvitationView[]>(`/tenants/${tenantId}/invitations`),
+          apiGet<WidgetList>(`${ws}/chat-widgets`),
+        ])
+      : [null, null, null, null, null];
   const hasGoals = goalLists.some((r) => r.ok);
 
   return (
@@ -85,6 +102,21 @@ export default async function OrgOverviewPage({
       </h1>
 
       {canAsk && main ? <HomeAsk tenantId={tenantId} workspaceId={main.id} /> : null}
+
+      {isOwner && agents ? (
+        <SetupChecklist
+          tenantId={tenantId}
+          done={{
+            team: agents.ok && agents.data.agents.length > 0,
+            knowledge: docs?.ok === true && docs.data.documents.length > 0,
+            goal: goals.length > 0,
+            invite:
+              (members?.ok === true && members.data.length > 1) ||
+              (invites?.ok === true && invites.data.length > 0),
+            chat: widgets?.ok === true && widgets.data.widgets.length > 0,
+          }}
+        />
+      ) : null}
 
       {hasGoals || credits.ok ? (
         <section aria-label={th("summary")} className="grid grid-cols-2 gap-3 md:grid-cols-4">

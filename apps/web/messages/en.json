@@ -1366,7 +1366,32 @@
     "done": "goals finished",
     "credits": "credits left",
     "recent": "Recent goals",
-    "allGoals": "All goals"
+    "allGoals": "All goals",
+    "setup": {
+      "title": "Finish setup",
+      "progress": "{done} of {total} done",
+      "done": "(done)",
+      "team": {
+        "title": "Get your AI team",
+        "why": "Pick ready-made departments; the AI CEO uses them for your goals."
+      },
+      "knowledge": {
+        "title": "Add your documents",
+        "why": "Price lists, course details, FAQs: the team answers from them."
+      },
+      "goal": {
+        "title": "Ask for your first result",
+        "why": "Write what you want done in the box above."
+      },
+      "invite": {
+        "title": "Invite a colleague",
+        "why": "Share approvals and results with your staff."
+      },
+      "chat": {
+        "title": "Put a chat box on your website",
+        "why": "Visitors get answers day and night; you take over when needed."
+      }
+    }
   },
   "states": {
     "loading": "Loading…",
