@@ -28,7 +28,7 @@
   },
   "home": {
     "title": "Welcome to Dhabok AI",
-    "intro": "Dhabok AI is a platform for building AI agents and workflows that run your work, with every step observable and every credit accounted for.",
+    "intro": "Dhabok gives your business an AI team. Say what you want done; the AI CEO plans it, its team does the work, and you approve anything important.",
     "statusLink": "View system status",
     "welcomeBack": "Welcome back, {name}",
     "startTitle": "Get started",
@@ -1344,5 +1344,28 @@
       "bug": "Something isn't working",
       "other": "Something else"
     }
+  },
+  "orgHome": {
+    "title": "Home",
+    "hello": "Hello, {name}",
+    "ask": "What do you want done?",
+    "askPlaceholder": "For example: write a Facebook post for our new IELTS batch",
+    "askHint": "Write it in your own words, in English or Bangla. The AI CEO makes a plan and shows it to you before anything starts.",
+    "askSubmit": "Make a plan",
+    "moreOptions": "More options (budget, how much it may do alone)",
+    "examples": "Examples",
+    "suggestion": {
+      "post": "Write a Facebook post about our new offer",
+      "replies": "Draft answers to common customer questions",
+      "outline": "Make a course or product outline",
+      "plan": "Plan next month's marketing"
+    },
+    "summary": "Summary",
+    "needYou": "waiting for you",
+    "running": "goals in progress",
+    "done": "goals finished",
+    "credits": "credits left",
+    "recent": "Recent goals",
+    "allGoals": "All goals"
   }
 }

@@ -78,6 +78,7 @@ const signedOutPages = [
   "/reset-password?token=example",
   "/verify-email?token=example",
   "/invitations/accept?token=example",
+  "/help",
 ];
 
 for (const vp of viewports) {
@@ -165,6 +166,7 @@ test.describe("signed in", () => {
     `/orgs/${tenantId}/audit`,
     `/orgs/${tenantId}/workspaces/${workspaceId}`,
     "/account",
+    "/help",
   ];
 
   for (const vp of viewports) {

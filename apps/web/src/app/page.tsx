@@ -1,15 +1,22 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
 import { buttonVariants } from "@dhabok/ui/button";
-import { getSession } from "@/lib/server-api";
+import { apiGet, getSession } from "@/lib/server-api";
+import type { TenantView } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const t = await getTranslations("home");
   const session = await getSession();
+  if (session) {
+    // With one organization, its home is the starting point.
+    const orgs = await apiGet<TenantView[]>("/tenants");
+    if (orgs.ok && orgs.data.length === 1 && orgs.data[0]) redirect(`/orgs/${orgs.data[0].id}`);
+  }
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-2">
