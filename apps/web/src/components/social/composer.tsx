@@ -16,6 +16,8 @@ import {
   localToIso,
   minLocal,
   canPost,
+  mediaProblem,
+  takesVideo,
   needsPicture,
   textLimit,
   type ModelChoice,
@@ -66,6 +68,7 @@ export function Composer({
   const [chosen, setChosen] = useState<string[]>(usable.slice(0, 1).map((a) => a.id));
   const [body, setBody] = useState("");
   const [mediaId, setMediaId] = useState<string | null>(null);
+  const [mediaKind, setMediaKind] = useState<string | null>(null);
   const [when, setWhen] = useState<"now" | "later">("now");
   const [at, setAt] = useState("");
   const [busy, setBusy] = useState<null | "write" | "draw" | "upload" | "post">(null);
@@ -82,6 +85,9 @@ export function Composer({
   const limit = textLimit(platforms);
   const count = [...body].length;
   const pictureNeeded = needsPicture(platforms) && !mediaId;
+  const problem = mediaProblem(platforms, mediaId ? mediaKind : null);
+  const videoOk = usable.some((a) => takesVideo(a.platform));
+  const isVideo = mediaKind?.startsWith("video/") ?? false;
   const approval = usable.some((a) => chosen.includes(a.id) && !a.auto_post);
 
   function toggle(accountId: string) {
@@ -118,6 +124,7 @@ export function Composer({
     setBusy(null);
     if (res.ok) {
       setMediaId(res.data.id);
+      setMediaKind("image/png");
       setHelper(null);
     } else setError(explain(res.error));
   }
@@ -129,8 +136,10 @@ export function Composer({
     const res = await apiUpload<{ id: string }>("POST", `/tenants/${tenantId}/social/media`, file);
     setBusy(null);
     if (fileRef.current) fileRef.current.value = "";
-    if (res.ok) setMediaId(res.data.id);
-    else setError(explain(res.error));
+    if (res.ok) {
+      setMediaId(res.data.id);
+      setMediaKind(file.type || "image/jpeg");
+    } else setError(explain(res.error));
   }
 
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -276,18 +285,33 @@ export function Composer({
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium">{t("composer.picture")}</span>
+        <span className="text-sm font-medium">
+          {videoOk ? t("composer.pictureOrVideo") : t("composer.picture")}
+        </span>
         {mediaId ? (
           <div className="relative w-fit">
-            {/* eslint-disable-next-line @next/next/no-img-element -- private picture through the same-origin API */}
-            <img
-              src={`/api/v1/tenants/${tenantId}/social/media/${mediaId}`}
-              alt={t("composer.pictureAlt")}
-              className="rounded-ui border-border max-h-56 border object-contain"
-            />
+            {isVideo ? (
+              <video
+                src={`/api/v1/tenants/${tenantId}/social/media/${mediaId}`}
+                controls
+                preload="metadata"
+                aria-label={t("composer.videoAlt")}
+                className="rounded-ui border-border max-h-56 border"
+              />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element -- private picture through the same-origin API
+              <img
+                src={`/api/v1/tenants/${tenantId}/social/media/${mediaId}`}
+                alt={t("composer.pictureAlt")}
+                className="rounded-ui border-border max-h-56 border object-contain"
+              />
+            )}
             <button
               type="button"
-              onClick={() => setMediaId(null)}
+              onClick={() => {
+                setMediaId(null);
+                setMediaKind(null);
+              }}
               className="bg-surface border-border absolute top-2 right-2 grid size-9 place-items-center rounded-full border shadow"
             >
               <X aria-hidden="true" className="size-4" />
@@ -303,12 +327,16 @@ export function Composer({
               onClick={() => fileRef.current?.click()}
             >
               <ImagePlus aria-hidden="true" className="size-4" />
-              {busy === "upload" ? t("composer.uploading") : t("composer.upload")}
+              {busy === "upload"
+                ? t("composer.uploading")
+                : videoOk
+                  ? t("composer.uploadAny")
+                  : t("composer.upload")}
             </Button>
             <input
               ref={fileRef}
               type="file"
-              accept="image/png,image/jpeg"
+              accept={videoOk ? "image/png,image/jpeg,video/mp4" : "image/png,image/jpeg"}
               className="sr-only"
               tabIndex={-1}
               aria-label={t("composer.upload")}
@@ -375,8 +403,13 @@ export function Composer({
             </Button>
           </div>
         ) : null}
+        {problem ? <p className="text-danger text-sm">{t(`composer.${problem}`)}</p> : null}
         {pictureNeeded ? (
-          <p className="text-text-muted text-sm">{t("composer.pictureNeeded")}</p>
+          <p className="text-text-muted text-sm">
+            {platforms.includes("youtube")
+              ? t("composer.videoNeeded")
+              : t("composer.pictureNeeded")}
+          </p>
         ) : null}
       </div>
 
@@ -437,6 +470,7 @@ export function Composer({
             count > limit ||
             (body.trim() === "" && !mediaId) ||
             pictureNeeded ||
+            problem !== null ||
             (when === "later" && !at)
           }
         >

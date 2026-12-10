@@ -233,8 +233,8 @@ export function ConnectMeta({
 }: {
   tenantId: string;
   again?: boolean;
-  /** `meta` (Facebook, Instagram, WhatsApp), `linkedin` or `x`. */
-  provider?: "meta" | "linkedin" | "x";
+  /** `meta` (Facebook, Instagram, WhatsApp), `linkedin`, `x`, `youtube` or `tiktok`. */
+  provider?: "meta" | "linkedin" | "x" | "youtube" | "tiktok";
 }) {
   const t = useTranslations("social.accounts");
   const explain = useSocialError();
@@ -245,9 +245,13 @@ export function ConnectMeta({
       ? t("connectLinkedin")
       : provider === "x"
         ? t("connectX")
-        : again
-          ? t("reconnect")
-          : t("connectMeta");
+        : provider === "youtube"
+          ? t("connectYoutube")
+          : provider === "tiktok"
+            ? t("connectTiktok")
+            : again
+              ? t("reconnect")
+              : t("connectMeta");
   async function go() {
     setBusy(true);
     setError(null);

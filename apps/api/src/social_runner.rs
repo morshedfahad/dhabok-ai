@@ -128,6 +128,14 @@ pub async fn send_pass(env: SocialEnv<'_>) -> usize {
     tried
 }
 
+/// Reasons a post failed that the site explains.
+const POST_REASONS: &[&str] = &[
+    "video_required",
+    "needs_jpeg",
+    "site_not_verified",
+    "app_off",
+];
+
 /// Publishes up to a few due posts; returns how many were tried.
 pub async fn publish_pass(env: SocialEnv<'_>) -> usize {
     let mut tried = 0;
@@ -149,7 +157,10 @@ pub async fn publish_pass(env: SocialEnv<'_>) -> usize {
             },
             Err(e) if e.retryable() && due.attempts < 3 => Outcome::Retry(e.code()),
             Err(e) => Outcome::Failed {
-                code: e.code(),
+                code: match e {
+                    SocialError::Rejected(c) if POST_REASONS.contains(&c.as_str()) => c.as_str(),
+                    other => other.code(),
+                },
                 reconnect: *e == SocialError::Reconnect,
             },
         };
@@ -207,8 +218,14 @@ async fn publish_one(
             .await
         }
         "x" => {
-            let access =
-                x_access(env, due.tenant_id, due.account_id, &due.external_account).await?;
+            let access = fresh_access(
+                env,
+                "x",
+                due.tenant_id,
+                due.account_id,
+                &due.external_account,
+            )
+            .await?;
             let picture = match due.media_id {
                 Some(m) => Some(picture(env, m).await?),
                 None => None,
@@ -222,11 +239,65 @@ async fn publish_one(
             )
             .await
         }
+        "youtube" => {
+            let access = fresh_access(
+                env,
+                "youtube",
+                due.tenant_id,
+                due.account_id,
+                &due.external_account,
+            )
+            .await?;
+            let Some(m) = due.media_id else {
+                return Err(SocialError::Rejected("video_required".to_owned()));
+            };
+            let (bytes, kind) = picture(env, m).await?;
+            if kind != "video/mp4" {
+                return Err(SocialError::Rejected("video_required".to_owned()));
+            }
+            social::youtube::publish(env.http, &env.endpoints.youtube, &access, &due.body, bytes)
+                .await
+        }
+        "tiktok" => {
+            let access = fresh_access(
+                env,
+                "tiktok",
+                due.tenant_id,
+                due.account_id,
+                &due.external_account,
+            )
+            .await?;
+            let Some(m) = due.media_id else {
+                return Err(SocialError::NeedsPicture);
+            };
+            let kind = store::media_object(env.pool, m)
+                .await
+                .ok()
+                .flatten()
+                .map(|(_, kind)| kind)
+                .ok_or(SocialError::BadResponse)?;
+            // TikTok takes JPEG pictures (not PNG) and MP4 videos.
+            if kind == "image/png" {
+                return Err(SocialError::Rejected("needs_jpeg".to_owned()));
+            }
+            let link =
+                media_link(env.secrets, env.public_url, m).ok_or(SocialError::BadResponse)?;
+            social::tiktok::publish(
+                env.http,
+                &env.endpoints.tiktok,
+                &access,
+                &due.body,
+                &link,
+                kind == "video/mp4",
+            )
+            .await
+        }
         _ => Err(SocialError::Rejected("platform_not_ready".to_owned())),
     }
 }
 
-/// A post's picture, through its signed address (the worker has no storage).
+/// A post's picture or video, through its signed address (the worker has
+/// no storage).
 async fn picture(env: SocialEnv<'_>, media_id: Uuid) -> Result<(Vec<u8>, String), SocialError> {
     let link = media_link(env.secrets, env.public_url, media_id).ok_or(SocialError::BadResponse)?;
     let res = env
@@ -242,11 +313,11 @@ async fn picture(env: SocialEnv<'_>, media_id: Uuid) -> Result<(Vec<u8>, String)
         .headers()
         .get("content-type")
         .and_then(|v| v.to_str().ok())
-        .filter(|t| matches!(*t, "image/png" | "image/jpeg"))
+        .filter(|t| matches!(*t, "image/png" | "image/jpeg" | "video/mp4"))
         .unwrap_or("image/jpeg")
         .to_owned();
     let bytes = res.bytes().await.map_err(|_| SocialError::Unavailable)?;
-    if bytes.len() > 8 * 1024 * 1024 {
+    if bytes.len() > 64 * 1024 * 1024 {
         return Err(SocialError::BadResponse);
     }
     Ok((bytes.to_vec(), kind))
@@ -256,16 +327,17 @@ fn now() -> i64 {
     time::OffsetDateTime::now_utc().unix_timestamp()
 }
 
-/// A working X access token: refreshed (and kept) when it is about to end,
-/// one refresh at a time per account.
-async fn x_access(
+/// A working access token for X, `YouTube` or `TikTok`: refreshed (and kept)
+/// when it is about to end, one refresh at a time per account.
+async fn fresh_access(
     env: SocialEnv<'_>,
+    platform: &str,
     tenant: Uuid,
     account_id: Uuid,
     external: &str,
 ) -> Result<String, SocialError> {
     let unavailable = |e: sqlx::Error| {
-        tracing::warn!(error = %e, "reading an X token failed");
+        tracing::warn!(error = %e, "reading a social token failed");
         SocialError::Unavailable
     };
     let mut tx = env.pool.begin().await.map_err(unavailable)?;
@@ -273,32 +345,42 @@ async fn x_access(
         .await
         .map_err(unavailable)?
         .ok_or(SocialError::Reconnect)?;
-    let tokens = open_token(env, tenant, "x", external, &sealed)
-        .and_then(|t| social::x::Tokens::parse(&t))
+    let tokens = open_token(env, tenant, platform, external, &sealed)
+        .and_then(|t| social::Tokens::parse(&t))
         .ok_or(SocialError::Reconnect)?;
     if !tokens.stale(now()) {
         return Ok(tokens.access);
     }
+    // YouTube uses the platform's Google client.
+    let app = if platform == "youtube" {
+        "google"
+    } else {
+        platform
+    };
     let client = {
         let mut conn = env.admin_pool.acquire().await.map_err(unavailable)?;
-        admin::social::runtime(&mut conn, env.secrets, "x")
+        admin::social::runtime(&mut conn, env.secrets, app)
             .await
             .map_err(|_| SocialError::Unavailable)?
     }
     .ok_or_else(|| SocialError::Rejected("app_off".to_owned()))?;
-    let fresh = social::x::refresh(
-        env.http,
-        &env.endpoints.x,
-        (&client.0, &client.1),
-        &tokens,
-        now(),
-    )
-    .await?;
+    let client = (client.0.as_str(), client.1.as_str());
+    let fresh = match platform {
+        "x" => social::x::refresh(env.http, &env.endpoints.x, client, &tokens, now()).await?,
+        "youtube" => {
+            social::youtube::refresh(env.http, &env.endpoints.youtube, client, &tokens, now())
+                .await?
+        }
+        "tiktok" => {
+            social::tiktok::refresh(env.http, &env.endpoints.tiktok, client, &tokens, now()).await?
+        }
+        _ => return Err(SocialError::Reconnect),
+    };
     let resealed = env
         .secrets
         .seal(
             fresh.to_text().as_bytes(),
-            &store::token_context(tenant, "x", external),
+            &store::token_context(tenant, platform, external),
         )
         .map_err(|_| SocialError::BadResponse)?;
     store::set_token(&mut tx, account_id, &resealed)
@@ -319,9 +401,25 @@ pub async fn sync_pass(env: SocialEnv<'_>) -> i32 {
     };
     let mut new = 0;
     for p in posts {
-        if p.platform == "x" {
-            let metrics = match x_access(env, p.tenant_id, p.account_id, &p.account_external).await
+        if matches!(p.platform.as_str(), "x" | "youtube") {
+            let metrics = match fresh_access(
+                env,
+                &p.platform,
+                p.tenant_id,
+                p.account_id,
+                &p.account_external,
+            )
+            .await
             {
+                Ok(access) if p.platform == "youtube" => {
+                    social::youtube::metrics(
+                        env.http,
+                        &env.endpoints.youtube,
+                        &access,
+                        &p.external_id,
+                    )
+                    .await
+                }
                 Ok(access) => {
                     social::x::metrics(env.http, &env.endpoints.x, &access, &p.external_id).await
                 }

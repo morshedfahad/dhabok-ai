@@ -10464,6 +10464,153 @@ fn meta_sent() -> Vec<(String, String, String)> {
         .clone()
 }
 
+/// A tiny file that passes as an MP4 (an `ftyp` box first).
+const FAKE_MP4: &[u8] = b"\0\0\0\x18ftypmp42\0\0\0\0mp42isomfake video bytes";
+
+/// Google's (`YouTube`) part of the stand-in (under `/yt`).
+fn fake_youtube(
+    method: &axum::http::Method,
+    path: &str,
+    query: &HashMap<String, String>,
+    headers: &HeaderMap,
+    token: &str,
+    body: &str,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    let ok = |v: Value| axum::Json(v).into_response();
+    let refused = || {
+        (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({ "error": { "code": 401 } })),
+        )
+            .into_response()
+    };
+    match (method.as_str(), path) {
+        ("POST", "oauth/token") => {
+            let f: HashMap<String, String> = url::form_urlencoded::parse(body.as_bytes())
+                .into_owned()
+                .collect();
+            if f.get("client_secret").map(String::as_str) != Some("g-secret") {
+                return refused();
+            }
+            match f.get("grant_type").map(String::as_str) {
+                Some("authorization_code") if f.get("code").map(String::as_str) == Some("good") => {
+                    ok(
+                        json!({ "access_token": "yt-access-1", "refresh_token": "yt-refresh", "expires_in": 3600 }),
+                    )
+                }
+                Some("refresh_token")
+                    if f.get("refresh_token").map(String::as_str) == Some("yt-refresh") =>
+                {
+                    ok(json!({ "access_token": "yt-access-2", "expires_in": 3600 }))
+                }
+                _ => (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(json!({ "error": "invalid_grant" })),
+                )
+                    .into_response(),
+            }
+        }
+        _ if !token.starts_with("yt-access-") => refused(),
+        ("GET", "channels") if query.get("mine").map(String::as_str) == Some("true") => {
+            ok(json!({ "items": [{ "id": "UC1", "snippet": { "title": "Shop TV" } }] }))
+        }
+        ("POST", "upload/videos")
+            if query.get("uploadType").map(String::as_str) == Some("resumable") =>
+        {
+            let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+            assert_eq!(v["snippet"]["title"], "Eid collection");
+            assert_eq!(
+                headers
+                    .get("x-upload-content-type")
+                    .and_then(|h| h.to_str().ok()),
+                Some("video/mp4")
+            );
+            let host = headers
+                .get(header::HOST)
+                .and_then(|h| h.to_str().ok())
+                .unwrap_or_default();
+            (
+                StatusCode::OK,
+                [(
+                    header::LOCATION,
+                    format!("http://{host}/yt/upload/session1"),
+                )],
+                "",
+            )
+                .into_response()
+        }
+        ("PUT", "upload/session1") => {
+            assert_eq!(body.as_bytes(), FAKE_MP4);
+            ok(json!({ "id": "vid1" }))
+        }
+        ("GET", "videos") if query.get("id").map(String::as_str) == Some("vid1") => ok(json!({
+            "items": [{ "statistics": { "likeCount": "9", "commentCount": "3", "viewCount": "120" } }]
+        })),
+        _ => refused(),
+    }
+}
+
+/// `TikTok`'s part of the stand-in (under `/tt`).
+fn fake_tiktok(
+    method: &axum::http::Method,
+    path: &str,
+    token: &str,
+    body: &str,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+    let ok = |v: Value| axum::Json(v).into_response();
+    let ok_data =
+        |data: Value| ok(json!({ "data": data, "error": { "code": "ok", "message": "" } }));
+    let refused = || {
+        (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({ "error": { "code": "access_token_invalid", "message": "" } })),
+        )
+            .into_response()
+    };
+    match (method.as_str(), path) {
+        ("POST", "v2/oauth/token/") => {
+            let f: HashMap<String, String> = url::form_urlencoded::parse(body.as_bytes())
+                .into_owned()
+                .collect();
+            if f.get("code").map(String::as_str) == Some("good")
+                && f.get("client_secret").map(String::as_str) == Some("tt-secret")
+            {
+                ok(
+                    json!({ "access_token": "tt-access", "refresh_token": "tt-refresh",
+                           "open_id": "tt1", "expires_in": 86_400 }),
+                )
+            } else {
+                (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(json!({ "error": "invalid_grant" })),
+                )
+                    .into_response()
+            }
+        }
+        _ if token != "tt-access" => refused(),
+        ("GET", "v2/user/info/") => {
+            ok_data(json!({ "user": { "open_id": "tt1", "display_name": "Shop BD" } }))
+        }
+        ("POST", "v2/post/publish/creator_info/query/") => {
+            ok_data(json!({ "privacy_level_options": ["SELF_ONLY", "PUBLIC_TO_EVERYONE"] }))
+        }
+        ("POST", "v2/post/publish/video/init/") => {
+            let v: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+            assert_eq!(v["post_info"]["privacy_level"], "PUBLIC_TO_EVERYONE");
+            assert_eq!(v["source_info"]["source"], "PULL_FROM_URL");
+            assert!(
+                v["source_info"]["video_url"]
+                    .as_str()
+                    .is_some_and(|u| u.contains("/api/v1/public/social-media/"))
+            );
+            ok_data(json!({ "publish_id": "p_1" }))
+        }
+        _ => refused(),
+    }
+}
+
 /// LinkedIn's part of the stand-in (under `/li`).
 fn fake_linkedin(
     method: &axum::http::Method,
@@ -10631,6 +10778,17 @@ async fn fake_meta() -> String {
         }
         if let Some(rest) = path.strip_prefix("x/") {
             return fake_x(&method, rest, &query, &headers, &token, &body);
+        }
+        if let Some(rest) = path.strip_prefix("yt/") {
+            return fake_youtube(&method, rest, &query, &headers, &token, &body);
+        }
+        if let Some(rest) = path.strip_prefix("tt/") {
+            return fake_tiktok(&method, rest, &token, &body);
+        }
+        // The site's signed picture/video address, when the stand-in plays the site.
+        if path.starts_with("api/v1/public/social-media/") {
+            use axum::response::IntoResponse as _;
+            return ([(header::CONTENT_TYPE, "video/mp4")], FAKE_MP4.to_vec()).into_response();
         }
         let ok = |v: Value| axum::Json(v).into_response();
         let expired = || {
@@ -11778,5 +11936,218 @@ async fn social_posts_to_linkedin_and_x() {
         .and_then(|b| String::from_utf8(b).ok())
         .and_then(|t| social::x::Tokens::parse(&t));
     assert_eq!(kept.map(|t| t.refresh), Some("x-refresh-2".to_owned()));
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn social_posts_videos_to_youtube_and_tiktok() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Video Shop" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = id(&org);
+    let base = format!("/api/v1/tenants/{tenant}/social");
+    let me = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(
+            method,
+            &format!("{base}{path}"),
+            body,
+            &alice,
+            Some(&alice_csrf),
+        )
+    };
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/social"),
+            None,
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/connectors/google",
+            Some(json!({ "client_id": "g-client", "client_secret": "g-secret", "enabled": true })),
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/social-apps/tiktok",
+            Some(json!({ "app_id": "tt-key", "app_secret": "tt-secret", "enabled": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    assert_eq!(
+        (
+            page["youtube_available"].clone(),
+            page["tiktok_available"].clone()
+        ),
+        (json!(true), json!(true))
+    );
+
+    for (provider, prefix) in [
+        ("youtube", format!("{}/yt/o/oauth2/v2/auth", h.social_base)),
+        ("tiktok", format!("{}/tt/v2/auth/authorize/", h.social_base)),
+    ] {
+        let (s, _, start) = h
+            .send(me("POST", &format!("/connect/{provider}"), None))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{start}");
+        let url = start["url"].as_str().unwrap_or_default().to_owned();
+        assert!(url.starts_with(&prefix), "{url}");
+        let state = url::Url::parse(&url)
+            .ok()
+            .and_then(|u| {
+                u.query_pairs()
+                    .find(|(k, _)| k == "state")
+                    .map(|(_, v)| v.into_owned())
+            })
+            .unwrap_or_default();
+        let (_, headers, _) = h
+            .send(get(
+                &format!(
+                    "/api/v1/connections/{provider}/callback?code=good&state={}",
+                    urlencoding(&state)
+                ),
+                &alice,
+            ))
+            .await;
+        assert!(
+            headers[header::LOCATION]
+                .to_str()
+                .unwrap_or_default()
+                .ends_with(&format!("{provider}=connected")),
+            "{headers:?}"
+        );
+    }
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    let accounts = page["accounts"].as_array().cloned().unwrap_or_default();
+    let account = |platform: &str| {
+        accounts
+            .iter()
+            .find(|a| a["platform"] == platform)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(account("youtube")["name"], "Shop TV", "{page}");
+    assert_eq!(account("tiktok")["name"], "Shop BD");
+    let (yt, tt) = (id(&account("youtube")), id(&account("tiktok")));
+
+    // YouTube needs a video; videos are checked by their first bytes.
+    let png = b"\x89PNG\r\n\x1a\nfake picture bytes".to_vec();
+    let (_, _, picture) = h
+        .send(upload_file(
+            &format!("{base}/media"),
+            &png,
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    let (s, _, b) = h
+        .send(me(
+            "POST",
+            "/posts",
+            Some(json!({ "account_ids": [yt], "body": "Eid", "media_id": id(&picture) })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert_eq!(
+        b["error"]["details"]["fields"][0]["code"], "video_required",
+        "{b}"
+    );
+    let (s, _, video) = h
+        .send(upload_file(
+            &format!("{base}/media"),
+            FAKE_MP4,
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{video}");
+    let (s, _, created) = h
+        .send(me(
+            "POST",
+            "/posts",
+            Some(
+                json!({ "account_ids": [yt, tt], "body": "Eid collection\nNew colours in store.",
+                          "media_id": id(&video) }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+    for p in created["posts"].as_array().into_iter().flatten() {
+        let (s, _, b) = h
+            .send(me(
+                "POST",
+                &format!("/posts/{}/decision", id(p)),
+                Some(json!({ "decision": "approve" })),
+            ))
+            .await;
+        assert!(s.is_success(), "{b}");
+    }
+
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
+    let endpoints = social::Endpoints::at(&h.social_base);
+    // The stand-in also serves the site's signed picture/video address.
+    let env = dhabok_api::social_runner::SocialEnv {
+        pool: &h.pool,
+        admin_pool: &h.admin_pool,
+        secrets: &secrets,
+        http: &http,
+        endpoints: &endpoints,
+        public_url: &h.social_base,
+    };
+    assert_eq!(dhabok_api::social_runner::publish_pass(env).await, 2);
+    let (_, _, posts) = h.send(get(&format!("{base}/posts"), &alice)).await;
+    let posts = posts["posts"].as_array().cloned().unwrap_or_default();
+    let of = |platform: &str| {
+        posts
+            .iter()
+            .find(|p| p["platform"] == platform)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(of("youtube")["status"], "published", "{posts:?}");
+    assert_eq!(
+        of("youtube")["external_url"],
+        "https://www.youtube.com/watch?v=vid1"
+    );
+    assert_eq!(of("tiktok")["status"], "published", "{posts:?}");
+    dhabok_api::social_runner::sync_pass(env).await;
+    let (_, _, posts) = h.send(get(&format!("{base}/posts"), &alice)).await;
+    let yt_post = posts["posts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| p["platform"] == "youtube")
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_eq!(
+        (yt_post["likes"].clone(), yt_post["comments"].clone()),
+        (json!(9), json!(3))
+    );
     h.drop().await;
 }
