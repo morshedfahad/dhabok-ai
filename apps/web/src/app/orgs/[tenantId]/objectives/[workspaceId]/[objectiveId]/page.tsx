@@ -1,3 +1,4 @@
+import { stepProgress } from "@/lib/home";
 import { MemberAvatar } from "@/components/agents/member-avatar";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -308,6 +309,29 @@ export default async function ObjectivePage({ params }: { params: Params }) {
           <h2 id="tasks-title" className="text-lg font-semibold">
             {t("tasks")}
           </h2>
+          {(() => {
+            const p = stepProgress(d.tasks.map((x) => x.state));
+            return (
+              <div className="flex flex-col gap-1">
+                <p className="text-text-muted text-sm">
+                  {t("progress", { done: p.completed, total: p.total })}
+                </p>
+                <div
+                  role="progressbar"
+                  aria-label={t("tasks")}
+                  aria-valuemin={0}
+                  aria-valuemax={p.total}
+                  aria-valuenow={p.finished}
+                  className="bg-surface-muted h-2 overflow-hidden rounded-full"
+                >
+                  <div
+                    className="bg-primary h-full transition-[width] duration-500 motion-reduce:transition-none"
+                    style={{ width: `${p.total ? (p.finished / p.total) * 100 : 0}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
           <ol className="flex flex-col gap-3">
             {d.tasks.map((task) => (
               <li key={task.id}>

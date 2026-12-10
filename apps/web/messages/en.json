@@ -1015,7 +1015,8 @@
     "ceoSays": "AI CEO · plan {version}",
     "askChanges": "Want something different?",
     "askChangesHint": "Tell the AI CEO what to change; it makes a new plan. Earlier plans are kept.",
-    "sendChanges": "Ask for a new plan"
+    "sendChanges": "Ask for a new plan",
+    "progress": "{done} of {total} steps done"
   },
   "departments": {
     "navLabel": "AI Workforce",
@@ -1112,7 +1113,8 @@
     "saved": "Saved.",
     "saveVersion": "Save as new version",
     "savedVersion": "Saved as a new version.",
-    "changedMeanwhile": "Someone saved a newer version meanwhile. Reload the page and make your change again."
+    "changedMeanwhile": "Someone saved a newer version meanwhile. Reload the page and make your change again.",
+    "previewOf": "Preview of {name}"
   },
   "memory": {
     "title": "Memory",
@@ -1393,7 +1395,12 @@
         "title": "Put a chat box on your website",
         "why": "Visitors get answers day and night; you take over when needed."
       }
-    }
+    },
+    "waitingTitle": "Waiting for you",
+    "planReady": "Plan ready to confirm",
+    "reviewPlan": "Review plan",
+    "approvalNeeded": "A step needs your approval",
+    "allApprovals": "See all {n} approvals"
   },
   "states": {
     "loading": "Loading…",

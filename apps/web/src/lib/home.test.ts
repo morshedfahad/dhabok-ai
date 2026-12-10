@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { homeCounts, setupChecklist } from "./home";
+import { homeCounts, previewable, setupChecklist, stepProgress } from "./home";
 import type { ObjectiveStatus, ObjectiveView } from "./types";
 
 const goal = (status: ObjectiveStatus) => ({ status }) as ObjectiveView;
@@ -21,5 +21,20 @@ describe("setup checklist", () => {
     expect(c.steps.map((s) => s.key)).toEqual(["team", "knowledge", "goal", "invite", "chat"]);
     expect([c.finished, c.total]).toEqual([2, 5]);
     expect(setupChecklist({}).finished).toBe(0);
+  });
+});
+
+describe("goal progress and previews", () => {
+  it("counts finished steps", () => {
+    expect(stepProgress(["completed", "running", "failed", "queued"])).toEqual({
+      completed: 1,
+      finished: 2,
+      total: 4,
+    });
+  });
+  it("previews only safe image types", () => {
+    expect(previewable("image/PNG")).toBe(true);
+    expect(previewable("image/svg+xml")).toBe(false);
+    expect(previewable("text/plain")).toBe(false);
   });
 });

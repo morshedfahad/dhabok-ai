@@ -1,12 +1,14 @@
 import { ChevronRight, FolderKanban, Target } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getFormatter, getTranslations } from "next-intl/server";
+import { getFormatter, getLocale, getTranslations } from "next-intl/server";
 
 import { HomeAsk } from "@/components/home/home-ask";
+import { ApprovalActions } from "@/components/objectives/objective-actions";
 import { SetupChecklist } from "@/components/home/setup-checklist";
 import { CreateWorkspaceForm } from "@/components/orgs/forms";
 import { Alert } from "@dhabok/ui/alert";
+import { buttonVariants } from "@dhabok/ui/button";
 import { Card } from "@dhabok/ui/card";
 import { homeCounts } from "@/lib/home";
 import { apiGet, getSession, loadForPage } from "@/lib/server-api";
@@ -82,6 +84,17 @@ export default async function OrgOverviewPage({
     0,
   );
   const counts = homeCounts(goals, waiting);
+  const locale = await getLocale();
+  const decide = inboxes.flatMap((r, i) =>
+    r.ok
+      ? r.data.items
+          .filter((item) => item.can_decide)
+          .map((item) => ({ ws: all[i]?.id ?? "", item }))
+      : [],
+  );
+  const toConfirm = goals.filter(
+    (g) => g.status === "awaiting_confirmation" && g.started_by === session?.user.id,
+  );
   const ws = main ? `/tenants/${tenantId}/workspaces/${main.id}` : null;
   const [agents, docs, members, invites, widgets] =
     isOwner && ws
@@ -145,6 +158,65 @@ export default async function OrgOverviewPage({
               label={th("credits")}
               href={`${here}/credits`}
             />
+          ) : null}
+        </section>
+      ) : null}
+
+      {decide.length > 0 || toConfirm.length > 0 ? (
+        <section aria-labelledby="waiting-title" className="flex flex-col gap-3">
+          <h2 id="waiting-title" className="text-lg font-semibold">
+            {th("waitingTitle")}
+          </h2>
+          <ul className="flex flex-col gap-3">
+            {toConfirm.slice(0, 3).map((g) => (
+              <li key={g.id}>
+                <Card className="flex flex-wrap items-center justify-between gap-3">
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span className="text-text-muted text-sm">{th("planReady")}</span>
+                    <span className="line-clamp-2 font-medium break-words">{g.goal}</span>
+                  </span>
+                  <Link
+                    href={`${here}/objectives/${g.workspace_id}/${g.id}`}
+                    className={buttonVariants({ size: "sm" })}
+                  >
+                    {th("reviewPlan")}
+                  </Link>
+                </Card>
+              </li>
+            ))}
+            {decide.slice(0, 3).map(({ ws, item }) => (
+              <li key={item.approval.id}>
+                <Card className="flex flex-col gap-2">
+                  <span className="text-text-muted text-sm">{th("approvalNeeded")}</span>
+                  <p className="font-medium break-words">
+                    {item.approval.tool_name[locale] ??
+                      item.approval.tool_name.en ??
+                      item.approval.tool_key}
+                    <span className="text-text-muted font-normal"> · {item.task_title}</span>
+                  </p>
+                  <Link
+                    href={`${here}/objectives/${ws}/${item.objective_id}`}
+                    className="text-primary line-clamp-2 w-fit text-sm break-words underline-offset-4 hover:underline"
+                  >
+                    {item.goal}
+                  </Link>
+                  <ApprovalActions
+                    tenantId={tenantId}
+                    workspaceId={ws}
+                    objectiveId={item.objective_id}
+                    approval={item.approval}
+                  />
+                </Card>
+              </li>
+            ))}
+          </ul>
+          {decide.length > 3 ? (
+            <Link
+              href={`${here}/approvals`}
+              className="text-primary w-fit text-sm underline underline-offset-4"
+            >
+              {th("allApprovals", { n: decide.length })}
+            </Link>
           ) : null}
         </section>
       ) : null}
