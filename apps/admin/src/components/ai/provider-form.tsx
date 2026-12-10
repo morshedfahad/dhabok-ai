@@ -3,7 +3,7 @@
 import { Alert } from "@dhabok/ui/alert";
 import { apiCall } from "@dhabok/ui/api-client";
 import { Button } from "@dhabok/ui/button";
-import { TextField } from "@dhabok/ui/field";
+import { SelectField, TextField } from "@dhabok/ui/field";
 import { FormAlert } from "@dhabok/ui/form-alert";
 import { formRaw, formString, useApiForm } from "@dhabok/ui/use-api-form";
 import { useRouter } from "next/navigation";
@@ -14,7 +14,7 @@ import { adminFieldCodes } from "@/lib/field-codes";
 import type { ProviderView } from "@/lib/types";
 
 /**
- * Connect an Azure OpenAI resource, or change one. The saved key is never
+ * Connect an Azure OpenAI or Azure Speech resource, or change one. The saved key is never
  * shown: leave the field empty to keep it.
  */
 export function ProviderForm({ provider }: { provider?: ProviderView }) {
@@ -23,6 +23,8 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
   const form = useApiForm({ fieldCodes: adminFieldCodes });
   const [saved, setSaved] = useState(false);
   const p = provider ? `provider-${provider.id}` : "provider-new";
+  const [kind, setKind] = useState<ProviderView["kind"]>(provider?.kind ?? "azure_openai");
+  const speech = kind === "azure_speech";
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,7 +35,7 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
     const common = {
       name: formString(data, `${p}-name`),
       endpoint: formString(data, `${p}-endpoint`),
-      api_version: formString(data, `${p}-version`) || null,
+      api_version: speech ? null : formString(data, `${p}-version`) || null,
     };
     const ok = await form.submit(() =>
       provider
@@ -42,7 +44,7 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
             enabled: data.get(`${p}-enabled`) === "on",
             api_key: key === "" ? null : key,
           })
-        : apiCall("POST", "/admin/ai/providers", { ...common, kind: "azure_openai", api_key: key }),
+        : apiCall("POST", "/admin/ai/providers", { ...common, kind, api_key: key }),
     );
     if (ok) {
       setSaved(true);
@@ -55,11 +57,25 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
     <form onSubmit={onSubmit} noValidate className="flex max-w-xl flex-col gap-4">
       <FormAlert message={form.message} error={form.error} />
       {saved ? <Alert tone="success">{t("saved")}</Alert> : null}
+      {provider ? null : (
+        <SelectField
+          id={`${p}-kind`}
+          label={t("providerKind")}
+          hint={t("providerKindHint")}
+          value={kind}
+          onChange={(e) => setKind(e.target.value as ProviderView["kind"])}
+          error={form.fieldError("kind")}
+        >
+          <option value="azure_openai">{t("azure")}</option>
+          <option value="azure_speech">{t("azureSpeech")}</option>
+        </SelectField>
+      )}
       <TextField
+        key={`name-${kind}`}
         id={`${p}-name`}
         label={t("providerName")}
         hint={t("providerNameHint")}
-        defaultValue={provider?.name ?? "Azure OpenAI"}
+        defaultValue={provider?.name ?? (speech ? "Azure Speech" : "Azure OpenAI")}
         maxLength={80}
         required
         error={form.fieldError("name")}
@@ -68,24 +84,30 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
         id={`${p}-endpoint`}
         type="url"
         label={t("endpoint")}
-        hint={t("endpointHint")}
+        hint={speech ? t("endpointHintSpeech") : t("endpointHint")}
         defaultValue={provider?.endpoint ?? ""}
-        placeholder="https://your-resource.openai.azure.com"
+        placeholder={
+          speech
+            ? "https://southeastasia.api.cognitive.microsoft.com"
+            : "https://your-resource.openai.azure.com"
+        }
         autoComplete="off"
         spellCheck={false}
         required
         error={form.fieldError("endpoint")}
       />
-      <TextField
-        id={`${p}-version`}
-        label={t("apiVersion")}
-        hint={t("apiVersionHint")}
-        defaultValue={provider?.api_version ?? ""}
-        autoComplete="off"
-        spellCheck={false}
-        className="max-w-64"
-        error={form.fieldError("api_version")}
-      />
+      {speech ? null : (
+        <TextField
+          id={`${p}-version`}
+          label={t("apiVersion")}
+          hint={t("apiVersionHint")}
+          defaultValue={provider?.api_version ?? ""}
+          autoComplete="off"
+          spellCheck={false}
+          className="max-w-64"
+          error={form.fieldError("api_version")}
+        />
+      )}
       <TextField
         id={`${p}-key`}
         type="password"

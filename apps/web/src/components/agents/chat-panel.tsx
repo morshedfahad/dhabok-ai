@@ -9,6 +9,13 @@ import { Button } from "@dhabok/ui/button";
 import { FormAlert } from "@dhabok/ui/form-alert";
 import { useApiForm } from "@dhabok/ui/use-api-form";
 import { ToolsUsed } from "@/components/tools/tools-used";
+import {
+  ListenButton,
+  MicButton,
+  speakNow,
+  useReadAloud,
+  useVoiceStatus,
+} from "@/components/voice/voice";
 import { webFieldCodes } from "@/lib/field-codes";
 import type { ChatMessage, ChatSource } from "@/lib/types";
 
@@ -37,11 +44,13 @@ export function replyErrorKey(code: string | null | undefined): ReplyErrorKey {
  * appears piece by piece as the agent writes it.
  */
 export function ChatPanel({
+  tenantId,
   path,
   chatPage,
   conversationId,
   initial,
 }: {
+  tenantId: string;
   /** API path of the agent. */
   path: string;
   /** Site path of the chat page. */
@@ -57,6 +66,8 @@ export function ChatPanel({
   const [writing, setWriting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [lost, setLost] = useState(false);
+  const voice = useVoiceStatus(tenantId);
+  const [readAloud, setReadAloud] = useReadAloud();
   const conversation = useRef(conversationId);
   const end = useRef<HTMLDivElement>(null);
 
@@ -96,6 +107,7 @@ export function ChatPanel({
         const message = d.message;
         setWriting(null);
         setMessages((m) => [...m, message]);
+        if (readAloud && voice?.speak && !message.error) void speakNow(tenantId, message.content);
       } else if (name === "error") {
         finished = true;
         setWriting(null);
@@ -137,6 +149,11 @@ export function ChatPanel({
           <Bubble key={m.id} role={m.role} label={m.role === "user" ? t("you") : t("agent")}>
             {m.error ? <span className="text-danger">{t(replyErrorKey(m.error))}</span> : m.content}
             {m.sources && m.sources.length > 0 ? <Sources sources={m.sources} /> : null}
+            {m.role === "assistant" && !m.error ? (
+              <span className="mt-1 block whitespace-normal">
+                <ListenButton tenantId={tenantId} text={m.content} />
+              </span>
+            ) : null}
             <ToolsUsed tools={m.tools_used} />
           </Bubble>
         ))}
@@ -177,10 +194,26 @@ export function ChatPanel({
             {fieldError}
           </p>
         ) : null}
-        <div>
+        <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={busy || !draft.trim()}>
             {busy ? t("sending") : t("send")}
           </Button>
+          <MicButton
+            tenantId={tenantId}
+            disabled={busy}
+            onText={(text) => setDraft((d) => (d.trim() ? `${d.trimEnd()} ${text}` : text))}
+          />
+          {voice?.speak ? (
+            <label className="inline-flex min-h-11 items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={readAloud}
+                onChange={(e) => setReadAloud(e.target.checked)}
+                className="size-4"
+              />
+              {t("readAloud")}
+            </label>
+          ) : null}
         </div>
       </form>
     </section>

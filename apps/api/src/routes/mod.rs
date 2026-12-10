@@ -26,4 +26,5 @@ pub mod site;
 pub mod team;
 pub mod tenancy;
 pub mod tools;
+pub mod voice;
 pub mod workflows;

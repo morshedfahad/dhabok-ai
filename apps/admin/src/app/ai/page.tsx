@@ -43,7 +43,7 @@ export default async function AiPage() {
     apiGet<ModelView[]>("/admin/ai/models"),
   ]);
   if (!providers.ok || !models.ok) return <LoadFailed />;
-  const chat = models.data.filter((m) => m.kind !== "embedding");
+  const chat = models.data.filter((m) => m.kind === "chat");
   const hasDefault = chat.some((m) => m.is_default && m.enabled && m.provider_enabled);
   const hasEmbedding = models.data.some(
     (m) => m.kind === "embedding" && m.is_default && m.enabled && m.provider_enabled,
@@ -67,7 +67,9 @@ export default async function AiPage() {
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="font-semibold">{pr.name}</h3>
                     <span className="flex flex-wrap gap-2">
-                      <Badge tone="plain">{t("azure")}</Badge>
+                      <Badge tone="plain">
+                        {pr.kind === "azure_speech" ? t("azureSpeech") : t("azure")}
+                      </Badge>
                       <Badge tone={pr.enabled ? "ok" : "off"}>
                         {pr.enabled ? t("on") : t("off")}
                       </Badge>
@@ -78,10 +80,14 @@ export default async function AiPage() {
                     <dd className="font-mono break-all" translate="no">
                       {pr.endpoint}
                     </dd>
-                    <dt className="text-text-muted">{t("apiVersion")}</dt>
-                    <dd className="font-mono" translate="no">
-                      {pr.api_version ?? t("v1")}
-                    </dd>
+                    {pr.kind === "azure_speech" ? null : (
+                      <>
+                        <dt className="text-text-muted">{t("apiVersion")}</dt>
+                        <dd className="font-mono" translate="no">
+                          {pr.api_version ?? t("v1")}
+                        </dd>
+                      </>
+                    )}
                     <dt className="text-text-muted">{t("apiKey")}</dt>
                     <dd>{t("keySaved")}</dd>
                     <dt className="text-text-muted">{t("models")}</dt>
@@ -138,6 +144,10 @@ export default async function AiPage() {
                     <span className="flex flex-wrap gap-2">
                       {m.kind === "embedding" ? (
                         <Badge tone="plain">{t("embeddingBadge")}</Badge>
+                      ) : m.kind === "speech_to_text" ? (
+                        <Badge tone="plain">{t("kindListen")}</Badge>
+                      ) : m.kind === "text_to_speech" ? (
+                        <Badge tone="plain">{t("kindSpeak")}</Badge>
                       ) : null}
                       {m.is_default ? <Badge tone="plain">{t("defaultBadge")}</Badge> : null}
                       <Badge tone={m.enabled && m.provider_enabled ? "ok" : "off"}>
@@ -154,9 +164,13 @@ export default async function AiPage() {
                     <dd>
                       {m.kind === "embedding"
                         ? t("priceLineEmbedding", { input: m.input_price })
-                        : t("priceLine", { input: m.input_price, output: m.output_price })}
+                        : m.kind === "speech_to_text"
+                          ? t("priceLineListen", { input: m.input_price })
+                          : m.kind === "text_to_speech"
+                            ? t("priceLineSpeak", { input: m.input_price })
+                            : t("priceLine", { input: m.input_price, output: m.output_price })}
                     </dd>
-                    {m.kind === "embedding" ? null : (
+                    {m.kind !== "chat" ? null : (
                       <>
                         <dt className="text-text-muted">{t("maxOutput")}</dt>
                         <dd>{m.max_output_tokens}</dd>

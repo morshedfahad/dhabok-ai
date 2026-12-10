@@ -63,6 +63,42 @@ fn check_api_version(v: Option<&str>) -> Result<Option<String>, AdminError> {
     }
 }
 
+/// Checks an endpoint for its provider kind, and the API version (speech
+/// has none).
+fn check_endpoint(
+    kind: &str,
+    endpoint: &str,
+    api_version: Option<&str>,
+    policy: EndpointPolicy,
+) -> Result<(String, Option<String>), AdminError> {
+    match kind {
+        "azure_openai" => Ok((
+            ai::endpoint::check_azure(endpoint, policy).map_err(|()| invalid("endpoint"))?,
+            check_api_version(api_version)?,
+        )),
+        "azure_speech" => {
+            if api_version.is_some_and(|v| !v.trim().is_empty()) {
+                return Err(invalid("api_version"));
+            }
+            Ok((
+                ai::endpoint::check_azure_speech(endpoint, policy)
+                    .map_err(|()| invalid("endpoint"))?,
+                None,
+            ))
+        }
+        _ => Err(invalid("kind")),
+    }
+}
+
+/// The model kinds each provider kind serves.
+fn kind_fits(provider_kind: &str, model_kind: &str) -> bool {
+    matches!(
+        (provider_kind, model_kind),
+        ("azure_openai", "chat" | "embedding")
+            | ("azure_speech", "speech_to_text" | "text_to_speech")
+    )
+}
+
 fn check_key(key: &str) -> Result<String, AdminError> {
     let key = key.trim();
     if key.len() < 8 || key.len() > KEY_MAX || !key.bytes().all(|b| b.is_ascii_graphic()) {
@@ -77,7 +113,8 @@ fn check_key(key: &str) -> Result<String, AdminError> {
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct ProviderView {
     pub id: Uuid,
-    /// `azure_openai`.
+    /// `azure_openai` (chat and embedding models) or `azure_speech`
+    /// (listening and speaking models; no API version).
     pub kind: String,
     pub name: String,
     pub endpoint: String,
@@ -94,7 +131,8 @@ pub struct ProviderView {
 /// A new provider.
 #[derive(Clone, Debug, Deserialize, ToSchema)]
 pub struct ProviderInput {
-    /// `azure_openai`.
+    /// `azure_openai` (chat and embedding models) or `azure_speech`
+    /// (listening and speaking models; no API version).
     pub kind: String,
     pub name: String,
     /// Like `https://my-resource.openai.azure.com`.
@@ -196,13 +234,13 @@ pub async fn create_provider(
     meta: &RequestMeta,
 ) -> Result<Uuid, AdminError> {
     access.require(AdminPermission::AiManage)?;
-    if input.kind != "azure_openai" {
-        return Err(invalid("kind"));
-    }
     let name = check_name(&input.name)?;
-    let endpoint =
-        ai::endpoint::check_azure(&input.endpoint, policy).map_err(|()| invalid("endpoint"))?;
-    let api_version = check_api_version(input.api_version.as_deref())?;
+    let (endpoint, api_version) = check_endpoint(
+        &input.kind,
+        &input.endpoint,
+        input.api_version.as_deref(),
+        policy,
+    )?;
     let key = check_key(&input.api_key)?;
     let id = Uuid::now_v7();
     let sealed = secrets
@@ -248,19 +286,22 @@ pub async fn update_provider(
 ) -> Result<(), AdminError> {
     access.require(AdminPermission::AiManage)?;
     let name = check_name(&change.name)?;
-    let endpoint =
-        ai::endpoint::check_azure(&change.endpoint, policy).map_err(|()| invalid("endpoint"))?;
-    let api_version = check_api_version(change.api_version.as_deref())?;
     let new_key = match change.api_key.as_deref().map(str::trim) {
         None | Some("") => None,
         Some(k) => Some(check_key(k)?),
     };
-    let before: Option<(String, bool)> =
-        sqlx::query_as("SELECT endpoint, enabled FROM ai_providers WHERE id = $1 FOR UPDATE")
+    let before: Option<(String, bool, String)> =
+        sqlx::query_as("SELECT endpoint, enabled, kind FROM ai_providers WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(&mut **tx)
             .await?;
-    let (old_endpoint, old_enabled) = before.ok_or(AdminError::NotFound)?;
+    let (old_endpoint, old_enabled, kind) = before.ok_or(AdminError::NotFound)?;
+    let (endpoint, api_version) = check_endpoint(
+        &kind,
+        &change.endpoint,
+        change.api_version.as_deref(),
+        policy,
+    )?;
     // A key is tied to its endpoint: moving to another resource needs the key
     // again, so a saved key is never sent to an address it wasn't made for.
     if endpoint != old_endpoint && new_key.is_none() {
@@ -327,7 +368,11 @@ pub struct ModelView {
     pub max_output_tokens: i32,
     pub sort_order: i32,
     pub usage: UsageSummary,
-    /// `chat` (agents' replies) or `embedding` (knowledge search).
+    /// `chat` (agents' replies), `embedding` (knowledge search),
+    /// `speech_to_text` (listening; deployment = language, e.g. `bn-IN`;
+    /// price per 1M seconds of audio) or `text_to_speech` (speaking;
+    /// deployment = voice name, e.g. `bn-BD-NabanitaNeural`; price per 1M
+    /// characters).
     pub kind: String,
     /// Answers instead when this model is busy or unreachable.
     pub fallback_model_id: Option<Uuid>,
@@ -361,7 +406,8 @@ pub struct ModelInput {
     pub max_output_tokens: i32,
     #[serde(default)]
     pub sort_order: i32,
-    /// `chat` or `embedding`. Set on create; ignored on update.
+    /// `chat`, `embedding`, `speech_to_text` or `text_to_speech` (the last
+    /// two on an `azure_speech` provider). Set on create; ignored on update.
     #[serde(default = "chat_kind")]
     pub kind: String,
     /// A model of the same kind that answers when this one is busy or
@@ -559,16 +605,25 @@ pub async fn create_model(
     access.require(AdminPermission::AiManage)?;
     let checked = check_model(input)?;
     let provider_id = input.provider_id.ok_or_else(|| invalid("provider_id"))?;
-    if !matches!(input.kind.as_str(), "chat" | "embedding") {
+    if !matches!(
+        input.kind.as_str(),
+        "chat" | "embedding" | "speech_to_text" | "text_to_speech"
+    ) {
         return Err(invalid("kind"));
     }
     let deployment = check_deployment(input.deployment.as_deref().unwrap_or_default())?;
-    let exists: Option<bool> = sqlx::query_scalar("SELECT true FROM ai_providers WHERE id = $1")
-        .bind(provider_id)
-        .fetch_optional(&mut **tx)
-        .await?;
-    if exists.is_none() {
-        return Err(invalid("provider_id"));
+    let provider_kind: Option<String> =
+        sqlx::query_scalar("SELECT kind FROM ai_providers WHERE id = $1")
+            .bind(provider_id)
+            .fetch_optional(&mut **tx)
+            .await?;
+    let provider_kind = provider_kind.ok_or_else(|| invalid("provider_id"))?;
+    // A speech resource can't answer chat, and a chat resource can't speak.
+    if !kind_fits(&provider_kind, &input.kind) {
+        return Err(AdminError::Validation {
+            field: "kind",
+            code: "provider_kind",
+        });
     }
     let taken: Option<bool> =
         sqlx::query_scalar("SELECT true FROM ai_models WHERE provider_id = $1 AND deployment = $2")
@@ -696,7 +751,7 @@ pub struct ModelTarget {
     pub model_id: Uuid,
     pub deployment: String,
     pub client: ai::azure::AzureOpenAi,
-    /// `chat` or `embedding`.
+    /// `chat`, `embedding`, `speech_to_text` or `text_to_speech`.
     pub kind: String,
 }
 
@@ -878,6 +933,75 @@ pub async fn embedding_target(
     }))
 }
 
+/// A switched-on speech model, with its provider's key opened.
+#[derive(Debug)]
+pub struct SpeechTarget {
+    pub model_id: Uuid,
+    /// The listening language (`bn-IN`) or voice name (`bn-BD-NabanitaNeural`).
+    pub deployment: String,
+    pub client: ai::speech::AzureSpeech,
+}
+
+/// The switched-on listening (`speech_to_text`) or speaking
+/// (`text_to_speech`) model for `language` (`bn`, `en`): one whose
+/// deployment starts with that language, the default first; otherwise the
+/// default model of that kind. `None` when there is none. No staff check:
+/// the key never leaves the server.
+///
+/// # Errors
+/// `Conflict` (`key_unreadable`); database errors.
+pub async fn speech_target(
+    conn: &mut PgConnection,
+    secrets: &SecretBox,
+    kind: &str,
+    language: &str,
+) -> Result<Option<SpeechTarget>, AdminError> {
+    let row: Option<(Uuid, Uuid, String, String, Vec<u8>)> = sqlx::query_as(
+        "SELECT m.id, p.id, m.deployment, p.endpoint, p.key_sealed
+           FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+          WHERE m.enabled AND p.enabled AND p.kind = 'azure_speech' AND m.kind = $1
+            AND (lower(split_part(m.deployment, '-', 1)) = $2 OR m.is_default)
+          ORDER BY (lower(split_part(m.deployment, '-', 1)) = $2) DESC, m.is_default DESC,
+                   m.sort_order, m.name
+          LIMIT 1",
+    )
+    .bind(kind)
+    .bind(language)
+    .fetch_optional(conn)
+    .await?;
+    let Some((model_id, provider_id, deployment, endpoint, sealed)) = row else {
+        return Ok(None);
+    };
+    let key = secrets
+        .open(&sealed, &key_context(provider_id))
+        .ok()
+        .and_then(|k| String::from_utf8(k).ok())
+        .ok_or(AdminError::Conflict("key_unreadable"))?;
+    Ok(Some(SpeechTarget {
+        model_id,
+        deployment,
+        client: ai::speech::AzureSpeech {
+            endpoint,
+            api_key: key,
+        },
+    }))
+}
+
+/// Which voice features are set up: (listening, speaking).
+///
+/// # Errors
+/// Database errors.
+pub async fn speech_available(conn: &mut PgConnection) -> Result<(bool, bool), AdminError> {
+    Ok(sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+                         WHERE m.enabled AND p.enabled AND m.kind = 'speech_to_text'),
+                EXISTS (SELECT 1 FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+                         WHERE m.enabled AND p.enabled AND m.kind = 'text_to_speech')",
+    )
+    .fetch_one(conn)
+    .await?)
+}
+
 /// The outcome of a test call.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct ModelTestResult {
@@ -972,5 +1096,52 @@ mod tests {
         assert!(check_deployment("gpt-5-mini").is_ok());
         assert!(check_deployment("gpt/../x").is_err());
         assert!(check_deployment("-x").is_err());
+        assert!(check_deployment("bn-BD-NabanitaNeural").is_ok());
+    }
+
+    #[test]
+    fn provider_and_model_kinds() {
+        let strict = EndpointPolicy::Strict;
+        assert!(
+            check_endpoint(
+                "azure_speech",
+                "https://eastus.api.cognitive.microsoft.com",
+                None,
+                strict
+            )
+            .is_ok()
+        );
+        assert!(
+            check_endpoint(
+                "azure_speech",
+                "https://acme.openai.azure.com",
+                None,
+                strict
+            )
+            .is_err()
+        );
+        assert!(
+            check_endpoint(
+                "azure_speech",
+                "https://eastus.api.cognitive.microsoft.com",
+                Some("2024-10-21"),
+                strict
+            )
+            .is_err()
+        );
+        assert!(
+            check_endpoint(
+                "azure_openai",
+                "https://eastus.api.cognitive.microsoft.com",
+                None,
+                strict
+            )
+            .is_err()
+        );
+        assert!(check_endpoint("other", "https://acme.openai.azure.com", None, strict).is_err());
+        assert!(kind_fits("azure_speech", "text_to_speech"));
+        assert!(kind_fits("azure_openai", "embedding"));
+        assert!(!kind_fits("azure_speech", "chat"));
+        assert!(!kind_fits("azure_openai", "speech_to_text"));
     }
 }

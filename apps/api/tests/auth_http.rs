@@ -9354,3 +9354,336 @@ async fn help_page_and_contact_form() {
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
+
+/// A stand-in for Azure Speech: listening answers "Heard <language>",
+/// speaking answers fake MP3 bytes naming the voice. Both check the key.
+async fn fake_speech() -> String {
+    use axum::extract::Query;
+    use axum::response::IntoResponse as _;
+    use axum::routing::post as axum_post;
+    fn key_ok(headers: &HeaderMap) -> bool {
+        headers
+            .get("Ocp-Apim-Subscription-Key")
+            .and_then(|v| v.to_str().ok())
+            == Some(FAKE_AZURE_KEY)
+    }
+    async fn listen(
+        headers: HeaderMap,
+        Query(q): Query<HashMap<String, String>>,
+        body: axum::body::Bytes,
+    ) -> axum::response::Response {
+        if !key_ok(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        assert!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.starts_with("audio/wav")),
+        );
+        assert_eq!(&body[0..4], b"RIFF");
+        let language = q.get("language").cloned().unwrap_or_default();
+        axum::Json(
+            json!({ "RecognitionStatus": "Success", "DisplayText": format!("Heard {language}") }),
+        )
+        .into_response()
+    }
+    async fn speak(headers: HeaderMap, body: String) -> axum::response::Response {
+        if !key_ok(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        assert!(body.starts_with("<speak"), "{body}");
+        let voice = body
+            .split("name='")
+            .nth(1)
+            .and_then(|r| r.split('\'').next())
+            .unwrap_or_default()
+            .to_owned();
+        (
+            [(header::CONTENT_TYPE, "audio/mpeg")],
+            format!("ID3 {voice}"),
+        )
+            .into_response()
+    }
+    let app = axum::Router::new()
+        .route(
+            "/speech/recognition/conversation/cognitiveservices/v1",
+            axum_post(listen),
+        )
+        .route("/cognitiveservices/v1", axum_post(speak));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+/// `seconds` of silence as 16 kHz, 16-bit, mono WAV.
+fn test_wav(seconds: u32) -> Vec<u8> {
+    let data = seconds * 32_000;
+    let mut w = Vec::new();
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&16_000u32.to_le_bytes());
+    w.extend_from_slice(&32_000u32.to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data.to_le_bytes());
+    w.resize(44 + data as usize, 0);
+    w
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn people_speak_to_dhabok_and_hear_answers() {
+    let h = Harness::new().await;
+    let endpoint = fake_speech().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Shop" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = id(&org);
+    let voice = format!("/api/v1/tenants/{tenant}/voice");
+    let listen = |path: &str, wav: Vec<u8>, session: &str, csrf: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("origin", ORIGIN)
+            .header(header::COOKIE, format!("dhabok_session={session}"))
+            .header("x-csrf-token", csrf)
+            .header(header::CONTENT_TYPE, "audio/wav")
+            .body(Body::from(wav))
+            .unwrap_or_default()
+    };
+
+    // Nothing set up yet.
+    let (s, _, status) = h.send(get(&voice, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{status}");
+    assert_eq!(
+        status,
+        json!({ "listen": false, "speak": false, "max_seconds": 30 })
+    );
+    let (s, _, body) = h
+        .send(listen(
+            &format!("{voice}/transcribe?language=bn"),
+            test_wav(2),
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["details"]["reason"], "voice_not_set_up");
+
+    // Staff add an Azure Speech resource: speech addresses only, no API version.
+    let (s, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_speech", "name": "Speech", "endpoint": "https://acme.openai.azure.com", "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_speech", "name": "Speech", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{provider}");
+    let model = |deployment: &str, kind: &str, price: &str, default: bool| {
+        json!({
+            "provider_id": id(&provider), "deployment": deployment, "name": deployment,
+            "kind": kind, "enabled": true, "is_default": default,
+            "input_price": price, "output_price": "0", "max_output_tokens": 16,
+        })
+    };
+    // A speech resource can't answer chat.
+    let (s, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("gpt", "chat", "1", false)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body["error"]["details"]["fields"][0]["code"],
+        "provider_kind"
+    );
+    let mut models = HashMap::new();
+    for (deployment, kind, price, default) in [
+        ("en-US", "speech_to_text", "277.78", true),
+        ("bn-IN", "speech_to_text", "277.78", false),
+        ("en-US-AvaNeural", "text_to_speech", "16", true),
+        ("bn-BD-NabanitaNeural", "text_to_speech", "16", false),
+    ] {
+        let (s, _, m) = h
+            .send(admin(
+                "POST",
+                "/api/v1/admin/ai/models",
+                Some(model(deployment, kind, price, default)),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{m}");
+        models.insert(deployment, id(&m));
+    }
+    let (_, _, status) = h.send(get(&voice, &alice)).await;
+    assert_eq!(
+        status,
+        json!({ "listen": true, "speak": true, "max_seconds": 30 })
+    );
+
+    // Staff test both kinds.
+    let (_, _, test) = h
+        .send(admin(
+            "POST",
+            &format!(
+                "/api/v1/admin/ai/models/{}/test",
+                models["bn-BD-NabanitaNeural"]
+            ),
+            None,
+        ))
+        .await;
+    assert_eq!(test["ok"], true, "{test}");
+    assert!(
+        test["reply"]
+            .as_str()
+            .is_some_and(|r| r.ends_with("KB of audio")),
+        "{test}"
+    );
+    let (_, _, test) = h
+        .send(admin(
+            "POST",
+            &format!("/api/v1/admin/ai/models/{}/test", models["bn-IN"]),
+            None,
+        ))
+        .await;
+    assert_eq!(test["ok"], true, "{test}");
+    assert_eq!(test["reply"], "Heard bn-IN");
+
+    // Speaking Bangla is heard by the Bangla model; anything else by the default.
+    let (s, _, heard) = h
+        .send(listen(
+            &format!("{voice}/transcribe?language=bn"),
+            test_wav(2),
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{heard}");
+    assert_eq!(heard["text"], "Heard bn-IN");
+    let (_, _, heard) = h
+        .send(listen(
+            &format!("{voice}/transcribe"),
+            test_wav(1),
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(heard["text"], "Heard en-US");
+    // Only short 16 kHz mono WAV.
+    let (s, _, body) = h
+        .send(listen(
+            &format!("{voice}/transcribe"),
+            b"not audio".to_vec(),
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["details"]["fields"][0]["code"], "invalid");
+    let (s, _, body) = h
+        .send(listen(
+            &format!("{voice}/transcribe"),
+            test_wav(31),
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["details"]["fields"][0]["code"], "too_long");
+
+    // Answers are read in the voice of their language.
+    let (s, headers, audio) = h
+        .send_text(authed(
+            "POST",
+            &format!("{voice}/speak"),
+            Some(json!({ "text": "**আপনার** পরিকল্পনা তৈরি।" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{audio}");
+    assert_eq!(headers[header::CONTENT_TYPE], "audio/mpeg");
+    assert_eq!(audio, "ID3 bn-BD-NabanitaNeural");
+    let (_, _, audio) = h
+        .send_text(authed(
+            "POST",
+            &format!("{voice}/speak"),
+            Some(json!({ "text": "Your plan is ready." })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(audio, "ID3 en-US-AvaNeural");
+    let (s, _, _) = h
+        .send(authed(
+            "POST",
+            &format!("{voice}/speak"),
+            Some(json!({ "text": "  ** " })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Every call was charged: 3 s heard and 2 answers read.
+    let (_, _, credits) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/credits"), &alice))
+        .await;
+    let usage: Vec<&Value> = credits["entries"]
+        .as_array()
+        .map(|e| e.iter().filter(|e| e["kind"] == "usage").collect())
+        .unwrap_or_default();
+    assert_eq!(usage.len(), 4, "{credits}");
+    assert_ne!(credits["balance"], "100.0000");
+
+    // Other people can't use the organization's voice.
+    let (bob, bob_csrf) = h.signed_in("bob@example.com").await;
+    let (s, _, _) = h.send(get(&voice, &bob)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = h
+        .send(listen(
+            &format!("{voice}/transcribe"),
+            test_wav(1),
+            &bob,
+            &bob_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    h.drop().await;
+}

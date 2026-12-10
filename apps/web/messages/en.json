@@ -519,7 +519,8 @@
       "empty_reply": "The agent gave an empty answer. Try asking differently.",
       "other": "The agent couldn't answer. Try again."
     },
-    "sources": "{count, plural, one {# source} other {# sources}}"
+    "sources": "{count, plural, one {# source} other {# sources}}",
+    "readAloud": "Read answers aloud"
   },
   "credits": {
     "title": "Credits",
@@ -1495,5 +1496,28 @@
     "costTitle": "Pay only for the work done",
     "costBody": "Dhabok uses credits: each answer or step uses a little. Buy credits when you need them, in taka or dollars, and see every credit spent.",
     "questions": "Questions? See Help"
+  },
+  "voice": {
+    "speak": "Speak",
+    "stop": "Stop ({seconds}s left)",
+    "working": "Listening…",
+    "recording": "Recording. Press Stop when you're done.",
+    "languageLabel": "Language you speak: {language}. Press to change.",
+    "language": {
+      "bn": "বাংলা",
+      "en": "English"
+    },
+    "listen": "Listen",
+    "stopListening": "Stop",
+    "loading": "Getting audio…",
+    "error": {
+      "mic": "Allow the microphone for this site in your browser, then try again.",
+      "unsupported": "This browser can't record sound. Try Chrome, Edge, Firefox or Safari.",
+      "notSetUp": "Voice isn't set up yet.",
+      "credits": "No credits left. Buy credits to keep using voice.",
+      "busy": "Too many voice requests. Wait a minute and try again.",
+      "other": "Voice didn't work. Try again.",
+      "nothing": "Didn't catch that. Speak a little louder and try again."
+    }
   }
 }

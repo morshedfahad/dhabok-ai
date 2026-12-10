@@ -54,9 +54,120 @@ pub fn check_azure(value: &str, policy: EndpointPolicy) -> Result<String, ()> {
     })
 }
 
+/// Host suffix of Azure Speech regional endpoints, and the hosts the server
+/// actually calls for listening and speaking.
+const SPEECH_SUFFIX: &str = ".api.cognitive.microsoft.com";
+const STT_SUFFIX: &str = ".stt.speech.microsoft.com";
+const TTS_SUFFIX: &str = ".tts.speech.microsoft.com";
+
+/// Checks an Azure Speech endpoint and returns it normalized, as
+/// `https://<region>.api.cognitive.microsoft.com`. Azure shows the regional
+/// address in that form; the listening and speaking addresses of the same
+/// region (`<region>.stt.speech…`, `<region>.tts.speech…`) are accepted too.
+///
+/// # Errors
+/// `Err(())` when it isn't an allowed address.
+#[allow(clippy::result_unit_err)]
+pub fn check_azure_speech(value: &str, policy: EndpointPolicy) -> Result<String, ()> {
+    let url = Url::parse(value.trim()).map_err(|_| ())?;
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+        return Err(());
+    }
+    let host = url.host_str().ok_or(())?.to_ascii_lowercase();
+    let path_ok = matches!(
+        url.path().trim_end_matches('/'),
+        "" | "/sts/v1.0/issuetoken"
+    );
+    if !path_ok {
+        return Err(());
+    }
+    match url.scheme() {
+        "https" if url.port().is_none() => {
+            let region = [SPEECH_SUFFIX, STT_SUFFIX, TTS_SUFFIX]
+                .iter()
+                .find_map(|s| host.strip_suffix(s))
+                .ok_or(())?;
+            let ok = !region.is_empty()
+                && region.len() <= 32
+                && region
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+            if ok {
+                Ok(format!("https://{region}{SPEECH_SUFFIX}"))
+            } else {
+                Err(())
+            }
+        }
+        "http" if policy == EndpointPolicy::AllowLocalForTests && host == "127.0.0.1" => {
+            Ok(match url.port() {
+                Some(port) => format!("http://{host}:{port}"),
+                None => format!("http://{host}"),
+            })
+        }
+        _ => Err(()),
+    }
+}
+
+/// The listening and speaking base addresses for a checked speech endpoint.
+/// A test stand-in (`http://127.0.0.1:…`) serves both itself.
+#[must_use]
+pub fn speech_hosts(endpoint: &str) -> (String, String) {
+    match endpoint
+        .strip_prefix("https://")
+        .and_then(|h| h.strip_suffix(SPEECH_SUFFIX))
+    {
+        Some(region) => (
+            format!("https://{region}{STT_SUFFIX}"),
+            format!("https://{region}{TTS_SUFFIX}"),
+        ),
+        None => (endpoint.to_owned(), endpoint.to_owned()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speech_endpoints() {
+        let ok = |v| check_azure_speech(v, EndpointPolicy::Strict);
+        assert_eq!(
+            ok("https://southeastasia.api.cognitive.microsoft.com/"),
+            Ok("https://southeastasia.api.cognitive.microsoft.com".to_owned())
+        );
+        assert_eq!(
+            ok("https://EastUS.tts.speech.microsoft.com"),
+            Ok("https://eastus.api.cognitive.microsoft.com".to_owned())
+        );
+        assert!(ok("https://eastus.api.cognitive.microsoft.com/sts/v1.0/issuetoken").is_ok());
+        for bad in [
+            "http://eastus.api.cognitive.microsoft.com",
+            "https://evil.com",
+            "https://api.cognitive.microsoft.com",
+            "https://a.b.api.cognitive.microsoft.com",
+            "https://eastus.api.cognitive.microsoft.com:444",
+            "https://eastus.api.cognitive.microsoft.com/other",
+            "https://u:p@eastus.api.cognitive.microsoft.com",
+            "http://127.0.0.1:9000",
+        ] {
+            assert!(ok(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            check_azure_speech("http://127.0.0.1:9000", EndpointPolicy::AllowLocalForTests),
+            Ok("http://127.0.0.1:9000".to_owned())
+        );
+        assert_eq!(
+            speech_hosts("https://eastus.api.cognitive.microsoft.com"),
+            (
+                "https://eastus.stt.speech.microsoft.com".to_owned(),
+                "https://eastus.tts.speech.microsoft.com".to_owned()
+            )
+        );
+        assert_eq!(
+            speech_hosts("http://127.0.0.1:9000").0,
+            "http://127.0.0.1:9000"
+        );
+    }
 
     #[test]
     fn accepts_azure_resources_only() {

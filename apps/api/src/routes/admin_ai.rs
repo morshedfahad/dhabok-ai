@@ -190,7 +190,8 @@ pub async fn update_model(
 }
 
 /// Send a short test message to the model and show its reply, tokens and
-/// cost. Works for switched-off models too. The call is recorded as usage.
+/// cost (speaking models read a line aloud; listening models hear a second
+/// of silence). Works for switched-off models too. The call is recorded as usage.
 /// Needs `admin.ai.manage`. At most 10 every 15 minutes.
 #[utoipa::path(post, path = "/api/v1/admin/ai/models/{model_id}/test", tag = "admin",
     params(("model_id" = Uuid, Path)),
@@ -237,7 +238,48 @@ pub async fn test_model(
         tools: Vec::new(),
     };
     let started = Instant::now();
-    let outcome = if target.kind == "embedding" {
+    let speech = || ai::speech::AzureSpeech {
+        endpoint: target.client.endpoint.clone(),
+        api_key: target.client.api_key.clone(),
+    };
+    let outcome = if target.kind == "text_to_speech" {
+        // Speaking: read a short line aloud; usage counts characters.
+        let line = if ai::speech::language_of(&target.deployment) == "bn" {
+            "হ্যালো, আমি ধাবক।"
+        } else {
+            "Hello, this is Dhabok."
+        };
+        speech()
+            .synthesize(&auth.ai_http, &target.deployment, line)
+            .await
+            .map(|audio| ai::Completion {
+                text: format!("{} KB of audio", audio.len().div_ceil(1024)),
+                usage: ai::TokenUsage {
+                    input_tokens: u32::try_from(line.chars().count()).unwrap_or(0),
+                    output_tokens: 0,
+                },
+                finish_reason: None,
+                tool_calls: Vec::new(),
+            })
+    } else if target.kind == "speech_to_text" {
+        // Listening: one second of silence; usage counts seconds.
+        speech()
+            .transcribe(&auth.ai_http, &target.deployment, silent_wav(1))
+            .await
+            .map(|text| ai::Completion {
+                text: if text.is_empty() {
+                    "Connected (heard silence)".to_owned()
+                } else {
+                    text
+                },
+                usage: ai::TokenUsage {
+                    input_tokens: 1,
+                    output_tokens: 0,
+                },
+                finish_reason: None,
+                tool_calls: Vec::new(),
+            })
+    } else if target.kind == "embedding" {
         // An embedding model makes vectors, not replies.
         target
             .client
@@ -279,6 +321,26 @@ pub async fn test_model(
     .await?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(result))
+}
+
+/// `seconds` of silence as 16 kHz, 16-bit, mono WAV.
+fn silent_wav(seconds: u32) -> Vec<u8> {
+    let data = seconds * 32_000;
+    let mut w = Vec::with_capacity(44 + data as usize);
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + data).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes());
+    w.extend_from_slice(&16_000u32.to_le_bytes());
+    w.extend_from_slice(&32_000u32.to_le_bytes());
+    w.extend_from_slice(&2u16.to_le_bytes());
+    w.extend_from_slice(&16u16.to_le_bytes());
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&data.to_le_bytes());
+    w.resize(44 + data as usize, 0);
+    w
 }
 
 // ---------- agent templates ----------

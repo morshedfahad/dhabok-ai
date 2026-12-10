@@ -30,8 +30,21 @@ export function ModelForm({
   const [saved, setSaved] = useState(false);
   const [kind, setKind] = useState(model?.kind ?? "chat");
   const embedding = kind === "embedding";
+  const listening = kind === "speech_to_text";
+  const speaking = kind === "text_to_speech";
+  const speech = listening || speaking;
+  // Only chat models write replies: output price, length and fallback.
+  const chat = !embedding && !speech;
   const p = model ? `model-${model.id}` : "model-new";
   const fallbacks = models.filter((m) => m.kind === "chat" && m.id !== model?.id);
+  const fitting = providers.filter((pr) => (pr.kind === "azure_speech") === speech);
+  const defaults = speaking
+    ? { deployment: "bn-BD-NabanitaNeural", name: "Bangla voice", price: "16" }
+    : listening
+      ? { deployment: "bn-IN", name: "Bangla listening", price: "277.78" }
+      : embedding
+        ? { deployment: "text-embedding-3-small", name: "Text embedding 3 small", price: "0.02" }
+        : { deployment: "gpt-5-mini", name: "GPT-5 mini", price: "0.25" };
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -43,13 +56,13 @@ export function ModelForm({
       enabled: data.get(`${p}-enabled`) === "on",
       is_default: data.get(`${p}-default`) === "on",
       input_price: formString(data, `${p}-input`),
-      // Embedding models only read text.
-      output_price: embedding ? "0" : formString(data, `${p}-output`),
-      max_output_tokens: embedding
-        ? (model?.max_output_tokens ?? 4000)
-        : Number(formString(data, `${p}-max`)) || 0,
+      // Embedding and speech models only have one price.
+      output_price: chat ? formString(data, `${p}-output`) : "0",
+      max_output_tokens: chat
+        ? Number(formString(data, `${p}-max`)) || 0
+        : (model?.max_output_tokens ?? 4000),
       sort_order: Number(formString(data, `${p}-sort`)) || 0,
-      fallback_model_id: embedding ? null : formString(data, `${p}-fallback`) || null,
+      fallback_model_id: chat ? formString(data, `${p}-fallback`) || null : null,
     };
     const ok = await form.submit(() =>
       model
@@ -84,13 +97,21 @@ export function ModelForm({
           >
             <option value="chat">{t("kindChat")}</option>
             <option value="embedding">{t("kindEmbedding")}</option>
+            <option value="speech_to_text">{t("kindListen")}</option>
+            <option value="text_to_speech">{t("kindSpeak")}</option>
           </SelectField>
           <SelectField
+            key={`provider-${speech ? "speech" : "openai"}`}
             id={`${p}-provider`}
             label={t("provider")}
+            hint={
+              fitting.length === 0
+                ? t(speech ? "needSpeechProvider" : "needOpenAiProvider")
+                : undefined
+            }
             error={form.fieldError("provider_id")}
           >
-            {providers.map((pr) => (
+            {fitting.map((pr) => (
               <option key={pr.id} value={pr.id}>
                 {pr.name}
               </option>
@@ -100,8 +121,16 @@ export function ModelForm({
             key={`deployment-${kind}`}
             id={`${p}-deployment`}
             label={t("deployment")}
-            hint={embedding ? t("deploymentHintEmbedding") : t("deploymentHint")}
-            defaultValue={embedding ? "text-embedding-3-small" : "gpt-5-mini"}
+            hint={
+              speaking
+                ? t("deploymentHintSpeak")
+                : listening
+                  ? t("deploymentHintListen")
+                  : embedding
+                    ? t("deploymentHintEmbedding")
+                    : t("deploymentHint")
+            }
+            defaultValue={defaults.deployment}
             autoComplete="off"
             spellCheck={false}
             maxLength={64}
@@ -115,7 +144,7 @@ export function ModelForm({
         id={`${p}-name`}
         label={t("modelName")}
         hint={t("modelNameHint")}
-        defaultValue={model?.name ?? (embedding ? "Text embedding 3 small" : "GPT-5 mini")}
+        defaultValue={model?.name ?? defaults.name}
         maxLength={80}
         required
         error={form.fieldError("name")}
@@ -125,13 +154,13 @@ export function ModelForm({
           key={`input-${kind}`}
           id={`${p}-input`}
           inputMode="decimal"
-          label={t("inputPrice")}
-          hint={t("priceHint")}
-          defaultValue={model?.input_price ?? (embedding ? "0.02" : "0.25")}
+          label={listening ? t("listenPrice") : speaking ? t("speakPrice") : t("inputPrice")}
+          hint={listening ? t("listenPriceHint") : speaking ? t("speakPriceHint") : t("priceHint")}
+          defaultValue={model?.input_price ?? defaults.price}
           required
           error={form.fieldError("input_price")}
         />
-        {embedding ? null : (
+        {!chat ? null : (
           <TextField
             id={`${p}-output`}
             inputMode="decimal"
@@ -145,7 +174,7 @@ export function ModelForm({
       </div>
       <p className="text-text-muted text-sm">{t("priceNote")}</p>
       <div className="grid gap-4 sm:grid-cols-2">
-        {embedding ? null : (
+        {!chat ? null : (
           <TextField
             id={`${p}-max`}
             type="number"
@@ -165,7 +194,7 @@ export function ModelForm({
           defaultValue={model?.sort_order ?? 0}
         />
       </div>
-      {embedding ? null : (
+      {!chat ? null : (
         <SelectField
           id={`${p}-fallback`}
           label={t("fallback")}
@@ -203,7 +232,11 @@ export function ModelForm({
         <span className="flex flex-col">
           <span className="font-medium">{t("isDefault")}</span>
           <span className="text-text-muted text-sm">
-            {embedding ? t("isDefaultHintEmbedding") : t("isDefaultHint")}
+            {speech
+              ? t("isDefaultHintSpeech")
+              : embedding
+                ? t("isDefaultHintEmbedding")
+                : t("isDefaultHint")}
           </span>
         </span>
       </label>

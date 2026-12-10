@@ -8,7 +8,7 @@ use crate::routes::{
     admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts, auth,
     capabilities, connections, credits, customer_chat, departments, google_sign_in, health, help,
     knowledge, mfa, monitoring, notifications, objectives, payments, site, team, tenancy, tools,
-    workflows,
+    voice, workflows,
 };
 
 #[derive(OpenApi)]
@@ -95,6 +95,9 @@ use crate::routes::{
         customer_chat::thread,
         customer_chat::send,
         help::get_help,
+        voice::status,
+        voice::transcribe,
+        voice::speak,
         notifications::list,
         notifications::mark_read,
         notifications::settings,
@@ -256,6 +259,7 @@ use crate::routes::{
         (name = "workforce", description = "The AI workforce: capabilities agents offer, matching work to agents, and objectives planned by the Master AI CEO."),
         (name = "tools", description = "Web tools agents may call, set up by staff: approved domains only, every call recorded."),
         (name = "monitoring", description = "An organization's runs, their cost and traces, and alerts (never message text)."),
+        (name = "voice", description = "Speak to Dhabok and hear its answers (Azure Speech, set up by staff). Charged in credits."),
         (name = "credits", description = "Credits pay for AI use: the organization's balance and history, and (staff) the price and adjustments."),
         (name = "admin", description = "Platform administration (the admin module). Platform staff only, and the session must have passed two-step verification. Each operation also needs its own `admin.*` permission."),
         (name = "auth", description = "Accounts and sessions. State-changing requests need an allowed Origin; authenticated ones also need the X-CSRF-Token header.")

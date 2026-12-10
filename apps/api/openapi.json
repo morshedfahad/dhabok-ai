@@ -421,7 +421,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Send a short test message to the model and show its reply, tokens and\ncost. Works for switched-off models too. The call is recorded as usage.\nNeeds `admin.ai.manage`. At most 10 every 15 minutes.",
+        "summary": "Send a short test message to the model and show its reply, tokens and\ncost (speaking models read a line aloud; listening models hear a second\nof silence). Works for switched-off models too. The call is recorded as usage.\nNeeds `admin.ai.manage`. At most 10 every 15 minutes.",
         "operationId": "test_model",
         "parameters": [
           {
@@ -7407,6 +7407,267 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/voice": {
+      "get": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "What voice features are set up. Any member.",
+        "operationId": "status",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/voice/speak": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Read text aloud; the answer is MP3 audio (`audio/mpeg`). Any member;\ncharged in credits. Shares the voice limit with listening.",
+        "operationId": "speak",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpeakInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "MP3 audio",
+            "content": {
+              "audio/mpeg": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "No credits left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`voice_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`text`: `required`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The speech service failed; `reason` says how",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/voice/transcribe": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Turn a short recording into words. The body is 16 kHz, 16-bit, mono WAV\n(`audio/wav`), at most 30 seconds. Any member; charged in credits. At\nmost 60 voice calls every 10 minutes.",
+        "operationId": "transcribe",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "language",
+            "in": "path",
+            "description": "`bn` or `en` (default `en`).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "audio/wav": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Transcript"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "No credits left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`voice_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`audio`: `invalid` or `too_long`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The speech service failed; `reason` says how",
             "content": {
               "application/json": {
                 "schema": {
@@ -16989,7 +17250,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`chat` or `embedding`. Set on create; ignored on update."
+            "description": "`chat`, `embedding`, `speech_to_text` or `text_to_speech` (the last\ntwo on an `azure_speech` provider). Set on create; ignored on update."
           },
           "max_output_tokens": {
             "type": "integer",
@@ -17116,7 +17377,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`chat` (agents' replies) or `embedding` (knowledge search)."
+            "description": "`chat` (agents' replies), `embedding` (knowledge search),\n`speech_to_text` (listening; deployment = language, e.g. `bn-IN`;\nprice per 1M seconds of audio) or `text_to_speech` (speaking;\ndeployment = voice name, e.g. `bn-BD-NabanitaNeural`; price per 1M\ncharacters)."
           },
           "max_output_tokens": {
             "type": "integer",
@@ -18417,7 +18678,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`azure_openai`."
+            "description": "`azure_openai` (chat and embedding models) or `azure_speech`\n(listening and speaking models; no API version)."
           },
           "name": {
             "type": "string"
@@ -18493,7 +18754,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`azure_openai`."
+            "description": "`azure_openai` (chat and embedding models) or `azure_speech`\n(listening and speaking models; no API version)."
           },
           "model_count": {
             "type": "integer",
@@ -19587,6 +19848,26 @@
           "n": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "SpeakInput": {
+        "type": "object",
+        "description": "Text to read aloud.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`bn` or `en`; omit to guess from the text."
+          },
+          "text": {
+            "type": "string",
+            "description": "Markdown is fine: marks and links are left out, and long text is cut\nto about 2,000 characters."
           }
         }
       },
@@ -20944,6 +21225,19 @@
           }
         }
       },
+      "Transcript": {
+        "type": "object",
+        "description": "What was heard.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Empty when nothing was heard."
+          }
+        }
+      },
       "UsageSummary": {
         "type": "object",
         "description": "Totals for the last 30 days.",
@@ -21163,6 +21457,31 @@
           "with_person": {
             "type": "boolean",
             "description": "A person is answering."
+          }
+        }
+      },
+      "VoiceStatus": {
+        "type": "object",
+        "description": "What voice features are set up.",
+        "required": [
+          "listen",
+          "speak",
+          "max_seconds"
+        ],
+        "properties": {
+          "listen": {
+            "type": "boolean",
+            "description": "Speaking to Dhabok works (a listening model is switched on)."
+          },
+          "max_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Longest recording, in seconds.",
+            "minimum": 0
+          },
+          "speak": {
+            "type": "boolean",
+            "description": "Answers can be read aloud (a speaking model is switched on)."
           }
         }
       },
@@ -21716,6 +22035,10 @@
     {
       "name": "monitoring",
       "description": "An organization's runs, their cost and traces, and alerts (never message text)."
+    },
+    {
+      "name": "voice",
+      "description": "Speak to Dhabok and hear its answers (Azure Speech, set up by staff). Charged in credits."
     },
     {
       "name": "credits",
