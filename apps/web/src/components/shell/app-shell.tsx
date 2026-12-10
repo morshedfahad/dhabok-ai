@@ -1,5 +1,5 @@
 import { SiteLogo } from "@dhabok/ui/site-logo";
-import { CircleHelp, Settings2, UserRound } from "lucide-react";
+import { Bell, CircleHelp, Settings2, UserRound } from "lucide-react";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
@@ -8,7 +8,8 @@ import { SignOutButton } from "@/components/auth/token-forms";
 import { buttonVariants } from "@dhabok/ui/button";
 import { cn } from "@dhabok/ui/cn";
 import type { Preferences as Prefs } from "@/lib/preferences";
-import { getSession } from "@/lib/server-api";
+import { apiGet, getSession } from "@/lib/server-api";
+import type { NotificationList } from "@/lib/types";
 import { getSite } from "@/lib/site";
 
 import { BottomNav } from "./bottom-nav";
@@ -21,6 +22,8 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
   const preferences = <Preferences theme={prefs.theme} locale={prefs.locale} />;
   const expanded = prefs.sidebar === "expanded";
   const user = (await getSession())?.user ?? null;
+  const notes = user ? await apiGet<NotificationList>("/notifications?limit=0") : null;
+  const unread = notes?.ok ? notes.data.unread : 0;
   const site = await getSite();
   const siteName = site.name;
 
@@ -63,6 +66,25 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
             </Link>
             {user ? (
               <>
+                <Link
+                  href="/notifications"
+                  aria-label={
+                    unread > 0
+                      ? t("nav.notificationsUnread", { n: unread })
+                      : t("nav.notifications")
+                  }
+                  className="rounded-ui hover:bg-surface-muted relative grid size-11 place-items-center"
+                >
+                  <Bell aria-hidden="true" className="size-5" />
+                  {unread > 0 ? (
+                    <span
+                      aria-hidden="true"
+                      className="bg-primary text-primary-fg absolute top-1 right-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-xs font-semibold"
+                    >
+                      {unread > 99 ? "99+" : unread}
+                    </span>
+                  ) : null}
+                </Link>
                 <Link
                   href="/account"
                   className="rounded-ui hover:bg-surface-muted hidden h-11 max-w-48 items-center gap-2 px-3 text-sm sm:flex"

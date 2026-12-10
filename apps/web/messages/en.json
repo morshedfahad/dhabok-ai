@@ -14,7 +14,9 @@
     "close": "Close",
     "orgs": "Organizations",
     "account": "Account",
-    "help": "Help"
+    "help": "Help",
+    "notifications": "Notifications",
+    "notificationsUnread": "Notifications, {n} unread"
   },
   "preferences": {
     "title": "Display",
@@ -1398,5 +1400,22 @@
     "failed": "This page couldn't be shown. Please try again.",
     "reference": "Reference: {id}",
     "tryAgain": "Try again"
+  },
+  "notifications": {
+    "title": "Notifications",
+    "intro": "Plans to confirm, finished goals, steps waiting for approval and website visitors waiting for a person, from all your organizations.",
+    "empty": "Nothing new. We'll tell you here when something needs you or is done.",
+    "readAll": "Mark all as read",
+    "unread": "unread",
+    "kind": {
+      "plan_ready": "Plan ready to confirm",
+      "goal_done": "Goal finished",
+      "goal_failed": "Goal couldn't be finished",
+      "approval_waiting": "Waiting for your approval",
+      "visitor_waiting": "Website visitor waiting for a person"
+    },
+    "email": "Also email me when a notification stays unread",
+    "emailHint": "Sent after two minutes, one email per notification.",
+    "failed": "Couldn't save. Try again."
   }
 }

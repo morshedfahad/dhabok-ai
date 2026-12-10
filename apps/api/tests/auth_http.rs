@@ -9130,6 +9130,80 @@ async fn visitors_chat_on_the_business_website() {
     .await
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(actions, 5);
+
+    // The owner was told each time a visitor waited for a person; nobody else was.
+    let (s, _, list) = h.send(get("/api/v1/notifications", &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    let waiting = list["items"].as_array().map_or(0, |l| {
+        l.iter().filter(|n| n["kind"] == "visitor_waiting").count()
+    });
+    assert!(waiting >= 2, "{list}");
+    assert!(list["unread"].as_i64().unwrap_or(0) >= 2, "{list}");
+    assert!(
+        list["items"][0]["link"]
+            .as_str()
+            .is_some_and(|l| l.contains("/customer-chat/"))
+    );
+    let (_, _, staff_list) = h.send(get("/api/v1/notifications", &staff)).await;
+    assert_eq!(
+        staff_list["unread"], 0,
+        "only the organization's owners: {staff_list}"
+    );
+    let first = list["items"][0]["id"].clone();
+    let (s, _, _) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/notifications/read",
+            Some(json!({ "ids": [first] })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _, _) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/notifications/read",
+            Some(json!({})),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, list) = h.send(get("/api/v1/notifications?limit=0", &alice)).await;
+    assert_eq!(
+        (
+            list["unread"].as_i64(),
+            list["items"].as_array().map(Vec::len)
+        ),
+        (Some(0), Some(0))
+    );
+
+    // Unread ones are emailed after two minutes, unless email is off.
+    let (_, _, on) = h.send(get("/api/v1/notifications/settings", &alice)).await;
+    assert_eq!(on["email"], true);
+    sqlx::query(
+        "UPDATE notifications SET read_at = NULL, created_at = now() - interval '5 minutes'",
+    )
+    .execute(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    let sent = tenancy::notifications::email_unread(&h.owner, "https://dhabok.example")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(sent >= 2, "{sent}");
+    let (s, _, off) = h
+        .send(as_alice(
+            "PUT",
+            "/api/v1/notifications/settings",
+            Some(json!({ "email": false })),
+        ))
+        .await;
+    assert_eq!((s, off["email"].as_bool()), (StatusCode::OK, Some(false)));
+    sqlx::query("UPDATE notifications SET emailed_at = NULL")
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let sent = tenancy::notifications::email_unread(&h.owner, "https://dhabok.example")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(sent, 0, "email switched off");
 }
 
 #[tokio::test]
