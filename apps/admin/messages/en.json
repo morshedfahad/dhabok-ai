@@ -337,7 +337,7 @@
     },
     "note": "Agents and chat come next. Customer credits come with billing.",
     "kind": "Kind",
-    "kindHint": "Chat models write agents' replies. Embedding models let knowledge be found by meaning.",
+    "kindHint": "Chat models write replies. Embedding models find knowledge by meaning. Listening, speaking and picture models power voice and Kotha ko; add them to the same Azure OpenAI resource.",
     "kindChat": "Chat (agent replies)",
     "kindEmbedding": "Embedding (knowledge search)",
     "deploymentHintEmbedding": "The embedding deployment's name in Azure, e.g. text-embedding-3-small.",
@@ -364,7 +364,17 @@
     "speakPriceHint": "Azure's neural voice price, e.g. 16.",
     "isDefaultHintSpeech": "Used when no model of this kind matches the language.",
     "priceLineListen": "${input} per million seconds of audio",
-    "priceLineSpeak": "${input} per million characters"
+    "priceLineSpeak": "${input} per million characters",
+    "kindImage": "Pictures (image)",
+    "imagePrice": "Price per 1,000 pictures (USD)",
+    "imagePriceHint": "Azure's price per picture × 1,000, e.g. 40 for US$0.04.",
+    "priceLineImage": "US${input} per 1,000 pictures",
+    "voice": "Voice",
+    "voiceHint": "How answers sound. Every voice reads Bangla and English.",
+    "deploymentHintSpeakOpenAi": "The deployment name in your Azure OpenAI resource, e.g. gpt-4o-mini-tts.",
+    "deploymentHintListenOpenAi": "The deployment name in your Azure OpenAI resource, e.g. gpt-4o-mini-transcribe or whisper. It hears Bangla and English by itself.",
+    "deploymentHintImage": "The deployment name in your Azure OpenAI resource, e.g. gpt-image-1.",
+    "listenPriceHintOpenAi": "Azure's price per minute × 16,667. US$0.003 a minute is 50."
   },
   "agentTemplates": {
     "title": "Agent templates",
@@ -908,6 +918,9 @@
     },
     "practice_cash": {
       "invalid": "Enter a whole number from 1 to 1,000,000,000."
+    },
+    "voice": {
+      "invalid": "Choose one of the voices."
     }
   },
   "credits": {

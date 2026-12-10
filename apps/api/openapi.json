@@ -6892,6 +6892,145 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/kotha-ko": {
+      "get": {
+        "tags": [
+          "kotha"
+        ],
+        "summary": "What Kotha ko can do and which models may be picked. Any member.",
+        "operationId": "status",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KothaStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/kotha-ko/messages": {
+      "post": {
+        "tags": [
+          "kotha"
+        ],
+        "summary": "Talk to Kotha ko. It may start goals (which wait for the person to\nconfirm), look things up, set price alerts and draw pictures, all as the\nperson. Any member; charged in credits. At most 40 messages every 10\nminutes.",
+        "operationId": "message",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KothaInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KothaReply"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "No credits left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`assistant_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`messages`: `invalid`; `photo`: `invalid`; `model_id`: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The model failed; `reason` says how",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/markets": {
       "get": {
         "tags": [
@@ -8455,13 +8594,26 @@
           {
             "name": "language",
             "in": "path",
-            "description": "`bn` or `en` (default `en`).",
+            "description": "`bn` or `en`; omit (or `auto`) to let the model hear it.",
             "required": true,
             "schema": {
               "type": [
                 "string",
                 "null"
               ]
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "path",
+            "description": "A switched-on listening model; omit for the default.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
             }
           }
         ],
@@ -17764,6 +17916,233 @@
           }
         }
       },
+      "KothaAction": {
+        "type": "object",
+        "description": "Something Kotha ko did, for the page to show.",
+        "required": [
+          "kind",
+          "title"
+        ],
+        "properties": {
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A page of the site, for `goal`, `page` and `alert`."
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A `data:image/png;base64,…` URL, for `picture`."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`goal` (started), `page` (to open), `picture` (drawn) or `alert`\n(set)."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "KothaInput": {
+        "type": "object",
+        "description": "A message to Kotha ko.",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`bn`, `en` or `auto` (default: the person's language)."
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KothaTurn"
+            },
+            "description": "The conversation so far, oldest first; the last turn is the person's\n(`role` `user`). At most the last 20 are used."
+          },
+          "model_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The chat model; omit for the default."
+          },
+          "photo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A photo for it to look at: a JPEG, PNG or WebP `data:` URL."
+          },
+          "picture_model_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The picture model; omit for the default."
+          }
+        }
+      },
+      "KothaModel": {
+        "type": "object",
+        "description": "A model a person may pick.",
+        "required": [
+          "id",
+          "name",
+          "is_default"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "KothaModels": {
+        "type": "object",
+        "description": "Models a person may pick for each part of Kotha ko, default first.",
+        "required": [
+          "chat",
+          "listen",
+          "speak",
+          "image"
+        ],
+        "properties": {
+          "chat": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KothaModel"
+            },
+            "description": "Thinking and answering."
+          },
+          "image": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KothaModel"
+            },
+            "description": "Drawing pictures."
+          },
+          "listen": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KothaModel"
+            },
+            "description": "Hearing what is said."
+          },
+          "speak": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KothaModel"
+            },
+            "description": "Reading answers aloud."
+          }
+        }
+      },
+      "KothaReply": {
+        "type": "object",
+        "description": "What Kotha ko said and did.",
+        "required": [
+          "reply",
+          "actions",
+          "model_name"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KothaAction"
+            }
+          },
+          "model_name": {
+            "type": "string",
+            "description": "The chat model that answered."
+          },
+          "reply": {
+            "type": "string"
+          }
+        }
+      },
+      "KothaStatus": {
+        "type": "object",
+        "description": "What Kotha ko can do for this person.",
+        "required": [
+          "models",
+          "listen",
+          "speak",
+          "pictures",
+          "can_start_goals",
+          "markets",
+          "max_seconds"
+        ],
+        "properties": {
+          "can_start_goals": {
+            "type": "boolean",
+            "description": "It can start goals for the person."
+          },
+          "listen": {
+            "type": "boolean",
+            "description": "Speaking to it works."
+          },
+          "markets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Markets it can look up."
+          },
+          "max_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Longest recording, in seconds.",
+            "minimum": 0
+          },
+          "models": {
+            "$ref": "#/components/schemas/KothaModels",
+            "description": "Models the person may pick, default first."
+          },
+          "pictures": {
+            "type": "boolean",
+            "description": "It can draw pictures."
+          },
+          "speak": {
+            "type": "boolean",
+            "description": "Its answers can be read aloud."
+          }
+        }
+      },
+      "KothaTurn": {
+        "type": "object",
+        "description": "One turn of the conversation, as the page keeps it.",
+        "required": [
+          "role",
+          "text"
+        ],
+        "properties": {
+          "role": {
+            "type": "string",
+            "description": "`user` or `assistant`."
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "LanguageRequest": {
         "type": "object",
         "required": [
@@ -18336,6 +18715,13 @@
           "sort_order": {
             "type": "integer",
             "format": "int32"
+          },
+          "voice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Speaking models on Azure OpenAI only: one of the provider's voices\n(`alloy`, `coral`, `nova`, …); empty for `coral`."
           }
         }
       },
@@ -18440,7 +18826,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`chat` (agents' replies), `embedding` (knowledge search),\n`speech_to_text` (listening; deployment = language, e.g. `bn-IN`;\nprice per 1M seconds of audio) or `text_to_speech` (speaking;\ndeployment = voice name, e.g. `bn-BD-NabanitaNeural`; price per 1M\ncharacters)."
+            "description": "`chat` (agents' replies), `embedding` (knowledge search),\n`speech_to_text` (listening; price per 1M seconds of audio),\n`text_to_speech` (speaking; price per 1M characters) or `image`\n(pictures; price per 1,000 pictures). On Azure Speech the deployment\nis the language (`bn-IN`) or voice name (`bn-BD-NabanitaNeural`)."
           },
           "max_output_tokens": {
             "type": "integer",
@@ -18469,6 +18855,13 @@
           },
           "usage": {
             "$ref": "#/components/schemas/UsageSummary"
+          },
+          "voice": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The voice a speaking model on Azure OpenAI reads with (`coral`, …)."
           }
         }
       },
@@ -21042,6 +21435,14 @@
             ],
             "description": "`bn` or `en`; omit to guess from the text."
           },
+          "model_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A switched-on speaking model; omit for the default."
+          },
           "text": {
             "type": "string",
             "description": "Markdown is fine: marks and links are left out, and long text is cut\nto about 2,000 characters."
@@ -23337,7 +23738,11 @@
     },
     {
       "name": "voice",
-      "description": "Speak to Dhabok and hear its answers (Azure Speech, set up by staff). Charged in credits."
+      "description": "Speak to Dhabok and hear its answers (Azure OpenAI or Azure Speech models, set up by staff). Charged in credits."
+    },
+    {
+      "name": "kotha",
+      "description": "Kotha ko: each member's voice assistant, which talks and does work for them with their own permissions. Charged in credits."
     },
     {
       "name": "credits",

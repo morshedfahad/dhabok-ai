@@ -12,6 +12,7 @@ pub mod azure;
 pub mod browser;
 pub mod endpoint;
 pub mod google;
+pub mod media;
 pub mod speech;
 pub mod tools;
 pub mod usage;
@@ -43,6 +44,10 @@ pub struct Message {
     /// The call this message answers (tool messages only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_call_id: Option<String>,
+    /// Pictures for the model to look at (user messages only), as `data:`
+    /// URLs; sent next to the text.
+    #[serde(skip)]
+    pub images: Vec<String>,
 }
 
 impl Message {
@@ -54,6 +59,16 @@ impl Message {
             content: content.into(),
             tool_calls: Vec::new(),
             tool_call_id: None,
+            images: Vec::new(),
+        }
+    }
+
+    /// A person's message with pictures (`data:` URLs) to look at.
+    #[must_use]
+    pub fn with_images(content: impl Into<String>, images: Vec<String>) -> Self {
+        Self {
+            images,
+            ..Self::new(Role::User, content)
         }
     }
 
@@ -65,6 +80,7 @@ impl Message {
             content: content.into(),
             tool_calls: calls,
             tool_call_id: None,
+            images: Vec::new(),
         }
     }
 
@@ -76,6 +92,7 @@ impl Message {
             content: content.into(),
             tool_calls: Vec::new(),
             tool_call_id: Some(id.into()),
+            images: Vec::new(),
         }
     }
 }

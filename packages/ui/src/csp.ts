@@ -9,7 +9,9 @@
  * - Style elements need the nonce too (the brand colours); inline style
  *   attributes are allowed, since charts and colour previews size and colour
  *   elements with them and attributes can't run code.
- * - Images, fonts and API calls: this site only (logos come from the API).
+ * - Images, fonts and API calls: this site only (logos come from the API);
+ *   images may also be `blob:` URLs the page made itself (pictures Kotha ko
+ *   drew, a photo about to be sent).
  */
 
 /** A fresh nonce: 16 random bytes, base64. */
@@ -44,7 +46,7 @@ export function contentSecurityPolicy(
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     `style-src-elem 'self' 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",
-    "img-src 'self'",
+    "img-src 'self' blob:",
     "font-src 'self'",
     "connect-src 'self'",
     "object-src 'none'",

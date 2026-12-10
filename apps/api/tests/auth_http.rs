@@ -10038,3 +10038,411 @@ async fn markets_research_alerts_and_practice_trading() {
     assert_eq!(s, StatusCode::NOT_FOUND);
     h.drop().await;
 }
+
+/// A stand-in for an Azure OpenAI resource with chat, listening, speaking
+/// and picture deployments (v1 API). Chat: a message with "goal" asks to
+/// start a goal, "price" asks for GP's price, "draw" asks for a picture,
+/// "markets" opens the Markets page; a photo is described; an action's
+/// result is answered with "Done: …". Listening answers which model and
+/// language it got; speaking returns "ID3 <voice>"; pictures are "PNG".
+async fn fake_kotha() -> String {
+    use axum::response::IntoResponse as _;
+    use axum::routing::post as axum_post;
+    fn key_ok(headers: &HeaderMap) -> bool {
+        headers.get("api-key").and_then(|v| v.to_str().ok()) == Some(FAKE_AZURE_KEY)
+    }
+    fn reply(message: Value) -> axum::response::Response {
+        axum::Json(json!({
+            "choices": [{ "message": message, "finish_reason": "stop" }],
+            "usage": { "prompt_tokens": 200, "completion_tokens": 40 }
+        }))
+        .into_response()
+    }
+    fn call(name: &str, args: Value) -> axum::response::Response {
+        reply(
+            json!({ "role": "assistant", "content": null, "tool_calls": [{
+            "id": "call_1", "type": "function",
+            "function": { "name": name, "arguments": args.to_string() } }] }),
+        )
+    }
+    async fn chat(
+        headers: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        if !key_ok(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        assert!(
+            body["messages"][0]["content"]
+                .as_str()
+                .is_some_and(|c| c.contains("Kotha ko"))
+        );
+        let messages = body["messages"].as_array().cloned().unwrap_or_default();
+        let last = messages.last().cloned().unwrap_or_default();
+        if last["role"] == "tool" {
+            return reply(json!({ "role": "assistant",
+                "content": format!("Done: {}", last["content"].as_str().unwrap_or_default()) }));
+        }
+        if let Some(parts) = last["content"].as_array() {
+            assert_eq!(parts[1]["type"], "image_url");
+            return reply(json!({ "role": "assistant", "content": "I see a photo." }));
+        }
+        let text = last["content"].as_str().unwrap_or_default().to_lowercase();
+        let tools: Vec<String> = body["tools"]
+            .as_array()
+            .map(|t| {
+                t.iter()
+                    .filter_map(|t| t["function"]["name"].as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let offered = |n: &str| tools.iter().any(|t| t == n);
+        if text.contains("goal") && offered("start_goal") {
+            return call(
+                "start_goal",
+                json!({ "goal": "Write a Facebook post about our sale" }),
+            );
+        }
+        if text.contains("price") && offered("share_price") {
+            return call("share_price", json!({ "market": "dse", "symbol": "gp" }));
+        }
+        if text.contains("draw") && offered("make_picture") {
+            return call(
+                "make_picture",
+                json!({ "description": "A boat", "shape": "landscape" }),
+            );
+        }
+        if text.contains("markets") {
+            return call("open_page", json!({ "page": "markets" }));
+        }
+        reply(json!({ "role": "assistant",
+            "content": format!("Hello from {} ({} actions)", body["model"].as_str().unwrap_or_default(), tools.len()) }))
+    }
+    async fn listen(headers: HeaderMap, body: axum::body::Bytes) -> axum::response::Response {
+        if !key_ok(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let text = String::from_utf8_lossy(&body);
+        let field = |name: &str| {
+            text.split(&format!("name=\"{name}\"\r\n\r\n"))
+                .nth(1)
+                .and_then(|r| r.split("\r\n").next())
+                .unwrap_or("-")
+                .to_owned()
+        };
+        assert!(text.contains("filename=\"speech.wav\""));
+        axum::Json(
+            json!({ "text": format!("heard by {} in {}", field("model"), field("language")) }),
+        )
+        .into_response()
+    }
+    async fn speak(
+        headers: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        if !key_ok(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        assert_eq!(body["response_format"], "mp3");
+        (
+            [(header::CONTENT_TYPE, "audio/mpeg")],
+            format!(
+                "ID3 {} {}",
+                body["model"].as_str().unwrap_or_default(),
+                body["voice"].as_str().unwrap_or_default()
+            ),
+        )
+            .into_response()
+    }
+    async fn draw(
+        headers: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        if !key_ok(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        // The test picture is square; Kotha ko's boat is landscape.
+        let png = if body["size"] == "1536x1024" {
+            "UE5H"
+        } else {
+            "U1FS"
+        };
+        axum::Json(json!({ "data": [{ "b64_json": png }] })).into_response()
+    }
+    let app = axum::Router::new()
+        .route("/openai/v1/chat/completions", axum_post(chat))
+        .route("/openai/v1/audio/transcriptions", axum_post(listen))
+        .route("/openai/v1/audio/speech", axum_post(speak))
+        .route("/openai/v1/images/generations", axum_post(draw));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn kotha_ko_talks_listens_draws_and_works() {
+    let h = Harness::new().await;
+    let endpoint = fake_kotha().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Shop" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = id(&org);
+    let base = format!("/api/v1/tenants/{tenant}/kotha-ko");
+    let say = |body: Value| {
+        authed(
+            "POST",
+            &format!("{base}/messages"),
+            Some(body),
+            &alice,
+            Some(&alice_csrf),
+        )
+    };
+    let turn = |text: &str| json!({ "messages": [{ "role": "user", "text": text }] });
+
+    // Nothing set up.
+    let (s, _, status) = h.send(get(&base, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{status}");
+    assert_eq!(status["listen"], false);
+    assert_eq!(status["pictures"], false);
+    assert_eq!(status["can_start_goals"], false);
+    let (s, _, body) = h.send(say(turn("hi"))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["details"]["reason"], "assistant_not_set_up");
+
+    // One Azure OpenAI resource holds every kind.
+    let (s, _, provider) = h
+        .send(admin("POST", "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY }))))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{provider}");
+    let model = |deployment: &str, kind: &str, default: bool, voice: Option<&str>| {
+        json!({
+            "provider_id": id(&provider), "deployment": deployment, "name": deployment,
+            "kind": kind, "enabled": true, "is_default": default, "voice": voice,
+            "input_price": "1", "output_price": "4", "max_output_tokens": 4000,
+        })
+    };
+    // Only speaking models have a voice, and only a known one.
+    let (s, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("gpt-5-mini", "chat", true, Some("coral"))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["details"]["fields"][0]["field"], "voice");
+    let (s, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("tts", "text_to_speech", true, Some("robot"))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let mut models = HashMap::new();
+    for (deployment, kind, default, voice) in [
+        ("gpt-5-mini", "chat", true, None),
+        ("gpt-5", "chat", false, None),
+        ("gpt-4o-mini-transcribe", "speech_to_text", true, None),
+        ("whisper", "speech_to_text", false, None),
+        ("gpt-4o-mini-tts", "text_to_speech", true, Some("nova")),
+        ("gpt-image-1", "image", true, None),
+    ] {
+        let (s, _, m) = h
+            .send(admin(
+                "POST",
+                "/api/v1/admin/ai/models",
+                Some(model(deployment, kind, default, voice)),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{m}");
+        models.insert(deployment, id(&m));
+    }
+    let (_, _, list) = h.send(get("/api/v1/admin/ai/models", &staff)).await;
+    assert!(
+        list.as_array()
+            .is_some_and(|l| l.iter().any(|m| m["voice"] == "nova")),
+        "{list}"
+    );
+    // Staff test the new kinds.
+    for (deployment, reply) in [
+        ("gpt-4o-mini-tts", "KB of audio"),
+        ("whisper", "heard by whisper in -"),
+        ("gpt-image-1", "A picture of 1 KB"),
+    ] {
+        let (_, _, test) = h
+            .send(admin(
+                "POST",
+                &format!("/api/v1/admin/ai/models/{}/test", models[deployment]),
+                None,
+            ))
+            .await;
+        assert_eq!(test["ok"], true, "{test}");
+        assert!(
+            test["reply"].as_str().is_some_and(|r| r.contains(reply)),
+            "{test}"
+        );
+    }
+    // The picture test drew one picture: 1,000 units at $1 per 1,000.
+    let (_, _, list) = h.send(get("/api/v1/admin/ai/models", &staff)).await;
+    let image = list
+        .as_array()
+        .and_then(|l| l.iter().find(|m| m["deployment"] == "gpt-image-1").cloned())
+        .unwrap_or_default();
+    assert_eq!(image["usage"]["cost_usd"], "0.001", "{image}");
+
+    // The person sees what they may pick.
+    let (_, _, status) = h.send(get(&base, &alice)).await;
+    assert_eq!(status["listen"], true);
+    assert_eq!(status["speak"], true);
+    assert_eq!(status["pictures"], true);
+    assert_eq!(status["models"]["chat"][0]["name"], "gpt-5-mini");
+    assert_eq!(status["models"]["chat"].as_array().map(Vec::len), Some(2));
+    assert_eq!(status["models"]["listen"].as_array().map(Vec::len), Some(2));
+    assert_eq!(status["markets"], json!([]));
+
+    // Talk, with the default model, then another.
+    let (s, _, r) = h.send(say(turn("hi"))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(
+        r["reply"], "Hello from gpt-5-mini (4 actions)",
+        "my_goals, waiting_for_me, make_picture, open_page"
+    );
+    assert_eq!(r["model_name"], "gpt-5-mini");
+    let (_, _, r) = h
+        .send(say(
+            json!({ "messages": [{ "role": "user", "text": "hi" }], "model_id": models["gpt-5"] }),
+        ))
+        .await;
+    assert_eq!(r["model_name"], "gpt-5");
+    let (s, _, body) = h
+        .send(say(json!({ "messages": [{ "role": "user", "text": "hi" }], "model_id": models["whisper"] })))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    // The last turn must be the person's.
+    let (s, _, _) = h
+        .send(say(
+            json!({ "messages": [{ "role": "assistant", "text": "hi" }] }),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // It opens pages and draws.
+    let (_, _, r) = h.send(say(turn("open markets"))).await;
+    assert_eq!(r["actions"][0]["kind"], "page");
+    assert_eq!(r["actions"][0]["href"], format!("/orgs/{tenant}/markets"));
+    let (_, _, r) = h.send(say(turn("draw a boat"))).await;
+    assert_eq!(r["actions"][0]["kind"], "picture", "{r}");
+    assert_eq!(r["actions"][0]["image"], "data:image/png;base64,UE5H");
+    assert!(r["reply"].as_str().is_some_and(|t| t.starts_with("Done:")));
+
+    // It looks at photos; only image data URLs.
+    let (_, _, r) = h
+        .send(say(json!({ "messages": [{ "role": "user", "text": "what is this?" }], "photo": "data:image/jpeg;base64,/9j/AA==" })))
+        .await;
+    assert_eq!(r["reply"], "I see a photo.");
+    let (s, _, _) = h
+        .send(say(json!({ "messages": [{ "role": "user", "text": "x" }], "photo": "https://example.com/a.png" })))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // With the modules, it starts goals (waiting for confirmation) and looks up prices.
+    for module in ["workforce", "markets"] {
+        let (s, _, _) = h
+            .send(admin(
+                "PUT",
+                &format!("/api/v1/admin/tenants/{tenant}/modules/{module}"),
+                None,
+            ))
+            .await;
+        assert!(s.is_success(), "{s}");
+    }
+    let (_, _, status) = h.send(get(&base, &alice)).await;
+    assert_eq!(status["can_start_goals"], true);
+    assert_eq!(status["markets"], json!(["dse"]));
+    let (_, _, r) = h.send(say(turn("Start a goal for our sale post"))).await;
+    assert_eq!(r["actions"][0]["kind"], "goal", "{r}");
+    assert!(
+        r["actions"][0]["href"]
+            .as_str()
+            .is_some_and(|h| h.contains("/objectives/"))
+    );
+    assert!(
+        r["reply"].as_str().is_some_and(|t| t.contains("planning")),
+        "{r}"
+    );
+    let (_, _, r) = h.send(say(turn("GP price?"))).await;
+    assert!(
+        r["reply"]
+            .as_str()
+            .is_some_and(|t| t.contains("\"symbol\":\"GP\"")),
+        "{r}"
+    );
+
+    // Listening and speaking with the Azure OpenAI models, picked or default.
+    let voice = format!("/api/v1/tenants/{tenant}/voice");
+    let listen = |path: String| {
+        Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("origin", ORIGIN)
+            .header(header::COOKIE, format!("dhabok_session={alice}"))
+            .header("x-csrf-token", &alice_csrf)
+            .header(header::CONTENT_TYPE, "audio/wav")
+            .body(Body::from(test_wav(1)))
+            .unwrap_or_default()
+    };
+    let (_, _, heard) = h.send(listen(format!("{voice}/transcribe"))).await;
+    assert_eq!(heard["text"], "heard by gpt-4o-mini-transcribe in -");
+    let (_, _, heard) = h
+        .send(listen(format!(
+            "{voice}/transcribe?language=bn&model_id={}",
+            models["whisper"]
+        )))
+        .await;
+    assert_eq!(heard["text"], "heard by whisper in bn");
+    let (s, _, audio) = h
+        .send(authed(
+            "POST",
+            &format!("{voice}/speak"),
+            Some(json!({ "text": "হ্যালো" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let _ = audio;
+
+    // Every reply round and picture was charged to the organization.
+    let purposes: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT purpose FROM ai_usage WHERE tenant_id = $1::uuid ORDER BY 1",
+    )
+    .bind(&tenant)
+    .fetch_all(&h.owner)
+    .await
+    .unwrap_or_default();
+    assert_eq!(purposes, ["assistant", "image", "voice"]);
+}

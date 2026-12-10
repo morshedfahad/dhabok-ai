@@ -17,6 +17,7 @@ pub mod google_sign_in;
 pub mod health;
 pub mod help;
 pub mod knowledge;
+pub mod kotha;
 pub mod markets;
 pub mod mfa;
 pub mod monitoring;
