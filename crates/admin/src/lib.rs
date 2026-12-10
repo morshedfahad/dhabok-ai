@@ -28,6 +28,7 @@ pub mod growth;
 pub mod help;
 pub mod knowledge;
 pub mod languages;
+pub mod markets;
 pub mod modules;
 pub mod monitoring;
 pub mod payments;

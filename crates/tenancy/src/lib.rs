@@ -23,6 +23,7 @@ pub mod departments;
 pub mod error;
 pub mod invitations;
 pub mod knowledge;
+pub mod markets;
 pub mod members;
 pub mod memory;
 pub mod modules;

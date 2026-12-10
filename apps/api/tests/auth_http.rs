@@ -64,6 +64,8 @@ struct Harness {
     pay_base: String,
     /// The fake Google.
     google_base: String,
+    /// The fake DSE site and Finnhub.
+    markets_base: String,
 }
 
 #[derive(Default, Clone)]
@@ -106,6 +108,7 @@ impl Harness {
         let pay_base = fake_payments().await;
         let google_base = fake_google().await;
         let browser_base = fake_browser().await;
+        let fake_markets_base = fake_markets().await;
         let auth = AuthState {
             accounts: Accounts::new(
                 pool.clone(),
@@ -132,6 +135,10 @@ impl Harness {
                 .unwrap_or_else(|e| panic!("{e}")),
             ai_endpoints: ai::endpoint::EndpointPolicy::AllowLocalForTests,
             google: google_endpoints(&google_base),
+            markets: markets::Endpoints {
+                dse: fake_markets_base.clone(),
+                finnhub: fake_markets_base.clone(),
+            },
             browser: Some(ai::browser::BrowserWorker {
                 url: browser_base.clone(),
                 token: "browser-token-for-tests-0001".to_owned(),
@@ -163,6 +170,7 @@ impl Harness {
             mail: Capture::default(),
             pay_base,
             google_base,
+            markets_base: fake_markets_base,
         }
     }
 
@@ -1968,7 +1976,8 @@ async fn modules_bundles_and_entitlements() {
             "workflows",
             "tools",
             "monitoring",
-            "workforce"
+            "workforce",
+            "markets"
         ]
     );
     assert_eq!(body["modules"][0]["enabled"], false);
@@ -9684,6 +9693,348 @@ async fn people_speak_to_dhabok_and_hear_answers() {
             &bob_csrf,
         ))
         .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    h.drop().await;
+}
+
+/// GP's price on the fake DSE site, in paisa (tests move it).
+static GP_PAISA: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(23_210);
+
+/// A stand-in for the DSE home page (GP and ACI in its ticker) and Finnhub
+/// (AAPL only; key `finnhub-test-key`).
+async fn fake_markets() -> String {
+    use axum::extract::Query;
+    use axum::response::IntoResponse as _;
+    use axum::routing::get as axum_get;
+    async fn home() -> axum::response::Response {
+        let gp = GP_PAISA.load(std::sync::atomic::Ordering::SeqCst);
+        let ticker = format!(
+            r#"[{{\"code\":\"GP\",\"price\":\"{}.{:02}\",\"change\":-0.13,\"delta\":-0.3}},{{\"code\":\"ACI\",\"price\":\"201.50\",\"change\":1.2,\"delta\":2.4}}]"#,
+            gp / 100,
+            gp % 100
+        );
+        axum::response::Html(format!(
+            r#"<html><script>self.__next_f.push([1,"x:{{\"tickerInitial\":{ticker},\"y\":1}}"])</script></html>"#
+        ))
+        .into_response()
+    }
+    fn key_ok(headers: &HeaderMap) -> bool {
+        headers.get("X-Finnhub-Token").and_then(|v| v.to_str().ok()) == Some("finnhub-test-key")
+    }
+    async fn quote(
+        headers: HeaderMap,
+        Query(q): Query<HashMap<String, String>>,
+    ) -> axum::response::Response {
+        if !key_ok(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        if q.get("symbol").map(String::as_str) == Some("AAPL") {
+            axum::Json(json!({ "c": 190.5, "dp": 1.25, "pc": 188.1 })).into_response()
+        } else {
+            axum::Json(json!({ "c": 0, "dp": null })).into_response()
+        }
+    }
+    async fn news(headers: HeaderMap) -> axum::response::Response {
+        if !key_ok(&headers) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        axum::Json(json!([
+            { "headline": "Apple shares rise", "source": "Wire", "url": "https://news.example/apple", "datetime": 1_765_000_000 },
+            { "headline": "", "source": "x", "url": "https://x", "datetime": 0 },
+            { "headline": "Not https", "source": "x", "url": "http://x", "datetime": 0 }
+        ]))
+        .into_response()
+    }
+    let app = axum::Router::new()
+        .route("/", axum_get(home))
+        .route("/api/v1/quote", axum_get(quote))
+        .route("/api/v1/company-news", axum_get(news));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn markets_research_alerts_and_practice_trading() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Traders" })),
+        ))
+        .await;
+    let tenant = org["id"].as_str().unwrap_or_default().to_owned();
+    let base = format!("/api/v1/tenants/{tenant}/markets");
+
+    // The module first.
+    let (s, _, body) = h.send(get(&base, &alice)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "module_not_enabled");
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/markets"),
+            None,
+        ))
+        .await;
+    assert!(s.is_success(), "{s}");
+    let (s, _, list) = h.send(get(&base, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    assert_eq!(
+        list.as_array().map(Vec::len),
+        Some(1),
+        "only the DSE is on: {list}"
+    );
+    assert_eq!(list[0]["market"], "dse");
+    assert_eq!(list[0]["currency"], "BDT");
+    assert_eq!(list[0]["practice_cash"], "1000000");
+
+    // Staff switch on US stocks: a key is needed.
+    let (_, _, sources) = h.send(admin("GET", "/api/v1/admin/markets", None)).await;
+    assert_eq!(sources.as_array().map(Vec::len), Some(2), "{sources}");
+    assert_eq!(sources[1]["key_set"], false);
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/markets/us",
+            Some(json!({ "enabled": true, "practice_cash": "10000" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/markets/us",
+            Some(
+                json!({ "enabled": true, "practice_cash": "10000", "api_key": "finnhub-test-key" }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
+    let (_, _, sources) = h.send(admin("GET", "/api/v1/admin/markets", None)).await;
+    assert_eq!(sources[1]["key_set"], true);
+    assert!(!sources.to_string().contains("finnhub-test-key"));
+    let (_, _, test) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/markets/dse/test",
+            Some(json!({})),
+        ))
+        .await;
+    assert_eq!(
+        test,
+        json!({ "ok": true, "prices": 2, "sample": "GP 232.1000", "error": null })
+    );
+    let (_, _, test) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/markets/us/test",
+            Some(json!({ "symbol": "aapl" })),
+        ))
+        .await;
+    assert_eq!(test["sample"], "AAPL 190.5000", "{test}");
+    let (_, _, list) = h.send(get(&base, &alice)).await;
+    assert_eq!(list.as_array().map(Vec::len), Some(2));
+
+    // Watchlist: real symbols only.
+    let (s, _, item) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/dse/watchlist"),
+            Some(json!({ "symbol": " gp " })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{item}");
+    assert_eq!(item["symbol"], "GP");
+    assert_eq!(item["quote"]["price"], "232.1");
+    let (s, _, body) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/dse/watchlist"),
+            Some(json!({ "symbol": "NOPE" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["details"]["fields"][0]["code"], "unknown");
+    let (s, _, body) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/dse/watchlist"),
+            Some(json!({ "symbol": "bad code" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["details"]["fields"][0]["code"], "invalid");
+    let (_, _, watch) = h.send(get(&format!("{base}/dse/watchlist"), &alice)).await;
+    assert_eq!(watch.as_array().map(Vec::len), Some(1), "{watch}");
+    assert_eq!(watch[0]["quote"]["change_pct"], "-0.13");
+
+    // A US symbol, with news.
+    let (s, _, aapl) = h
+        .send(get(&format!("{base}/us/symbols/AAPL"), &alice))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{aapl}");
+    assert_eq!(aapl["quote"]["price"], "190.5");
+    assert_eq!(aapl["news"].as_array().map(Vec::len), Some(1), "{aapl}");
+    assert_eq!(aapl["news"][0]["headline"], "Apple shares rise");
+
+    // Alerts.
+    let (s, _, body) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/dse/alerts"),
+            Some(json!({ "symbol": "GP", "direction": "above", "target": "0" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, _, alert) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/dse/alerts"),
+            Some(json!({ "symbol": "GP", "direction": "above", "target": "240" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{alert}");
+    assert_eq!(alert["status"], "active");
+    let (_, _, below) = h
+        .send(as_alice(
+            "POST",
+            &format!("{base}/dse/alerts"),
+            Some(json!({ "symbol": "GP", "direction": "below", "target": "200.5" })),
+        ))
+        .await;
+
+    // Practice trading with play money.
+    let practice = format!("{base}/dse/practice");
+    let (_, _, account) = h.send(get(&practice, &alice)).await;
+    assert_eq!(account["cash"], "1000000", "{account}");
+    let trade = |side: &str, quantity: i64| {
+        as_alice(
+            "POST",
+            &format!("{practice}/trades"),
+            Some(json!({ "symbol": "GP", "side": side, "quantity": quantity })),
+        )
+    };
+    let (s, _, account) = h.send(trade("buy", 100)).await;
+    assert_eq!(s, StatusCode::OK, "{account}");
+    assert_eq!(account["cash"], "976790");
+    assert_eq!(
+        account["holdings"][0],
+        json!({ "symbol": "GP", "quantity": 100, "average_price": "232.1" })
+    );
+    let (s, _, body) = h.send(trade("sell", 200)).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["details"]["reason"], "not_enough_shares");
+    let (s, _, body) = h.send(trade("buy", 10_000)).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["details"]["reason"], "not_enough_cash");
+    let (_, _, account) = h.send(trade("sell", 40)).await;
+    assert_eq!(account["holdings"][0]["quantity"], 60);
+    assert_eq!(account["trades"].as_array().map(Vec::len), Some(2));
+    let (s, _, body) = h.send(trade("short", 1)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // GP rises past 240: the worker fires the "above" alert only.
+    GP_PAISA.store(24_500, std::sync::atomic::Ordering::SeqCst);
+    sqlx::query("UPDATE market_quotes SET fetched_at = now() - interval '2 minutes'")
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
+    let endpoints = markets::Endpoints {
+        dse: h.markets_base.clone(),
+        finnhub: h.markets_base.clone(),
+    };
+    let env = dhabok_api::market_data::MarketEnv {
+        pool: &h.pool,
+        admin_pool: &h.admin_pool,
+        secrets: &secrets,
+        http: &http,
+        endpoints: &endpoints,
+    };
+    assert_eq!(
+        dhabok_api::market_data::alerts_pass(env).await.ok(),
+        Some(1)
+    );
+    assert_eq!(
+        dhabok_api::market_data::alerts_pass(env).await.ok(),
+        Some(0),
+        "fires once"
+    );
+    let (_, _, alerts) = h.send(get(&format!("{base}/dse/alerts"), &alice)).await;
+    let fired: Vec<&Value> = alerts
+        .as_array()
+        .map(|a| a.iter().filter(|a| a["status"] == "fired").collect())
+        .unwrap_or_default();
+    assert_eq!(fired.len(), 1, "{alerts}");
+    assert_eq!(fired[0]["fired_price"], "245");
+    let (_, _, notes) = h.send(get("/api/v1/notifications", &alice)).await;
+    assert_eq!(notes["items"][0]["kind"], "price_alert", "{notes}");
+    assert_eq!(notes["items"][0]["title"], "GP ▲ 245 (≥ 240)");
+    assert_eq!(
+        notes["items"][0]["link"],
+        format!("/orgs/{tenant}/markets?m=dse")
+    );
+    let (s, _) = (
+        h.send(as_alice(
+            "DELETE",
+            &format!(
+                "{base}/dse/alerts/{}",
+                below["id"].as_str().unwrap_or_default()
+            ),
+            None,
+        ))
+        .await
+        .0,
+        (),
+    );
+    assert_eq!(s, StatusCode::NO_CONTENT);
+
+    // A reset starts again; old trades stay but don't count.
+    let (_, _, account) = h
+        .send(as_alice("POST", &format!("{practice}/reset"), None))
+        .await;
+    assert_eq!(account["cash"], "1000000", "{account}");
+    assert_eq!(account["holdings"], json!([]));
+    assert_eq!(account["trades"], json!([]));
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM practice_trades")
+        .fetch_one(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(kept, 2);
+
+    // Other people see nothing; a switched-off market is gone.
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    let (s, _, _) = h.send(get(&format!("{base}/dse/watchlist"), &bob)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    h.send(admin(
+        "PUT",
+        "/api/v1/admin/markets/dse",
+        Some(json!({ "enabled": false, "practice_cash": "1000000" })),
+    ))
+    .await;
+    let (s, _, _) = h.send(get(&format!("{base}/dse/watchlist"), &alice)).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     h.drop().await;
 }

@@ -52,6 +52,7 @@ export type NavIconName =
   | "branding"
   | "emails"
   | "help"
+  | "markets"
   | "support"
   | "audit";
 
@@ -73,6 +74,7 @@ export const adminNav: readonly NavItem[] = [
   { id: "roles", href: "/roles", permission: P.rolesRead, group: "people" },
   { id: "modules", href: "/modules", permission: P.modulesRead, group: "features" },
   { id: "bundles", href: "/bundles", permission: P.modulesRead, group: "features" },
+  { id: "markets", href: "/markets", permission: P.modulesRead, group: "features" },
   { id: "ai", href: "/ai", permission: P.aiRead, group: "ai" },
   { id: "agentTemplates", href: "/agent-templates", permission: P.aiRead, group: "ai" },
   { id: "workflowTemplates", href: "/workflow-templates", permission: P.aiRead, group: "ai" },

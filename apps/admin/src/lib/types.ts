@@ -597,3 +597,22 @@ export interface GrowthFunnel {
   came_back: number;
   median_minutes_to_first_result?: number | null;
 }
+
+/** A market's data source (Admin → Markets). */
+export interface MarketSourceView {
+  market: string;
+  kind: "dse_site" | "finnhub";
+  name: Record<string, string>;
+  currency: string;
+  enabled: boolean;
+  key_set: boolean;
+  practice_cash: string;
+  updated_at: string;
+}
+
+export interface MarketSourceTest {
+  ok: boolean;
+  prices: number;
+  sample?: string | null;
+  error?: string | null;
+}

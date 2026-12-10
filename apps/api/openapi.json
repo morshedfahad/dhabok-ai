@@ -2409,6 +2409,168 @@
         }
       }
     },
+    "/api/v1/admin/markets": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every market's data source (never keys). Needs `admin.modules.read`.",
+        "operationId": "admin_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MarketSourceView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/markets/{market}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Switch a market's source on or off, set its play money, or enter its key.\nNeeds `admin.modules.manage`.",
+        "operationId": "admin_update",
+        "parameters": [
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketSourceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`practice_cash` or `api_key`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/markets/{market}/test": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Try a market's source (switched off too): fetch prices and show one.\nNeeds `admin.modules.manage`. At most 10 every 15 minutes.",
+        "operationId": "admin_test",
+        "parameters": [
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceTestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceTestResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/me": {
       "get": {
         "tags": [
@@ -6718,6 +6880,716 @@
               }
             }
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/markets": {
+      "get": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "The markets the organization can use. Any member; needs the `markets` module.",
+        "operationId": "list_markets",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MarketView"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/markets/{market}/alerts": {
+      "get": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "The market's price alerts: active first, then the latest fired. Any member.",
+        "operationId": "alerts",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlertView"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "Set a price alert: a notification (and an email if unread) when the\nprice reaches it, checked every 5 minutes. Any member; 50 active at most.",
+        "operationId": "add_alert",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`alerts_full` or `market_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`symbol`, `direction` or `target`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The source failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/markets/{market}/alerts/{alert_id}": {
+      "delete": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "Remove a price alert. Any member.",
+        "operationId": "delete_alert",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/markets/{market}/practice": {
+      "get": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "The practice account: play money, shares and trades. Any member.",
+        "operationId": "practice",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/markets/{market}/practice/reset": {
+      "post": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "Start the practice account again with the market's play money. Old\ntrades are kept but no longer count. Any member.",
+        "operationId": "reset",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/markets/{market}/practice/trades": {
+      "post": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "A practice trade at the current price, with play money. No real order is\never placed. Any member; 60 every 10 minutes.",
+        "operationId": "trade",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TradeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PracticeView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_enough_cash`, `not_enough_shares` or `market_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`symbol`, `side` or `quantity`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The source failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/markets/{market}/symbols/{symbol}": {
+      "get": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "A symbol's current price, and news headlines from the last week where\nthe source has them (US stocks). Any member.",
+        "operationId": "symbol",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "symbol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SymbolView"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`symbol`: `invalid` or `unknown`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The source failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/markets/{market}/watchlist": {
+      "get": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "The watchlist with current prices (a minute old at most, when the source\nanswers). Any member.",
+        "operationId": "watchlist",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WatchItem"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "Watch a symbol; it must have a price at the market's source. Any member.\nAt most 50 per market.",
+        "operationId": "watch",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchItem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`watchlist_full` or `market_not_set_up`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`symbol`: `invalid` or `unknown`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The source failed; `reason` says how",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/markets/{market}/watchlist/{symbol}": {
+      "delete": {
+        "tags": [
+          "markets"
+        ],
+        "summary": "Stop watching a symbol. Any member.",
+        "operationId": "unwatch",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "market",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "symbol",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
           "404": {
             "content": {
               "application/json": {
@@ -14275,6 +15147,28 @@
           }
         }
       },
+      "AlertInput": {
+        "type": "object",
+        "description": "A new alert.",
+        "required": [
+          "symbol",
+          "direction",
+          "target"
+        ],
+        "properties": {
+          "direction": {
+            "type": "string",
+            "description": "`above` or `below`."
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string",
+            "description": "The price, as decimal text."
+          }
+        }
+      },
       "AlertRuleInput": {
         "type": "object",
         "description": "A rule change.",
@@ -14318,6 +15212,61 @@
           "threshold": {
             "type": "string",
             "description": "Decimal string."
+          }
+        }
+      },
+      "AlertView": {
+        "type": "object",
+        "description": "A price alert.",
+        "required": [
+          "id",
+          "symbol",
+          "direction",
+          "target",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "direction": {
+            "type": "string",
+            "description": "`above` or `below`."
+          },
+          "fired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "fired_price": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "`active` or `fired`."
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
           }
         }
       },
@@ -16583,6 +17532,28 @@
           }
         }
       },
+      "Holding": {
+        "type": "object",
+        "description": "Shares held in a practice account.",
+        "required": [
+          "symbol",
+          "quantity",
+          "average_price"
+        ],
+        "properties": {
+          "average_price": {
+            "type": "string",
+            "description": "Average price paid."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "symbol": {
+            "type": "string"
+          }
+        }
+      },
       "Inbox": {
         "type": "object",
         "description": "The inbox: newest first.",
@@ -16869,6 +17840,98 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "MarketSourceUpdate": {
+        "type": "object",
+        "description": "Changes to a market's source.",
+        "required": [
+          "enabled",
+          "practice_cash"
+        ],
+        "properties": {
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new key (Finnhub); omit or leave empty to keep the saved one."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "practice_cash": {
+            "type": "string",
+            "description": "Play money a practice account starts with (whole units, 1 to 1,000,000,000)."
+          }
+        }
+      },
+      "MarketSourceView": {
+        "type": "object",
+        "description": "A market's data source, as staff see it (never the key).",
+        "required": [
+          "market",
+          "kind",
+          "name",
+          "currency",
+          "enabled",
+          "key_set",
+          "practice_cash",
+          "updated_at"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "key_set": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`dse_site` (the exchange's public site; no key) or `finnhub` (needs a key)."
+          },
+          "market": {
+            "type": "string"
+          },
+          "name": {
+            "type": "object"
+          },
+          "practice_cash": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "MarketView": {
+        "type": "object",
+        "description": "A market the organization can use.",
+        "required": [
+          "market",
+          "name",
+          "currency",
+          "practice_cash"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "market": {
+            "type": "string",
+            "description": "`dse`, `us`, …"
+          },
+          "name": {
+            "type": "object"
+          },
+          "practice_cash": {
+            "type": "string",
+            "description": "Play money a practice account starts with."
           }
         }
       },
@@ -18609,6 +19672,50 @@
           }
         }
       },
+      "PracticeView": {
+        "type": "object",
+        "description": "A practice account: play money, shares and trades since it started.",
+        "required": [
+          "market",
+          "currency",
+          "cash_start",
+          "cash",
+          "holdings",
+          "trades",
+          "started_at"
+        ],
+        "properties": {
+          "cash": {
+            "type": "string"
+          },
+          "cash_start": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "holdings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Holding"
+            }
+          },
+          "market": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "trades": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TradeView"
+            },
+            "description": "Newest first, at most 100."
+          }
+        }
+      },
       "Profile": {
         "type": "object",
         "description": "Who the agent is, used when work is matched to agents and in its\ninstructions: free text, never a fixed list.",
@@ -18867,6 +19974,33 @@
             "items": {
               "$ref": "#/components/schemas/ProviderChoice"
             }
+          }
+        }
+      },
+      "QuoteView": {
+        "type": "object",
+        "description": "A stored price.",
+        "required": [
+          "symbol",
+          "price",
+          "fetched_at"
+        ],
+        "properties": {
+          "change_pct": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "price": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
           }
         }
       },
@@ -19824,6 +20958,49 @@
           }
         }
       },
+      "SourceTestInput": {
+        "type": "object",
+        "description": "A staff test: which symbol to price (US); the DSE prices them all.",
+        "properties": {
+          "symbol": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SourceTestResult": {
+        "type": "object",
+        "description": "The result of a staff test of a market's source.",
+        "required": [
+          "ok",
+          "prices"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "prices": {
+            "type": "integer",
+            "description": "How many prices came back.",
+            "minimum": 0
+          },
+          "sample": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One of them, e.g. `GP 232.1`."
+          }
+        }
+      },
       "SourceView": {
         "type": "object",
         "description": "A passage a reply was given, numbered as the reply cites it (`[1]`).",
@@ -20052,6 +21229,26 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "SymbolView": {
+        "type": "object",
+        "description": "A symbol's price, with recent news where the source has it.",
+        "required": [
+          "quote",
+          "news"
+        ],
+        "properties": {
+          "news": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Headlines from the last week (US stocks); empty otherwise."
+          },
+          "quote": {
+            "$ref": "#/components/schemas/QuoteView"
           }
         }
       },
@@ -21225,6 +22422,70 @@
           }
         }
       },
+      "TradeInput": {
+        "type": "object",
+        "description": "A practice trade to make at the current price.",
+        "required": [
+          "symbol",
+          "side",
+          "quantity"
+        ],
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "side": {
+            "type": "string",
+            "description": "`buy` or `sell`."
+          },
+          "symbol": {
+            "type": "string"
+          }
+        }
+      },
+      "TradeView": {
+        "type": "object",
+        "description": "A practice trade.",
+        "required": [
+          "id",
+          "symbol",
+          "side",
+          "quantity",
+          "price",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "side": {
+            "type": "string",
+            "description": "`buy` or `sell`."
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "user_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Transcript": {
         "type": "object",
         "description": "What was heard.",
@@ -21482,6 +22743,40 @@
           "speak": {
             "type": "boolean",
             "description": "Answers can be read aloud (a speaking model is switched on)."
+          }
+        }
+      },
+      "WatchInput": {
+        "type": "object",
+        "description": "A symbol to watch.",
+        "required": [
+          "symbol"
+        ],
+        "properties": {
+          "symbol": {
+            "type": "string"
+          }
+        }
+      },
+      "WatchItem": {
+        "type": "object",
+        "description": "A watched symbol with its last price.",
+        "required": [
+          "symbol"
+        ],
+        "properties": {
+          "quote": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuoteView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "symbol": {
+            "type": "string"
           }
         }
       },
@@ -22035,6 +23330,10 @@
     {
       "name": "monitoring",
       "description": "An organization's runs, their cost and traces, and alerts (never message text)."
+    },
+    {
+      "name": "markets",
+      "description": "Market research, price alerts and practice trading with play money. No real orders are ever placed. Needs the organization's markets module."
     },
     {
       "name": "voice",

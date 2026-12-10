@@ -49,4 +49,9 @@ export const webFieldCodes: FieldCodes = {
   category: ["invalid"],
   note: ["invalid"],
   changes: ["invalid"],
+  symbol: ["invalid", "unknown"],
+  direction: ["invalid"],
+  target: ["invalid"],
+  quantity: ["invalid"],
+  side: ["invalid"],
 };
