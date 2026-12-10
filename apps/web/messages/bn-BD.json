@@ -16,7 +16,41 @@
     "account": "অ্যাকাউন্ট",
     "help": "সাহায্য",
     "notifications": "নোটিফিকেশন",
-    "notificationsUnread": "নোটিফিকেশন, {n}টি না-পড়া"
+    "notificationsUnread": "নোটিফিকেশন, {n}টি না-পড়া",
+    "section": {
+      "overview": "সারসংক্ষেপ",
+      "kotha": "কথা কও",
+      "goals": "লক্ষ্য",
+      "approvals": "অনুমোদন",
+      "files": "ফাইল",
+      "teams": "টিম",
+      "agents": "এজেন্ট",
+      "customerChat": "গ্রাহক চ্যাট",
+      "knowledge": "জ্ঞানভান্ডার",
+      "workflows": "ওয়ার্কফ্লো",
+      "markets": "বাজার",
+      "connections": "সংযোগ",
+      "monitoring": "পর্যবেক্ষণ",
+      "members": "সদস্য",
+      "credits": "ক্রেডিট",
+      "modules": "মডিউল",
+      "audit": "অডিট লগ"
+    },
+    "group": {
+      "work": "কাজ",
+      "build": "তৈরি",
+      "manage": "পরিচালনা",
+      "everywhere": "সব জায়গায়",
+      "settings": "সেটিংস"
+    },
+    "search": "খুঁজুন",
+    "searchLabel": "পাতা খুঁজুন",
+    "searchPlaceholder": "পাতার নাম লিখুন, যেমন অনুমোদন",
+    "noResults": "কিছু পাওয়া যায়নি। অন্য শব্দ লিখে দেখুন।",
+    "searchHint": "তীর চিহ্ন দিয়ে সরুন, Enter চেপে খুলুন।",
+    "menu": "মেনু",
+    "switchOrg": "সব প্রতিষ্ঠান",
+    "orgMenu": "{name}-এর অংশ"
   },
   "preferences": {
     "title": "প্রদর্শন",

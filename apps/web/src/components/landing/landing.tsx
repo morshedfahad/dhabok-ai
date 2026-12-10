@@ -15,6 +15,8 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { buttonVariants } from "@dhabok/ui/button";
+import { LogoMark } from "@dhabok/ui/logo-mark";
+import { getSite } from "@/lib/site";
 
 const BUSINESSES = [
   { key: "coaching", Icon: GraduationCap },
@@ -34,9 +36,26 @@ const FEATURES = [
 /** The public front page: what Dhabok does, for whom, how it works, how to start. */
 export async function Landing() {
   const t = await getTranslations("landing");
+  const { icon } = await getSite();
   return (
     <div className="flex flex-col gap-12">
       <section aria-labelledby="hero" className="flex flex-col gap-4 pt-2 md:pt-6">
+        {icon.image ? null : (
+          <>
+            <LogoMark
+              className="logo-light size-20 md:size-24"
+              tile={icon.tile}
+              accent={icon.accent}
+              animated
+            />
+            <LogoMark
+              className="logo-dark size-20 md:size-24"
+              tile={icon.tileDark}
+              accent={icon.accent}
+              animated
+            />
+          </>
+        )}
         <h1
           id="hero"
           className="max-w-2xl text-3xl font-semibold tracking-tight text-balance md:text-5xl"

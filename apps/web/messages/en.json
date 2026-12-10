@@ -16,7 +16,41 @@
     "account": "Account",
     "help": "Help",
     "notifications": "Notifications",
-    "notificationsUnread": "Notifications, {n} unread"
+    "notificationsUnread": "Notifications, {n} unread",
+    "section": {
+      "overview": "Overview",
+      "kotha": "Kotha ko",
+      "goals": "Goals",
+      "approvals": "Approvals",
+      "files": "Files",
+      "teams": "Teams",
+      "agents": "Agents",
+      "customerChat": "Customer chat",
+      "knowledge": "Knowledge",
+      "workflows": "Workflows",
+      "markets": "Markets",
+      "connections": "Connections",
+      "monitoring": "Monitoring",
+      "members": "Members",
+      "credits": "Credits",
+      "modules": "Modules",
+      "audit": "Audit log"
+    },
+    "group": {
+      "work": "Work",
+      "build": "Build",
+      "manage": "Manage",
+      "everywhere": "Everywhere",
+      "settings": "Settings"
+    },
+    "search": "Search",
+    "searchLabel": "Search pages",
+    "searchPlaceholder": "Type a page, e.g. approvals",
+    "noResults": "Nothing found. Try another word.",
+    "searchHint": "Move with the arrow keys, open with Enter.",
+    "menu": "Menu",
+    "switchOrg": "All organizations",
+    "orgMenu": "{name} sections"
   },
   "preferences": {
     "title": "Display",

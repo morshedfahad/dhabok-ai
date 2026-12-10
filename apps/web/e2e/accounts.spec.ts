@@ -198,6 +198,67 @@ test.describe("signed in", () => {
     }
   }
 
+  test("phones: the bar has the organization's places and the menu has every section", async ({
+    browser,
+  }, info) => {
+    const context = await browser.newContext({ storageState: storage });
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`/orgs/${tenantId}`);
+    const bar = page.locator("nav.fixed.bottom-0");
+    await expect(bar.getByRole("link", { name: "Kotha ko" })).toBeVisible();
+    await expect(bar.getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(page.locator("header .dhabok-mark-animated").first()).toBeVisible();
+    await info.attach("phone-org.png", { body: await page.screenshot(), contentType: "image/png" });
+    await bar.getByRole("button", { name: "Menu" }).click();
+    const sheet = page.getByRole("dialog", { name: "Menu" });
+    await expect(sheet).toBeVisible();
+    await info.attach("phone-menu.png", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    await sheet.getByRole("link", { name: "Members" }).click();
+    await expect(page).toHaveURL(new RegExp(`/orgs/${tenantId}/members$`));
+    await expect(sheet).toBeHidden();
+    await context.close();
+  });
+
+  test("desktop: the sidebar lists the organization's sections and search opens any page", async ({
+    browser,
+  }, info) => {
+    const context = await browser.newContext({ storageState: storage });
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/orgs/${tenantId}`);
+    const sidebar = page.locator("aside");
+    await expect(sidebar.locator(".dhabok-mark-animated").first()).toBeVisible();
+    await expect(sidebar.getByRole("link", { name: "Members" })).toBeVisible();
+    await expect(sidebar.getByRole("link", { name: "Kotha ko" })).toBeVisible();
+    await info.attach("desktop-org.png", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    // The organization stays in the sidebar on pages outside it.
+    await page.goto("/account");
+    await expect(sidebar.getByRole("link", { name: "Members" })).toBeVisible();
+    // Ctrl+K, type, Enter.
+    await page.keyboard.press("Control+k");
+    const search = page.getByRole("combobox", { name: "Search pages" });
+    await expect(search).toBeFocused();
+    await search.fill("audit");
+    await expect(page.getByRole("option", { name: /Audit log/ })).toBeVisible();
+    await info.attach("desktop-search.png", {
+      body: await page.screenshot(),
+      contentType: "image/png",
+    });
+    await search.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/orgs/${tenantId}/audit$`));
+    await context.close();
+  });
+
   test("an owner can create a workspace from the page", async ({ browser }) => {
     const context = await browser.newContext({ storageState: storage });
     const page = await context.newPage();

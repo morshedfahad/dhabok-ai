@@ -4,6 +4,7 @@ import { Mic } from "lucide-react";
 import Link from "next/link";
 
 import { OrgTabs } from "@/components/orgs/org-tabs";
+import { OrgPublisher } from "@/components/shell/org-store";
 import { loose } from "@dhabok/ui/i18n-dynamic";
 import { roleLabel } from "@/lib/roles";
 import { fallbackEntries } from "@/lib/org-tabs";
@@ -29,6 +30,7 @@ export default async function OrgLayout({
 
   return (
     <div className="flex flex-col gap-6">
+      {org ? <OrgPublisher org={{ id: org.id, name: org.name, entries }} /> : null}
       <div className="flex flex-col gap-2">
         <Link href="/orgs" className="text-primary text-sm underline-offset-4 hover:underline">
           {t("allOrgs")}
@@ -39,7 +41,7 @@ export default async function OrgLayout({
           </p>
           <Link
             href={`/orgs/${tenantId}/kotha-ko`}
-            className="bg-primary text-primary-fg inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium shadow-[0_0_16px_var(--color-primary)]"
+            className="bg-primary text-primary-fg hidden min-h-11 items-center gap-2 rounded-full px-4 text-sm font-medium shadow-[0_0_16px_var(--color-primary)] transition-transform hover:scale-[1.03] active:scale-95 md:inline-flex"
           >
             <Mic aria-hidden="true" className="size-4" />
             {t("kotha")}

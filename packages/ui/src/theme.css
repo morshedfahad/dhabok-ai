@@ -137,8 +137,134 @@ body {
   outline-offset: 2px;
 }
 
+/* The Dhabok mark: the messenger flies in when the page loads and takes a
+   quick step when pointed at. */
+.dhabok-mark-animated .dm-tile {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dm-tile 0.35s ease-out both;
+}
+.dhabok-mark-animated .dm-run {
+  animation: dm-fly 1.25s cubic-bezier(0.2, 0.8, 0.25, 1) 0.15s both;
+}
+.dhabok-mark-animated .dm-trail {
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: dm-trail 1.25s ease-out 0.15s both;
+}
+.dhabok-mark-animated .dm-spark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dm-spark 0.45s ease-out 1.25s both;
+}
+:is(a, button):hover > * > .dhabok-mark-animated .dm-run,
+:is(a, button):hover > .dhabok-mark-animated .dm-run,
+.dhabok-mark-animated:hover .dm-run {
+  animation: dm-step 0.5s ease-in-out;
+}
+@keyframes dm-tile {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes dm-fly {
+  0% {
+    transform: translate(-62px, 14px) rotate(-10deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  45% {
+    transform: translate(-14px, -7px) rotate(-4deg);
+  }
+  75% {
+    transform: translate(3px, 1px);
+  }
+  88% {
+    transform: translate(-1px, 0);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes dm-trail {
+  0%,
+  30% {
+    opacity: 0;
+    transform: scaleX(3);
+  }
+  60% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0.45;
+    transform: none;
+  }
+}
+@keyframes dm-spark {
+  0% {
+    transform: scale(0);
+  }
+  65% {
+    transform: scale(1.7);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes dm-step {
+  0%,
+  100% {
+    transform: none;
+  }
+  40% {
+    transform: translate(3px, -2px) rotate(2deg);
+  }
+  70% {
+    transform: translate(-1px, 0);
+  }
+}
+
+/* Pages ease in when opened. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.page-in {
+  animation: page-in var(--motion-base) ease-out both;
+}
+
+/* Sheets slide up from the bottom; pop-ups grow in. */
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+}
+dialog.sheet[open] {
+  animation: sheet-up 0.25s cubic-bezier(0.2, 0.8, 0.25, 1);
+}
+dialog.pop[open] {
+  animation: pop-in 0.18s ease-out;
+}
+
 /* Respect reduced-motion preferences. */
 @media (prefers-reduced-motion: reduce) {
+  .dhabok-mark-animated *,
+  .page-in,
+  dialog.sheet[open],
+  dialog.pop[open] {
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {

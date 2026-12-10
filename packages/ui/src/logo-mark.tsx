@@ -54,41 +54,55 @@ export function markDataUri(options: MarkOptions = {}): string {
   return `data:image/svg+xml;base64,${btoa(markSvg(options))}`;
 }
 
-/** The mark drawn inline, sized by `className`. Decorative. */
+/**
+ * The mark drawn inline, sized by `className`. Decorative. `animated`: the
+ * messenger flies in when it first appears and takes a quick step on hover
+ * (styles in theme.css; still for people who ask for less motion).
+ */
 export function LogoMark({
   className,
   tile = MARK_COLORS.tile,
   accent = MARK_COLORS.accent,
+  animated = false,
 }: {
   className?: string;
   tile?: string;
   accent?: string;
+  animated?: boolean;
 }) {
   return (
-    <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={className}>
-      <rect width="64" height="64" rx="15" fill={tile} />
-      <g opacity=".45">
+    <svg
+      viewBox="0 0 64 64"
+      aria-hidden="true"
+      focusable="false"
+      className={animated ? `dhabok-mark-animated ${className ?? ""}` : className}
+      overflow="hidden"
+    >
+      <rect className="dm-tile" width="64" height="64" rx="15" fill={tile} />
+      <g className="dm-trail" opacity=".45">
         <path d="M6 45H12M8 51H14" stroke="#fff" strokeWidth="3" strokeLinecap="round" />
       </g>
-      <path
-        d="M36.5 28A9.5 9.5 0 1 0 27 37.5H17"
-        fill="none"
-        stroke="#fff"
-        strokeWidth="6.5"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-      />
-      <circle cx="27" cy="28" r="3.2" fill={accent} />
-      <path d="M43 21L36 40" stroke="#fff" strokeWidth="8" strokeLinecap="round" />
-      <path
-        d="M36 40L45 46L43 54M36 40L27 52"
-        fill="none"
-        stroke="#fff"
-        strokeWidth="6.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="48" cy="11.5" r="5.5" fill={accent} />
+      <g className="dm-run">
+        <path
+          d="M36.5 28A9.5 9.5 0 1 0 27 37.5H17"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="6.5"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        <circle className="dm-spark" cx="27" cy="28" r="3.2" fill={accent} />
+        <path d="M43 21L36 40" stroke="#fff" strokeWidth="8" strokeLinecap="round" />
+        <path
+          d="M36 40L45 46L43 54M36 40L27 52"
+          fill="none"
+          stroke="#fff"
+          strokeWidth="6.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx="48" cy="11.5" r="5.5" fill={accent} />
+      </g>
     </svg>
   );
 }
