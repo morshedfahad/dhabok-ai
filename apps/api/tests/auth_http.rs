@@ -66,6 +66,7 @@ struct Harness {
     google_base: String,
     /// The fake DSE site and Finnhub.
     markets_base: String,
+    social_base: String,
 }
 
 #[derive(Default, Clone)]
@@ -109,6 +110,7 @@ impl Harness {
         let google_base = fake_google().await;
         let browser_base = fake_browser().await;
         let fake_markets_base = fake_markets().await;
+        let social_base = fake_meta().await;
         let auth = AuthState {
             accounts: Accounts::new(
                 pool.clone(),
@@ -138,6 +140,10 @@ impl Harness {
             markets: markets::Endpoints {
                 dse: fake_markets_base.clone(),
                 finnhub: fake_markets_base.clone(),
+            },
+            social: social::meta::Endpoints {
+                graph: social_base.clone(),
+                dialog: format!("{social_base}/dialog/oauth"),
             },
             browser: Some(ai::browser::BrowserWorker {
                 url: browser_base.clone(),
@@ -171,6 +177,7 @@ impl Harness {
             pay_base,
             google_base,
             markets_base: fake_markets_base,
+            social_base,
         }
     }
 
@@ -1977,7 +1984,8 @@ async fn modules_bundles_and_entitlements() {
             "tools",
             "monitoring",
             "workforce",
-            "markets"
+            "markets",
+            "social"
         ]
     );
     assert_eq!(body["modules"][0]["enabled"], false);
@@ -10445,4 +10453,521 @@ async fn kotha_ko_talks_listens_draws_and_works() {
     .await
     .unwrap_or_default();
     assert_eq!(purposes, ["assistant", "image", "voice"]);
+}
+
+/// The picture address Meta was asked to fetch last.
+static META_IMAGE_URL: Mutex<Option<String>> = Mutex::new(None);
+
+/// A stand-in for Meta's Graph API.
+async fn fake_meta() -> String {
+    use axum::http::{Method, Uri};
+    use axum::response::IntoResponse as _;
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    fn bearer(headers: &HeaderMap) -> String {
+        headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .unwrap_or_default()
+            .to_owned()
+    }
+    fn form(body: &str) -> HashMap<String, String> {
+        url::form_urlencoded::parse(body.as_bytes())
+            .into_owned()
+            .collect()
+    }
+    async fn graph(
+        method: Method,
+        uri: Uri,
+        headers: HeaderMap,
+        body: String,
+    ) -> axum::response::Response {
+        let path = uri.path().trim_start_matches('/').to_owned();
+        let query: HashMap<String, String> = uri.query().map(form).unwrap_or_default();
+        let token = bearer(&headers);
+        let ok = |v: Value| axum::Json(v).into_response();
+        let expired = || {
+            (
+                StatusCode::BAD_REQUEST,
+                axum::Json(json!({ "error": { "code": 190, "message": "expired" } })),
+            )
+                .into_response()
+        };
+        if path == "oauth/access_token" {
+            return match (
+                query.get("code").map(String::as_str),
+                query.get("fb_exchange_token").map(String::as_str),
+            ) {
+                (Some("good"), _)
+                    if query.get("client_secret").map(String::as_str) == Some("meta-secret") =>
+                {
+                    ok(json!({ "access_token": "short-user" }))
+                }
+                (_, Some("short-user")) => ok(json!({ "access_token": "long-user" })),
+                _ => expired(),
+            };
+        }
+        if path == "me/accounts" {
+            if token != "long-user" {
+                return expired();
+            }
+            return ok(json!({ "data": [{
+                "id": "page1", "name": "Shop Page", "access_token": "page-token",
+                "instagram_business_account": { "id": "ig1", "username": "shop" }
+            }] }));
+        }
+        if token != "page-token" {
+            return expired();
+        }
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let parts: Vec<&str> = path.split('/').collect();
+        match (method.as_str(), parts.as_slice()) {
+            ("POST", ["page1", "feed" | "photos"]) => {
+                let f = form(&body);
+                if f.get("message").is_some_and(|m| m.contains("EXPIRE")) {
+                    return expired();
+                }
+                if let Some(u) = f.get("url") {
+                    *META_IMAGE_URL
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(u.clone());
+                }
+                ok(json!({ "id": format!("page1_{n}"), "post_id": format!("page1_{n}") }))
+            }
+            ("POST", ["ig1", "media"]) => {
+                let f = form(&body);
+                *META_IMAGE_URL
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                    f.get("image_url").cloned();
+                ok(json!({ "id": format!("container{n}") }))
+            }
+            ("POST", ["ig1", "media_publish"]) => ok(json!({ "id": format!("igmedia{n}") })),
+            ("GET", [id]) if id.starts_with("igmedia") => {
+                if query.get("fields").is_some_and(|f| f.contains("permalink")) {
+                    ok(json!({ "permalink": format!("https://instagram.example/p/{id}") }))
+                } else {
+                    ok(json!({ "like_count": 7, "comments_count": 1 }))
+                }
+            }
+            ("GET", [id]) if id.starts_with("page1_") => ok(json!({
+                "shares": { "count": 2 },
+                "reactions": { "summary": { "total_count": 11 } },
+                "comments": { "summary": { "total_count": 1 } }
+            })),
+            ("GET", [id, "comments"]) if id.starts_with("igmedia") => ok(json!({ "data": [
+                { "id": format!("igc-{id}"), "text": "Love it", "username": "karim", "timestamp": "2026-12-10T10:00:00+0000" }
+            ] })),
+            ("GET", [id, "comments"]) => ok(json!({ "data": [
+                { "id": format!("c-{id}"), "message": "Price koto?", "from": { "name": "Rahim" }, "created_time": "2026-12-10T10:00:00+0000" }
+            ] })),
+            ("POST", [_, "comments" | "replies"]) => ok(json!({ "id": format!("reply{n}") })),
+            _ => (
+                StatusCode::NOT_FOUND,
+                axum::Json(json!({ "error": { "code": 803, "message": "unknown" } })),
+            )
+                .into_response(),
+        }
+    }
+    let app = axum::Router::new().fallback(graph);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn social_connects_posts_with_approval_publishes_and_replies() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Shop" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = id(&org);
+    let base = format!("/api/v1/tenants/{tenant}/social");
+    let me = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(
+            method,
+            &format!("{base}{path}"),
+            body,
+            &alice,
+            Some(&alice_csrf),
+        )
+    };
+
+    // The module first.
+    let (s, _, body) = h.send(get(&base, &alice)).await;
+    assert_eq!(body["error"]["code"], "module_not_enabled", "{s}");
+    let (s, _, _) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/social"),
+            None,
+        ))
+        .await;
+    assert!(s.is_success(), "{s}");
+    let (s, _, page) = h.send(get(&base, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{page}");
+    assert_eq!(page["meta_available"], false);
+    assert_eq!(page["rights"]["publish"], true);
+    let (s, _, body) = h.send(me("POST", "/connect/meta", None)).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+
+    // Staff set up the Meta app; the secret is never shown.
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/social-apps/meta",
+            Some(json!({ "app_id": "meta-app-1", "enabled": true })),
+        ))
+        .await;
+    assert_eq!(
+        s,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "the first save needs the secret: {body}"
+    );
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/social-apps/myspace",
+            Some(json!({ "app_id": "x", "app_secret": "y" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{body}");
+    let (s, _, body) = h
+        .send(admin(
+            "PUT",
+            "/api/v1/admin/social-apps/meta",
+            Some(json!({ "app_id": "meta-app-1", "app_secret": "meta-secret", "enabled": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let (_, _, apps) = h.send(get("/api/v1/admin/social-apps", &staff)).await;
+    assert!(apps.to_string().contains("meta-app-1"));
+    assert!(!apps.to_string().contains("meta-secret"));
+    assert!(
+        apps["meta_redirect_uri"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with("/api/v1/connections/meta/callback")
+    );
+
+    // Connecting: only the person who started may finish.
+    let (s, _, start) = h.send(me("POST", "/connect/meta", None)).await;
+    assert_eq!(s, StatusCode::OK, "{start}");
+    let url = start["url"].as_str().unwrap_or_default().to_owned();
+    assert!(
+        url.starts_with(&format!("{}/dialog/oauth", h.social_base)),
+        "{url}"
+    );
+    let state = url::Url::parse(&url)
+        .ok()
+        .and_then(|u| {
+            u.query_pairs()
+                .find(|(k, _)| k == "state")
+                .map(|(_, v)| v.into_owned())
+        })
+        .unwrap_or_default();
+    let callback = |code: &str| {
+        format!(
+            "/api/v1/connections/meta/callback?code={code}&state={}",
+            urlencoding(&state)
+        )
+    };
+    let (s, headers, _) = h.send(get(&callback("good"), &bob)).await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap_or_default()
+            .ends_with("meta=failed")
+    );
+    let (_, headers, _) = h.send(get(&callback("bad"), &alice)).await;
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap_or_default()
+            .ends_with("meta=failed")
+    );
+    let (_, headers, _) = h.send(get(&callback("good"), &alice)).await;
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap_or_default()
+            .ends_with("meta=connected"),
+        "{headers:?}"
+    );
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    let accounts = page["accounts"].as_array().cloned().unwrap_or_default();
+    assert_eq!(accounts.len(), 2, "{page}");
+    let account = |platform: &str| {
+        accounts
+            .iter()
+            .find(|a| a["platform"] == platform)
+            .map(id)
+            .unwrap_or_default()
+    };
+    let (fb, ig) = (account("facebook"), account("instagram"));
+    assert!(accounts.iter().any(|a| a["name"] == "@shop"));
+
+    // Instagram needs a picture; only real pictures are kept.
+    let (s, _, body) = h
+        .send(me(
+            "POST",
+            "/posts",
+            Some(json!({ "account_ids": [fb, ig], "body": "Eid sale!" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["details"]["fields"][0]["field"], "media_id");
+    let (s, _, body) = h
+        .send(upload_file(
+            &format!("{base}/media"),
+            b"<svg onload=alert(1)>",
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let png = b"\x89PNG\r\n\x1a\nfake picture bytes".to_vec();
+    let (s, _, media) = h
+        .send(upload_file(
+            &format!("{base}/media"),
+            &png,
+            &alice,
+            &alice_csrf,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{media}");
+    let media_id = id(&media);
+    let (s, _, pic) = h
+        .send_text(get(&format!("{base}/media/{media_id}"), &alice))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{pic}");
+    let (s, _, _) = h
+        .send_text(get(&format!("{base}/media/{media_id}"), &bob))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "another person can't see it");
+
+    // A post waits for approval, and the owner is told.
+    let (s, _, created) = h
+        .send(me("POST", "/posts", Some(json!({ "account_ids": [fb, ig], "body": "Eid sale! 20% off", "media_id": media_id }))))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{created}");
+    let posts = created["posts"].as_array().cloned().unwrap_or_default();
+    assert_eq!(posts.len(), 2);
+    assert!(posts.iter().all(|p| p["status"] == "pending"));
+    let (_, _, waiting) = h
+        .send(get(&format!("{base}/posts?filter=pending"), &alice))
+        .await;
+    assert_eq!(waiting["posts"].as_array().map(Vec::len), Some(2));
+    let (_, _, notes) = h.send(get("/api/v1/notifications", &alice)).await;
+    assert!(notes.to_string().contains("post_waiting"), "{notes}");
+
+    // Approve one, decline the other; a declined post can't be approved.
+    let fb_post = posts
+        .iter()
+        .find(|p| p["platform"] == "facebook")
+        .map(id)
+        .unwrap_or_default();
+    let ig_post = posts
+        .iter()
+        .find(|p| p["platform"] == "instagram")
+        .map(id)
+        .unwrap_or_default();
+    let decide = |post: &str, decision: &str| {
+        me(
+            "POST",
+            &format!("/posts/{post}/decision"),
+            Some(json!({ "decision": decision })),
+        )
+    };
+    let (s, _, body) = h.send(decide(&ig_post, "approve")).await;
+    assert_eq!(body["status"], "approved", "{s} {body}");
+    let (_, _, body) = h.send(decide(&fb_post, "decline")).await;
+    assert_eq!(body["status"], "declined");
+    let (s, _, _) = h.send(decide(&fb_post, "approve")).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // Facebook posts automatically from now on.
+    let (s, _, _) = h
+        .send(me(
+            "PATCH",
+            &format!("/accounts/{fb}"),
+            Some(json!({ "auto_post": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, _, created) = h
+        .send(me(
+            "POST",
+            "/posts",
+            Some(json!({ "account_ids": [fb], "body": "New stock arrived" })),
+        ))
+        .await;
+    assert_eq!(created["posts"][0]["status"], "approved", "{created}");
+    let later = (time::OffsetDateTime::now_utc() + time::Duration::days(1))
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default();
+    let (_, _, scheduled) = h
+        .send(me(
+            "POST",
+            "/posts",
+            Some(json!({ "account_ids": [fb], "body": "Tomorrow", "scheduled_at": later })),
+        ))
+        .await;
+    assert_eq!(scheduled["posts"][0]["status"], "approved", "{scheduled}");
+
+    // The worker publishes what is due (not tomorrow's).
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let http = ai::azure::http_client(Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e}"));
+    let endpoints = social::meta::Endpoints {
+        graph: h.social_base.clone(),
+        dialog: format!("{}/dialog/oauth", h.social_base),
+    };
+    let env = dhabok_api::social_runner::SocialEnv {
+        pool: &h.pool,
+        secrets: &secrets,
+        http: &http,
+        meta: &endpoints,
+        public_url: ORIGIN,
+    };
+    assert_eq!(dhabok_api::social_runner::publish_pass(env).await, 2);
+    assert_eq!(dhabok_api::social_runner::publish_pass(env).await, 0);
+    let (_, _, published) = h
+        .send(get(&format!("{base}/posts?filter=published"), &alice))
+        .await;
+    let published = published["posts"].as_array().cloned().unwrap_or_default();
+    assert_eq!(published.len(), 2, "{published:?}");
+    assert!(published.iter().any(|p| {
+        p["external_url"]
+            .as_str()
+            .is_some_and(|u| u.starts_with("https://instagram.example/p/"))
+    }));
+
+    // Meta fetched the picture through a signed address that needs no session.
+    let image_url = META_IMAGE_URL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_default();
+    let path = image_url
+        .strip_prefix(ORIGIN)
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        path.starts_with("/api/v1/public/social-media/"),
+        "{image_url}"
+    );
+    let req = Request::builder()
+        .uri(&path)
+        .body(Body::empty())
+        .unwrap_or_default();
+    let (s, headers, _) = h.send_text(req).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+    let req = Request::builder()
+        .uri("/api/v1/public/social-media/forged")
+        .body(Body::empty())
+        .unwrap_or_default();
+    let (s, _, _) = h.send_text(req).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Results and comments come back; replies go out.
+    assert_eq!(dhabok_api::social_runner::sync_pass(env).await, 2);
+    assert_eq!(
+        dhabok_api::social_runner::sync_pass(env).await,
+        0,
+        "not again within 15 minutes"
+    );
+    let (_, _, published) = h
+        .send(get(&format!("{base}/posts?filter=published"), &alice))
+        .await;
+    assert!(
+        published.to_string().contains("\"likes\":11"),
+        "{published}"
+    );
+    let (_, _, comments) = h.send(get(&format!("{base}/comments"), &alice)).await;
+    let comments = comments["comments"].as_array().cloned().unwrap_or_default();
+    assert_eq!(comments.len(), 2, "{comments:?}");
+    let rahim = comments
+        .iter()
+        .find(|c| c["author"] == "Rahim")
+        .map(id)
+        .unwrap_or_default();
+    let (s, _, sent) = h
+        .send(me(
+            "POST",
+            &format!("/comments/{rahim}/reply"),
+            Some(json!({ "body": "500 taka. Inbox us!" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{sent}");
+    assert_eq!(sent["comment"]["reply_status"], "sent");
+    let (s, _, _) = h
+        .send(me(
+            "POST",
+            &format!("/comments/{rahim}/reply"),
+            Some(json!({ "body": "again" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // A refused token marks the account for reconnecting.
+    let (_, _, created) = h
+        .send(me(
+            "POST",
+            "/posts",
+            Some(json!({ "account_ids": [fb], "body": "EXPIRE now" })),
+        ))
+        .await;
+    assert_eq!(created["posts"][0]["status"], "approved");
+    assert_eq!(dhabok_api::social_runner::publish_pass(env).await, 1);
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    let fb_status = page["accounts"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| a["platform"] == "facebook")
+        .map(|a| a["status"].clone());
+    assert_eq!(fb_status, Some(json!("reconnect")), "{page}");
+    let (_, _, problems) = h
+        .send(get(&format!("{base}/posts?filter=problems"), &alice))
+        .await;
+    assert_eq!(
+        problems["posts"][0]["error_code"], "reconnect",
+        "{problems}"
+    );
+
+    // Another organization sees none of it.
+    let (s, _, _) = h.send(get(&format!("{base}/posts"), &bob)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    h.drop().await;
+}
+
+fn urlencoding(raw: &str) -> String {
+    url::form_urlencoded::byte_serialize(raw.as_bytes()).collect()
 }

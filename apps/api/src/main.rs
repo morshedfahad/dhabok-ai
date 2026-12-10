@@ -227,6 +227,7 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         ai_endpoints: ai::endpoint::EndpointPolicy::Strict,
         google: ai::google::Endpoints::google(),
         markets: markets::Endpoints::live(),
+        social: social::meta::Endpoints::live(),
         browser: browser.clone(),
         limiter: Arc::new(limiter),
         storage: Arc::new(storage),
@@ -275,6 +276,7 @@ struct Shared {
     site_url: String,
     admin_url: String,
     markets: markets::Endpoints,
+    social: social::meta::Endpoints,
 }
 
 /// One pass of a job; returns how long to wait before the next.
@@ -320,8 +322,9 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         site_url,
         admin_url,
         markets: markets::Endpoints::live(),
+        social: social::meta::Endpoints::live(),
     });
-    let jobs: [(&'static str, Pass); 8] = [
+    let jobs: [(&'static str, Pass); 10] = [
         ("email", email_pass),
         ("alerts", alerts_pass),
         ("retention", retention_pass),
@@ -330,6 +333,8 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         ("planner", planner_pass),
         ("tasks", tasks_pass),
         ("price_alerts", price_alerts_pass),
+        ("social_publish", social_publish_pass),
+        ("social_sync", social_sync_pass),
     ];
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let mut running = tokio::task::JoinSet::new();
@@ -439,6 +444,40 @@ fn price_alerts_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + 
             Err(err) => tracing::warn!(error = %err, "price alert check failed"),
         }
         Duration::from_secs(300)
+    })
+}
+
+fn social_env(s: &Shared) -> dhabok_api::social_runner::SocialEnv<'_> {
+    dhabok_api::social_runner::SocialEnv {
+        pool: &s.pool,
+        secrets: &s.secrets,
+        http: &s.ai_http,
+        meta: &s.social,
+        public_url: &s.site_url,
+    }
+}
+
+/// Publishes due social posts every 30 seconds (sooner while there are more).
+fn social_publish_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        match dhabok_api::social_runner::publish_pass(social_env(&s)).await {
+            0 => Duration::from_secs(30),
+            n => {
+                tracing::info!(posts = n, "social posts published or tried");
+                Duration::from_secs(2)
+            }
+        }
+    })
+}
+
+/// Refreshes likes, shares and comments of recent posts every 15 minutes.
+fn social_sync_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        let n = dhabok_api::social_runner::sync_pass(social_env(&s)).await;
+        if n > 0 {
+            tracing::info!(comments = n, "new social comments");
+        }
+        Duration::from_secs(15 * 60)
     })
 }
 

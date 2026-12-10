@@ -69,6 +69,15 @@ impl ObjectKey {
         )))
     }
 
+    /// A key for an object owned by an organization as a whole.
+    ///
+    /// # Errors
+    /// Returns an error if `purpose` isn't a short lowercase slug.
+    pub fn tenant(tenant_id: Uuid, purpose: &str, object_id: Uuid) -> Result<Self, StorageError> {
+        validate_purpose(purpose)?;
+        Ok(Self(format!("tenants/{tenant_id}/{purpose}/{object_id}")))
+    }
+
     /// A key for a platform-level object that no tenant owns.
     ///
     /// # Errors

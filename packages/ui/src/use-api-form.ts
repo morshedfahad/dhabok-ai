@@ -39,7 +39,17 @@ export function useApiForm({ fieldCodes }: { fieldCodes?: FieldCodes } = {}) {
     return f ? tf(fieldMessageKey(f, fieldCodes)) : undefined;
   }
 
-  const message = error ? te(errorMessageKey(error)) : null;
+  // A missing module is named when the app has words for it.
+  const moduleKey = (error?.details as { module?: unknown } | null | undefined)?.module;
+  const missing =
+    error?.code === "module_not_enabled" && typeof moduleKey === "string"
+      ? `moduleMissing.${moduleKey}`
+      : null;
+  const message = error
+    ? missing && te.has(missing)
+      ? te(missing)
+      : te(errorMessageKey(error))
+    : null;
 
   return { pending, error, message, submit, fieldError, setError };
 }

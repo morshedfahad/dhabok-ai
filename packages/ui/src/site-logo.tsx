@@ -12,10 +12,13 @@ export function SiteLogo({
   logos,
   icon = DEFAULT_ICON,
   className,
+  animated = false,
 }: {
   logos: Logos;
   icon?: IconBrand;
   className?: string;
+  /** The built-in mark flies in and steps on hover. */
+  animated?: boolean;
 }) {
   const box = cn("grid size-9 shrink-0 place-items-center", className);
   if (!logos.light && !logos.dark) {
@@ -26,8 +29,18 @@ export function SiteLogo({
           <img src={icon.image} alt="" className="rounded-ui max-h-9 max-w-9 object-contain" />
         ) : (
           <>
-            <LogoMark className="logo-light size-9" tile={icon.tile} accent={icon.accent} />
-            <LogoMark className="logo-dark size-9" tile={icon.tileDark} accent={icon.accent} />
+            <LogoMark
+              className="logo-light size-9"
+              tile={icon.tile}
+              accent={icon.accent}
+              animated={animated}
+            />
+            <LogoMark
+              className="logo-dark size-9"
+              tile={icon.tileDark}
+              accent={icon.accent}
+              animated={animated}
+            />
           </>
         )}
       </span>

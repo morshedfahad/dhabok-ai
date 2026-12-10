@@ -1,0 +1,137 @@
+//! Social media accounts an organization connects: posting, comments and
+//! results. Each platform is a module with the same few calls; Facebook
+//! Pages and Instagram business accounts (Meta's Graph API) come first.
+//!
+//! Nothing here stores anything: the caller seals tokens and keeps posts.
+
+pub mod meta;
+
+use serde::{Deserialize, Serialize};
+
+/// Platforms an account can be on.
+pub const PLATFORMS: &[&str] = &[
+    "facebook",
+    "instagram",
+    "linkedin",
+    "x",
+    "youtube",
+    "tiktok",
+];
+
+/// Why a call failed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SocialError {
+    /// The token was refused or expired: the account must be connected again.
+    #[error("the platform refused the token")]
+    Reconnect,
+    /// The account lacks a permission the call needs.
+    #[error("missing permission on the platform")]
+    Permission,
+    #[error("rate limited by the platform")]
+    RateLimited,
+    /// The platform refused the request (`code` is its own, shortened).
+    #[error("the platform refused the request: {0}")]
+    Rejected(String),
+    /// Couldn't connect, timed out, or the platform failed.
+    #[error("the platform can't be reached")]
+    Unavailable,
+    #[error("unexpected answer from the platform")]
+    BadResponse,
+    /// The post can't go to this platform as it is (Instagram needs a picture).
+    #[error("this platform needs a picture")]
+    NeedsPicture,
+}
+
+impl SocialError {
+    /// A short, stable code for records and the site.
+    #[must_use]
+    pub fn code(&self) -> &str {
+        match self {
+            Self::Reconnect => "reconnect",
+            Self::Permission => "permission",
+            Self::RateLimited => "rate_limited",
+            Self::Rejected(_) => "rejected",
+            Self::Unavailable => "unavailable",
+            Self::BadResponse => "bad_response",
+            Self::NeedsPicture => "needs_picture",
+        }
+    }
+
+    /// Worth trying again later.
+    #[must_use]
+    pub const fn retryable(&self) -> bool {
+        matches!(self, Self::RateLimited | Self::Unavailable)
+    }
+}
+
+/// A connectable account found after consent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundAccount {
+    /// `facebook`, `instagram`, …
+    pub platform: String,
+    /// The platform's id for the account.
+    pub external_id: String,
+    pub name: String,
+    /// The token to act as this account (to be sealed).
+    pub token: String,
+}
+
+/// A published post.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Published {
+    pub external_id: String,
+    pub url: Option<String>,
+}
+
+/// A post's results so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Metrics {
+    pub likes: i64,
+    pub comments: i64,
+    pub shares: i64,
+}
+
+/// A comment on a post.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Comment {
+    pub external_id: String,
+    pub author: String,
+    pub text: String,
+    /// As the platform gave it (RFC 3339 or similar).
+    pub posted_at: Option<String>,
+}
+
+/// Longest post text each platform accepts, in characters.
+#[must_use]
+pub fn max_text(platform: &str) -> usize {
+    match platform {
+        "facebook" => 63_206,
+        "instagram" => 2_200,
+        "linkedin" => 3_000,
+        "x" => 280,
+        "youtube" => 5_000,
+        "tiktok" => 2_200,
+        _ => 2_000,
+    }
+}
+
+/// Whether a platform can post text without a picture.
+#[must_use]
+pub fn text_only_ok(platform: &str) -> bool {
+    matches!(platform, "facebook" | "linkedin" | "x")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_platform_rules() {
+        assert_eq!(max_text("instagram"), 2_200);
+        assert!(text_only_ok("facebook"));
+        assert!(!text_only_ok("instagram"));
+        assert_eq!(SocialError::Reconnect.code(), "reconnect");
+        assert!(SocialError::RateLimited.retryable());
+        assert!(!SocialError::Permission.retryable());
+    }
+}

@@ -121,14 +121,59 @@ impl std::fmt::Display for Issue {
 /// # Errors
 /// One [`Issue`] when there is no JSON object or it doesn't have the shape.
 pub fn parse(reply: &str) -> Result<PlanV1, Issue> {
+    parse_with(reply, &[])
+}
+
+/// As [`parse`], forgiving one common slip: a task's agent given by name
+/// (`{"use": "Content Writer"}`) instead of by id. A name that matches
+/// exactly one of `agents` (ignoring case) is replaced by its id; anything
+/// else that isn't an id is reported plainly, so the retry can fix it.
+///
+/// # Errors
+/// One [`Issue`], as [`parse`].
+pub fn parse_with(reply: &str, agents: &[(Uuid, String)]) -> Result<PlanV1, Issue> {
     let (Some(start), Some(end)) = (reply.find('{'), reply.rfind('}')) else {
         return Err(issue("reply", "no JSON object"));
     };
     if end < start {
         return Err(issue("reply", "no JSON object"));
     }
-    serde_json::from_str(&reply[start..=end])
-        .map_err(|e| issue("reply", &format!("not a PlanV1: {e}")))
+    let mut value: serde_json::Value = serde_json::from_str(&reply[start..=end])
+        .map_err(|e| issue("reply", &format!("not JSON: {e}")))?;
+    if let Some(tasks) = value
+        .get_mut("tasks")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        for (i, task) in tasks.iter_mut().enumerate() {
+            let Some(used) = task.pointer_mut("/agent/use") else {
+                continue;
+            };
+            let Some(text) = used.as_str().map(str::trim) else {
+                continue;
+            };
+            if Uuid::parse_str(text).is_ok() {
+                continue;
+            }
+            let wanted = text.to_lowercase();
+            let found: Vec<&Uuid> = agents
+                .iter()
+                .filter(|(_, name)| name.trim().to_lowercase() == wanted)
+                .map(|(id, _)| id)
+                .collect();
+            match found.as_slice() {
+                [id] => *used = serde_json::Value::String(id.to_string()),
+                _ => {
+                    return Err(issue(
+                        &format!("tasks[{i}].agent.use"),
+                        &format!(
+                            "\"{text}\" is not an agent id; use an id from the agents list, or \"create\" a new agent"
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    serde_json::from_value(value).map_err(|e| issue("reply", &format!("not a PlanV1: {e}")))
 }
 
 fn issue(at: &str, problem: &str) -> Issue {
@@ -392,6 +437,30 @@ pub fn order(tasks: &[TaskSpec]) -> Option<Vec<usize>> {
         }
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::*;
+
+    const PLAN: &str = r#"{"summary":"s","tasks":[{"key":"write","title":"Write","instruction":"Write it","agent":{"use":"content writer"},"capabilities":[],"depends_on":[],"estimated_credits":1}]}"#;
+
+    #[test]
+    fn agents_named_instead_of_by_id_are_found() {
+        let id = Uuid::now_v7();
+        let agents = vec![
+            (id, "Content Writer".to_owned()),
+            (Uuid::now_v7(), "Designer".to_owned()),
+        ];
+        let plan = parse_with(PLAN, &agents).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(plan.tasks[0].agent, AgentChoice::Use(id));
+        let err = parse_with(PLAN, &[]).err().map(|e| e.at);
+        assert_eq!(err.as_deref(), Some("tasks[0].agent.use"));
+        assert_eq!(
+            parse("no plan here").err().map(|e| e.problem).as_deref(),
+            Some("no JSON object")
+        );
+    }
 }
 
 #[cfg(test)]

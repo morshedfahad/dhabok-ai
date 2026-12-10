@@ -13,6 +13,8 @@ import type { NotificationList } from "@/lib/types";
 import { getSite } from "@/lib/site";
 
 import { BottomNav } from "./bottom-nav";
+import { CommandMenu } from "./command-menu";
+import { PageIn } from "./page-in";
 import { Preferences } from "./preferences";
 import { Sidebar } from "./sidebar";
 
@@ -51,11 +53,14 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
       >
         <header className="border-border bg-surface/95 sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b px-4 backdrop-blur-sm md:px-6">
           <div className="flex min-w-0 items-center gap-2">
-            <SiteLogo logos={site.logos} icon={site.icon} className="md:hidden" />
-            <p className="truncate font-semibold md:hidden">{siteName}</p>
+            <Link href="/" className="rounded-ui flex min-w-0 items-center gap-2 md:hidden">
+              <SiteLogo logos={site.logos} icon={site.icon} animated />
+              <span className="truncate font-semibold">{siteName}</span>
+            </Link>
             <p className="text-text-muted hidden truncate text-sm md:block">{t("app.tagline")}</p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+            {user ? <CommandMenu /> : null}
             <Link
               href="/help"
               aria-label={t("nav.help")}
@@ -116,7 +121,7 @@ export async function AppShell({ prefs, children }: { prefs: Prefs; children: Re
           tabIndex={-1}
           className="mx-auto w-full max-w-5xl min-w-0 flex-1 px-4 py-6 pb-[calc(var(--bottom-bar)+1.5rem)] md:px-6 md:pb-8"
         >
-          {children}
+          <PageIn>{children}</PageIn>
         </main>
       </div>
 

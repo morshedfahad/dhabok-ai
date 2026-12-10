@@ -169,6 +169,8 @@ async fn plan_one(
         output_tokens: 0,
         latency_ms: 0,
     };
+    let names: Vec<(uuid::Uuid, String)> =
+        job.agents.iter().map(|a| (a.id, a.name.clone())).collect();
     // The first answer, and one more after telling the model what was wrong.
     for round in 0..2 {
         let (reply, model_id) = call(admin_pool, secrets, http, &t, &messages).await;
@@ -183,7 +185,7 @@ async fn plan_one(
         };
         out.input_tokens = out.input_tokens.saturating_add(reply.usage.input_tokens);
         out.output_tokens = out.output_tokens.saturating_add(reply.usage.output_tokens);
-        let checked = plan::parse(&reply.text)
+        let checked = plan::parse_with(&reply.text, &names)
             .map_err(|i| vec![i])
             .and_then(|p| plan::validate(&p, &job.registry, job.budget));
         match checked {

@@ -5,11 +5,18 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { LoadFailed, NoPermission } from "@/components/list-tools";
 import { GoogleClientForm } from "@/components/tools/google-client-form";
+import { SocialAppForm } from "@/components/tools/social-app-form";
 import { ToolForm } from "@/components/tools/tool-form";
 import { ToolSettingsForm } from "@/components/tools/tool-settings-form";
 import { can, P } from "@/lib/permissions";
 import { apiGet, requireStaff } from "@/lib/server-api";
-import type { GoogleClientPage, LanguageView, ToolSettings, ToolView } from "@/lib/types";
+import type {
+  GoogleClientPage,
+  LanguageView,
+  SocialAppPage,
+  ToolSettings,
+  ToolView,
+} from "@/lib/types";
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations("tools");
@@ -29,14 +36,16 @@ export default async function ToolsPage() {
     );
   }
   const canManage = can(staff, P.aiManage);
-  const [tools, settings, google, langs] = await Promise.all([
+  const [tools, settings, google, langs, social] = await Promise.all([
     apiGet<ToolView[]>("/admin/tools"),
     apiGet<ToolSettings>("/admin/tools/settings"),
     apiGet<GoogleClientPage>("/admin/connectors/google"),
     canManage && can(staff, P.settingsRead)
       ? apiGet<LanguageView[]>("/admin/languages")
       : Promise.resolve(null),
+    apiGet<SocialAppPage>("/admin/social-apps"),
   ]);
+  const meta = social.ok ? social.data.apps.find((a) => a.provider === "meta") : undefined;
   if (!tools.ok || !settings.ok || !google.ok) return <LoadFailed />;
   const locale = await getLocale();
   const languages = langs?.ok ? langs.data : [];
@@ -57,6 +66,17 @@ export default async function ToolsPage() {
         <p className="text-text-muted text-sm">{t("googleIntro")}</p>
         <GoogleClientForm client={google.data} canManage={canManage} />
       </Card>
+      {social.ok && meta ? (
+        <Card className="flex flex-col gap-4">
+          <h2 className="text-lg font-semibold">{t("metaTitle")}</h2>
+          <p className="text-text-muted text-sm">{t("metaIntro")}</p>
+          <SocialAppForm
+            app={meta}
+            redirectUri={social.data.meta_redirect_uri}
+            canManage={canManage}
+          />
+        </Card>
+      ) : null}
       <h2 className="text-lg font-semibold">{t("listTitle")}</h2>
       {tools.data.length === 0 ? (
         <p className="text-text-muted">{t("empty")}</p>

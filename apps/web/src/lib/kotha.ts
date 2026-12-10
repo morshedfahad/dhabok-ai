@@ -22,7 +22,7 @@ export interface KothaStatus {
 }
 
 export interface KothaAction {
-  kind: "goal" | "page" | "picture" | "alert";
+  kind: "goal" | "page" | "picture" | "alert" | "social";
   title: string;
   href?: string;
   /** `data:image/png;base64,…` (pictures only; not kept after a reload). */
