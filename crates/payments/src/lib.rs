@@ -8,6 +8,7 @@
 //! Providers: Stripe (cards, international) and SSLCommerz (Bangladesh:
 //! cards, bKash, Nagad, banks). Each has a sandbox for testing.
 
+pub mod bkash;
 pub mod money;
 pub mod sslcommerz;
 pub mod stripe;
@@ -23,6 +24,8 @@ pub struct Hosts {
     pub stripe: String,
     pub sslcommerz_sandbox: String,
     pub sslcommerz_live: String,
+    pub bkash_sandbox: String,
+    pub bkash_live: String,
 }
 
 impl Hosts {
@@ -32,6 +35,8 @@ impl Hosts {
             stripe: "https://api.stripe.com".to_owned(),
             sslcommerz_sandbox: "https://sandbox.sslcommerz.com".to_owned(),
             sslcommerz_live: "https://securepay.sslcommerz.com".to_owned(),
+            bkash_sandbox: bkash::SANDBOX.to_owned(),
+            bkash_live: bkash::LIVE.to_owned(),
         }
     }
 
@@ -42,6 +47,8 @@ impl Hosts {
             stripe: base.to_owned(),
             sslcommerz_sandbox: base.to_owned(),
             sslcommerz_live: base.to_owned(),
+            bkash_sandbox: format!("{base}/bkash"),
+            bkash_live: format!("{base}/bkash"),
         }
     }
 }

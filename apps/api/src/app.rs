@@ -19,7 +19,7 @@ use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
     auth as auth_routes, capabilities, connections, credits, customer_chat, departments,
     google_sign_in, health, help, knowledge, kotha, markets, mfa, monitoring, notifications,
-    objectives, payments, site, social, team, tenancy, tools, voice, workflows,
+    objectives, payments, shop, site, social, team, tenancy, tools, voice, workflows,
 };
 use crate::state::AppState;
 
@@ -67,6 +67,48 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/tenants/{tenant_id}/markets/{market}/practice/reset",
             post(markets::reset),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop",
+            get(shop::page).put(shop::update),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop/products",
+            post(shop::create_product),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop/products/{product_id}",
+            put(shop::update_product).delete(shop::delete_product),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop/products/{product_id}/image",
+            get(shop::image)
+                .put(shop::upload_image.layer(DefaultBodyLimit::max(shop::IMAGE_BODY_MAX))),
+        )
+        .route("/api/v1/tenants/{tenant_id}/shop/orders", get(shop::orders))
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop/orders/{order_id}",
+            put(shop::update_order),
+        )
+        .route("/api/v1/public/shops/{key}", get(shop::storefront))
+        .route(
+            "/api/v1/public/shops/{key}/products/{product_id}/image",
+            get(shop::public_image),
+        )
+        .route("/api/v1/public/shops/{key}/orders", post(shop::place_order))
+        .route("/api/v1/public/shop-orders/{token}", get(shop::buyer_order))
+        .route("/api/v1/public/shop-orders/{token}/pay", post(shop::pay))
+        .route(
+            "/api/v1/payments/callbacks/shop/{order_id}/sslcommerz/{outcome}",
+            post(shop::sslcommerz_return),
+        )
+        .route(
+            "/api/v1/payments/callbacks/shop/{order_id}/sslcommerz-ipn",
+            post(shop::sslcommerz_ipn),
+        )
+        .route(
+            "/api/v1/payments/callbacks/shop/{order_id}/bkash",
+            get(shop::bkash_return),
         )
         .route("/api/v1/tenants/{tenant_id}/social", get(social::page))
         .route(

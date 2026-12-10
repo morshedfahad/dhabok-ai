@@ -27,6 +27,7 @@ pub mod keys {
     pub const WORKFORCE: &str = "workforce";
     pub const MARKETS: &str = "markets";
     pub const SOCIAL: &str = "social";
+    pub const SHOP: &str = "shop";
 }
 
 /// Text in several languages: language code to text. Readers fall back to

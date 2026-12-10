@@ -64,6 +64,33 @@ struct Validation {
     currency_amount: Option<String>,
 }
 
+/// What is being paid for, as SSLCommerz asks.
+#[derive(Clone, Debug)]
+pub struct Goods<'a> {
+    pub category: &'a str,
+    /// `non-physical-goods` or `physical-goods`.
+    pub profile: &'a str,
+    /// `NO` or `Courier`.
+    pub shipping: &'a str,
+    pub items: u32,
+    pub address: &'a str,
+    pub city: &'a str,
+    pub phone: &'a str,
+}
+
+impl Goods<'static> {
+    /// Credits (Dhabok doesn't ask buyers of credits for an address).
+    pub const CREDITS: Self = Self {
+        category: "Credits",
+        profile: "non-physical-goods",
+        shipping: "NO",
+        items: 1,
+        address: "N/A",
+        city: "N/A",
+        phone: "N/A",
+    };
+}
+
 /// Whether a store id looks like one (letters, digits, `_`, `-`).
 #[must_use]
 pub fn valid_store_id(id: &str) -> bool {
@@ -84,7 +111,23 @@ impl SslCommerz {
         order: &OrderRequest<'_>,
         callbacks: &Callbacks,
     ) -> Result<Checkout, PaymentError> {
+        self.checkout_for(http, order, callbacks, &Goods::CREDITS)
+            .await
+    }
+
+    /// Opens a payment session for goods (a shop order).
+    ///
+    /// # Errors
+    /// [`PaymentError`].
+    pub async fn checkout_for(
+        &self,
+        http: &reqwest::Client,
+        order: &OrderRequest<'_>,
+        callbacks: &Callbacks,
+        goods: &Goods<'_>,
+    ) -> Result<Checkout, PaymentError> {
         let amount = money::from_minor(order.minor);
+        let items = goods.items.to_string();
         let body = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("store_id", &self.store_id)
             .append_pair("store_passwd", &self.store_password)
@@ -96,17 +139,16 @@ impl SslCommerz {
             .append_pair("cancel_url", &callbacks.cancel)
             .append_pair("ipn_url", &callbacks.ipn)
             .append_pair("product_name", order.description)
-            .append_pair("product_category", "Credits")
-            .append_pair("product_profile", "non-physical-goods")
-            .append_pair("shipping_method", "NO")
-            .append_pair("num_of_item", "1")
+            .append_pair("product_category", goods.category)
+            .append_pair("product_profile", goods.profile)
+            .append_pair("shipping_method", goods.shipping)
+            .append_pair("num_of_item", &items)
             .append_pair("cus_name", order.customer_name)
             .append_pair("cus_email", order.customer_email)
-            // Required by the API; Dhabok doesn't ask customers for these.
-            .append_pair("cus_add1", "N/A")
-            .append_pair("cus_city", "N/A")
+            .append_pair("cus_add1", goods.address)
+            .append_pair("cus_city", goods.city)
             .append_pair("cus_country", "Bangladesh")
-            .append_pair("cus_phone", "N/A")
+            .append_pair("cus_phone", goods.phone)
             .append_pair("value_a", order.order_id)
             .finish();
         let res = http

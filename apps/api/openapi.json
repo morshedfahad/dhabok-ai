@@ -5880,6 +5880,124 @@
         }
       }
     },
+    "/api/v1/payments/callbacks/shop/{order_id}/bkash": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "bKash sends the buyer back here. A successful approval is executed with\nbKash (which confirms the amount); then the buyer goes on to their\norder page.",
+        "operationId": "bkash_return",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "paymentID",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "On to the order page"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payments/callbacks/shop/{order_id}/sslcommerz-ipn": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "SSLCommerz's server-to-server notice for a shop order. Checked with\nSSLCommerz like the buyer's return.",
+        "operationId": "sslcommerz_ipn",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Received"
+          }
+        }
+      }
+    },
+    "/api/v1/payments/callbacks/shop/{order_id}/sslcommerz/{outcome}": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "SSLCommerz sends the buyer back here (a form POST). The payment is\nchecked with SSLCommerz; then the buyer goes on to their order page.",
+        "operationId": "sslcommerz_return",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "path",
+            "description": "`success`, `fail` or `cancel`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "On to the order page"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payments/callbacks/sslcommerz/ipn": {
       "post": {
         "tags": [
@@ -6216,6 +6334,268 @@
             }
           },
           "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shop-orders/{token}": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "An order, from the buyer's private link. No session.",
+        "operationId": "buyer_order",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuyerOrder"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shop-orders/{token}/pay": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Start paying an order online (SSLCommerz or bKash, as chosen). Returns\nthe provider's payment page. A failed payment may be tried again. No\nsession.",
+        "operationId": "pay",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentStart"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shops/{key}": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "A shop's storefront: its products and how buyers can pay. No session.",
+        "operationId": "storefront",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Storefront"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shops/{key}/orders": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Place an order on a storefront. Counted stock is taken at once; online\npayments start with `POST /api/v1/public/shop-orders/{token}/pay`. No\nsession.",
+        "operationId": "place_order",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaceOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacedOrder"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/shops/{key}/products/{product_id}/image": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "A storefront product's picture. No session.",
+        "operationId": "public_image",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture"
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -8635,6 +9015,577 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "The Shop page. Needs `shop.read`.",
+        "operationId": "page",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Save the shop's settings (the first save sets the shop up). Payment\nsecrets are sealed and never returned; leave them empty to keep the\nsaved ones. bKash's app secret, username and password change together.\nNeeds `shop.manage`.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShopUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShopView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop/orders": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Orders, latest first (the last 200). Needs `shop.read`.",
+        "operationId": "orders",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop/orders/{order_id}": {
+      "put": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Move an order along (`confirmed`, `shipped`, `delivered`, `cancelled`;\ncancelling puts counted stock back), or mark cash on delivery as\nreceived. Needs `shop.orders`.",
+        "operationId": "update_order",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop/products": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Add a product. Needs `shop.manage`.",
+        "operationId": "create_product",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop/products/{product_id}": {
+      "put": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Change a product. Needs `shop.manage`.",
+        "operationId": "update_product",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Remove a product (orders keep their copy). Needs `shop.manage`.",
+        "operationId": "delete_product",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop/products/{product_id}/image": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "A product's picture, for members.",
+        "operationId": "image",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Set a product's picture (PNG or JPEG, up to 5 MB; the picture is the\nbody). Needs `shop.manage`.",
+        "operationId": "upload_image",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
             "content": {
               "application/json": {
                 "schema": {
@@ -17806,6 +18757,67 @@
           }
         }
       },
+      "BuyerOrder": {
+        "type": "object",
+        "description": "An order, as its buyer sees it.",
+        "required": [
+          "number",
+          "shop_name",
+          "shop_key",
+          "contact_phone",
+          "items",
+          "subtotal",
+          "delivery",
+          "total",
+          "payment_method",
+          "payment_status",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "contact_phone": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderItem"
+            }
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payment_method": {
+            "type": "string"
+          },
+          "payment_status": {
+            "type": "string"
+          },
+          "shop_key": {
+            "type": "string"
+          },
+          "shop_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "subtotal": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          }
+        }
+      },
       "CapabilityChoice": {
         "type": "object",
         "description": "A capability an agent may offer.",
@@ -17929,6 +18941,24 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "CartLine": {
+        "type": "object",
+        "description": "One line a buyer orders.",
+        "required": [
+          "product_id",
+          "quantity"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -21245,6 +22275,49 @@
           }
         }
       },
+      "OrderItem": {
+        "type": "object",
+        "description": "One line of an order.",
+        "required": [
+          "name",
+          "price",
+          "quantity"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string"
+          },
+          "product_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "OrderList": {
+        "type": "object",
+        "description": "The organization's orders.",
+        "required": [
+          "orders"
+        ],
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderView"
+            }
+          }
+        }
+      },
       "OrderPage": {
         "type": "object",
         "description": "A page of purchases.",
@@ -21262,6 +22335,23 @@
           "total": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "OrderUpdate": {
+        "type": "object",
+        "description": "A change to an order.",
+        "properties": {
+          "paid": {
+            "type": "boolean",
+            "description": "Cash on delivery received."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`confirmed`, `shipped`, `delivered` or `cancelled`."
           }
         }
       },
@@ -21496,6 +22586,18 @@
           }
         }
       },
+      "PaymentStart": {
+        "type": "object",
+        "description": "Where to send the buyer to pay.",
+        "required": [
+          "redirect_url"
+        ],
+        "properties": {
+          "redirect_url": {
+            "type": "string"
+          }
+        }
+      },
       "PersonReply": {
         "type": "object",
         "description": "A person's answer in the inbox.",
@@ -21532,6 +22634,77 @@
               "null"
             ],
             "description": "`square` (default), `portrait` or `landscape`."
+          }
+        }
+      },
+      "PlaceOrder": {
+        "type": "object",
+        "description": "A buyer's order.",
+        "required": [
+          "name",
+          "phone",
+          "address",
+          "payment_method",
+          "items"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CartLine"
+            }
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "payment_method": {
+            "type": "string",
+            "description": "`cod`, `sslcommerz` or `bkash`."
+          },
+          "phone": {
+            "type": "string"
+          }
+        }
+      },
+      "PlacedOrder": {
+        "type": "object",
+        "description": "A placed order: the buyer's private link token and what to pay.",
+        "required": [
+          "id",
+          "number",
+          "buyer_token",
+          "total",
+          "payment_method"
+        ],
+        "properties": {
+          "buyer_token": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "payment_method": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
           }
         }
       },
@@ -22122,6 +23295,89 @@
           }
         }
       },
+      "ProductInput": {
+        "type": "object",
+        "description": "A new or changed product.",
+        "required": [
+          "name",
+          "price"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string",
+            "description": "Taka, e.g. `\"450\"`."
+          },
+          "stock": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Leave out when stock isn't counted."
+          }
+        }
+      },
+      "ProductView": {
+        "type": "object",
+        "description": "A product, as the organization sees it.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "price",
+          "active",
+          "has_image",
+          "source",
+          "updated_at"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "has_image": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string",
+            "description": "Taka, e.g. `\"450.00\"`."
+          },
+          "source": {
+            "type": "string",
+            "description": "`dhabok`, `shopify` or `woocommerce`."
+          },
+          "stock": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`None`: not counted."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "Profile": {
         "type": "object",
         "description": "Who the agent is, used when work is matched to agents and in its\ninstructions: free text, never a fixed list.",
@@ -22279,6 +23535,48 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "PublicProduct": {
+        "type": "object",
+        "description": "A product on the storefront.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "price",
+          "available",
+          "has_image"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "In stock (or not counted)."
+          },
+          "description": {
+            "type": "string"
+          },
+          "has_image": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string"
+          },
+          "stock": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many are left, when counted."
           }
         }
       },
@@ -23135,6 +24433,213 @@
           }
         }
       },
+      "ShopPage": {
+        "type": "object",
+        "description": "The Shop page: rights, settings (`None` before it is set up), products\nand how many orders are new.",
+        "required": [
+          "rights",
+          "products",
+          "new_orders"
+        ],
+        "properties": {
+          "new_orders": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductView"
+            }
+          },
+          "rights": {
+            "$ref": "#/components/schemas/ShopRights"
+          },
+          "shop": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShopView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ShopRights": {
+        "type": "object",
+        "description": "What the caller may do.",
+        "required": [
+          "read",
+          "orders",
+          "manage"
+        ],
+        "properties": {
+          "manage": {
+            "type": "boolean"
+          },
+          "orders": {
+            "type": "boolean"
+          },
+          "read": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ShopUpdate": {
+        "type": "object",
+        "description": "New settings. Secrets are passed separately, sealed.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "bkash_app_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bkash_app_secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave empty to keep the saved ones."
+          },
+          "bkash_enabled": {
+            "type": "boolean"
+          },
+          "bkash_password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bkash_sandbox": {
+            "type": "boolean"
+          },
+          "bkash_username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cod_enabled": {
+            "type": "boolean"
+          },
+          "contact_phone": {
+            "type": "string"
+          },
+          "delivery_fee": {
+            "type": "string",
+            "description": "Taka, e.g. `\"60\"`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "sslcommerz_enabled": {
+            "type": "boolean"
+          },
+          "sslcommerz_sandbox": {
+            "type": "boolean"
+          },
+          "sslcommerz_store_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sslcommerz_store_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Leave empty to keep the saved one."
+          }
+        }
+      },
+      "ShopView": {
+        "type": "object",
+        "description": "The shop's settings. Payment secrets are never returned.",
+        "required": [
+          "name",
+          "about",
+          "public_key",
+          "open",
+          "delivery_fee",
+          "contact_phone",
+          "cod_enabled",
+          "sslcommerz_enabled",
+          "sslcommerz_sandbox",
+          "has_sslcommerz_secret",
+          "bkash_enabled",
+          "bkash_sandbox",
+          "has_bkash_secret"
+        ],
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "bkash_app_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bkash_enabled": {
+            "type": "boolean"
+          },
+          "bkash_sandbox": {
+            "type": "boolean"
+          },
+          "cod_enabled": {
+            "type": "boolean"
+          },
+          "contact_phone": {
+            "type": "string"
+          },
+          "delivery_fee": {
+            "type": "string",
+            "description": "Taka, e.g. `\"60.00\"`."
+          },
+          "has_bkash_secret": {
+            "type": "boolean"
+          },
+          "has_sslcommerz_secret": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "open": {
+            "type": "boolean",
+            "description": "The storefront takes orders."
+          },
+          "public_key": {
+            "type": "string",
+            "description": "The storefront is at `/shop/<public_key>`."
+          },
+          "sslcommerz_enabled": {
+            "type": "boolean"
+          },
+          "sslcommerz_sandbox": {
+            "type": "boolean"
+          },
+          "sslcommerz_store_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "SignInRequest": {
         "type": "object",
         "required": [
@@ -23856,6 +25361,54 @@
           },
           "instruction": {
             "type": "string"
+          }
+        }
+      },
+      "Storefront": {
+        "type": "object",
+        "description": "The storefront.",
+        "required": [
+          "name",
+          "about",
+          "contact_phone",
+          "open",
+          "currency",
+          "delivery_fee",
+          "payment_methods",
+          "products"
+        ],
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "contact_phone": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "delivery_fee": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Taking orders."
+          },
+          "payment_methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`cod`, `sslcommerz`, `bkash`: the ways buyers can pay."
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicProduct"
+            }
           }
         }
       },
@@ -26115,6 +27668,10 @@
     {
       "name": "voice",
       "description": "Speak to Dhabok and hear its answers (Azure OpenAI or Azure Speech models, set up by staff). Charged in credits."
+    },
+    {
+      "name": "shop",
+      "description": "Shop: products, orders and payment settings for the organization; the public storefront and order page for buyers; SSLCommerz and bKash callbacks."
     },
     {
       "name": "social",

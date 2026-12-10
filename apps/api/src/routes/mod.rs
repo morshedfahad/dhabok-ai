@@ -24,6 +24,7 @@ pub mod monitoring;
 pub mod notifications;
 pub mod objectives;
 pub mod payments;
+pub mod shop;
 pub mod site;
 pub mod social;
 pub mod team;

@@ -3,6 +3,8 @@ import { type NextRequest, NextResponse } from "next/server";
 import { contentSecurityPolicy, makeNonce } from "@dhabok/ui/csp";
 
 const EMBED = /^\/embed\/chat\/([A-Za-z0-9_-]{20,64})\/?$/;
+/** A shop's storefront and its buyers' order pages: no app frame. */
+const SHOP = /^\/shop\/[A-Za-z0-9_-]{20,64}(\/|$)/;
 
 /**
  * The sites a chat box may be shown on, for `frame-ancestors`; none when it
@@ -41,7 +43,7 @@ export async function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.set("x-nonce", nonce);
   headers.set("Content-Security-Policy", policy);
-  if (embed) headers.set("x-embed", "1");
+  if (embed || SHOP.test(request.nextUrl.pathname)) headers.set("x-embed", "1");
   else headers.delete("x-embed");
 
   const response = NextResponse.next({ request: { headers } });

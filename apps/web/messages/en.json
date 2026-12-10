@@ -35,7 +35,8 @@
       "credits": "Credits",
       "modules": "Modules",
       "audit": "Audit log",
-      "social": "Social media"
+      "social": "Social media",
+      "shop": "Shop"
     },
     "group": {
       "work": "Work",
@@ -258,7 +259,8 @@
     "tabWorkforce": "AI Workforce",
     "tabMarkets": "Markets",
     "kotha": "Kotha ko",
-    "tabSocial": "Social media"
+    "tabSocial": "Social media",
+    "tabShop": "Shop"
   },
   "agents": {
     "title": "Agents",
@@ -377,7 +379,8 @@
       "monitoring": "This needs the Monitoring module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
       "workforce": "This needs the AI Workforce module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
       "markets": "This needs the Markets module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
-      "social": "This needs the Social media module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on."
+      "social": "This needs the Social media module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on.",
+      "shop": "This needs the Shop module, which your organization doesn't have yet. An owner can ask Dhabok to switch it on."
     }
   },
   "fieldErrors": {
@@ -1937,6 +1940,203 @@
       "denied": "Connecting was cancelled at {platform}.",
       "failed": "Connecting {platform} didn't work. Try again; if it keeps failing, contact Dhabok.",
       "none": "No {platform} channel was found for that account."
+    }
+  },
+  "shop": {
+    "title": "Shop",
+    "intro": "Sell your products from your own shop page. Buyers order without an account and pay cash on delivery, by card (SSLCommerz) or with bKash. Money goes straight to your own accounts.",
+    "notEnabled": "Your organization doesn't have the Shop module yet. An owner can ask Dhabok to switch it on.",
+    "notAllowed": "You don't have access to the shop.",
+    "unavailable": "The shop couldn't be loaded. Try again in a moment.",
+    "setUpFirst": "Set up your shop first: give it a name and choose how buyers pay.",
+    "notSetUp": "The shop isn't set up yet. Ask an owner to set it up.",
+    "settingsOwnersOnly": "Only people who manage the shop can change its settings.",
+    "sections": "Shop sections",
+    "tabs": {
+      "orders": "Orders",
+      "products": "Products",
+      "settings": "Settings"
+    },
+    "storefront": "Your shop page",
+    "storefrontHint": "Share this address on Facebook, Instagram, WhatsApp or your website. Anyone can order from it.",
+    "openStorefront": "Open your shop page",
+    "isOpen": "Taking orders",
+    "isClosed": "Closed",
+    "copy": "Copy",
+    "copied": "Copied",
+    "orders": {
+      "empty": "No orders yet. Share your shop page to get the first one.",
+      "number": "Order #{n}",
+      "delivery": "Delivery",
+      "total": "Total",
+      "status": {
+        "new": "New",
+        "confirmed": "Confirmed",
+        "shipped": "Shipped",
+        "delivered": "Delivered",
+        "cancelled": "Cancelled"
+      },
+      "payment": {
+        "unpaid": "Not paid yet",
+        "paid": "Paid",
+        "failed": "Payment failed"
+      },
+      "method": {
+        "cod": "cash on delivery",
+        "sslcommerz": "card",
+        "bkash": "bKash"
+      },
+      "to": {
+        "confirmed": "Confirm",
+        "shipped": "Mark shipped",
+        "delivered": "Mark delivered",
+        "cancelled": "Cancel order"
+      },
+      "cashReceived": "Cash received",
+      "confirmCancel": "Cancel order #{n}? Counted stock goes back."
+    },
+    "products": {
+      "addTitle": "Add a product",
+      "empty": "No products yet.",
+      "name": "Name",
+      "description": "Description",
+      "price": "Price (taka)",
+      "stock": "Stock",
+      "stockHint": "Leave empty if you don't count stock.",
+      "active": "Show in the shop",
+      "activeHint": "Hidden products can't be ordered.",
+      "add": "Add product",
+      "save": "Save",
+      "saving": "Saving…",
+      "edit": "Edit",
+      "delete": "Remove",
+      "confirmDelete": "Remove {name}? Past orders keep it.",
+      "addPicture": "Add a picture",
+      "changePicture": "Change picture",
+      "uploading": "Uploading…",
+      "notCounted": "stock not counted",
+      "left": "{n} left",
+      "hidden": "Hidden from the shop",
+      "from": "Kept in step with {source}",
+      "source": {
+        "shopify": "Shopify",
+        "woocommerce": "WooCommerce"
+      }
+    },
+    "settings": {
+      "name": "Shop name",
+      "about": "About the shop",
+      "deliveryFee": "Delivery charge (taka)",
+      "deliveryFeeHint": "Added once to every order. 0 for free delivery.",
+      "contactPhone": "Phone for buyers",
+      "open": "Take orders",
+      "openHint": "When off, buyers can see the shop but can't order.",
+      "cod": "Cash on delivery",
+      "codOn": "Buyers can pay cash on delivery",
+      "sslcommerz": "Card and mobile banking (SSLCommerz)",
+      "sslcommerzIntro": "Your own SSLCommerz store. Find the store ID and password in your SSLCommerz merchant panel.",
+      "sslcommerzOn": "Take payments with SSLCommerz",
+      "bkash": "bKash",
+      "bkashIntro": "Your own bKash merchant account with tokenized checkout. bKash gives you the app key, app secret, username and password.",
+      "bkashOn": "Take payments with bKash",
+      "bkashTogether": "To change bKash's secret, username or password, enter all three.",
+      "sandbox": "Test mode (sandbox)",
+      "sandboxHint": "No real money moves. Switch off when you go live.",
+      "storeId": "Store ID",
+      "storePassword": "Store password",
+      "appKey": "App key",
+      "appSecret": "App secret",
+      "username": "Username",
+      "password": "Password",
+      "secretSaved": "Saved. Leave empty to keep it.",
+      "save": "Save settings",
+      "create": "Set up the shop",
+      "saving": "Saving…",
+      "saved": "Settings saved."
+    },
+    "errors": {
+      "name_invalid": "Give it a name (up to 120 characters).",
+      "phone_invalid": "Enter a phone number.",
+      "email_invalid": "Enter a valid email address, or leave it empty.",
+      "address_invalid": "Enter the delivery address.",
+      "items_invalid": "Check the products in the order.",
+      "items_unavailable": "A product isn't available in that number any more.",
+      "payment_method_invalid": "Choose a way to pay.",
+      "price_invalid": "Enter a price in taka, like 450 or 450.50.",
+      "stock_invalid": "Stock must be a whole number, or empty.",
+      "delivery_fee_invalid": "Enter the delivery charge in taka, like 60.",
+      "cod_enabled_no_payment_method": "Turn on at least one way to pay.",
+      "sslcommerz_store_id_required": "Enter the SSLCommerz store ID.",
+      "sslcommerz_store_id_invalid": "The store ID has letters, digits, - and _ only.",
+      "sslcommerz_store_password_required": "Enter the SSLCommerz store password.",
+      "bkash_app_key_required": "Enter the bKash app key.",
+      "bkash_app_secret_required": "Enter the bKash app secret, username and password.",
+      "bkash_app_secret_all_three": "Enter bKash's app secret, username and password together.",
+      "file_not_a_picture": "Choose a PNG or JPEG picture.",
+      "file_too_large": "The picture is larger than 5 MB.",
+      "order_closed": "This order is closed and can't change.",
+      "forbidden": "You don't have permission to do this.",
+      "other": "That didn't work. Try again."
+    }
+  },
+  "store": {
+    "unavailable": "This shop isn't available.",
+    "closed": "This shop isn't taking orders right now.",
+    "empty": "No products yet. Check back soon.",
+    "soldOut": "Sold out",
+    "add": "Add",
+    "addNamed": "Add {name} to the cart",
+    "lessNamed": "One less {name}",
+    "moreNamed": "One more {name}",
+    "inCart": "{n} in cart",
+    "checkout": "Checkout",
+    "cartSummary": "{n, plural, one {# item} other {# items}} · {total}",
+    "delivery": "Delivery",
+    "total": "Total",
+    "name": "Your name",
+    "phone": "Phone",
+    "email": "Email",
+    "optional": "Optional",
+    "address": "Delivery address",
+    "note": "Note for the shop",
+    "payWith": "Payment",
+    "method": {
+      "cod": "Cash on delivery",
+      "sslcommerz": "Card or mobile banking (SSLCommerz)",
+      "bkash": "bKash"
+    },
+    "placeOrder": "Place order · {total}",
+    "placing": "Placing the order…",
+    "orderTitle": "Your order",
+    "orderMissing": "This order couldn't be found.",
+    "orderNumber": "Order #{n}",
+    "backTo": "Back to {name}",
+    "paid": "Payment received. Thank you!",
+    "payFailed": "The payment didn't go through. You can try again.",
+    "codNote": "Pay in cash when your order arrives.",
+    "statusLabel": "Status",
+    "status": {
+      "new": "Received",
+      "confirmed": "Confirmed",
+      "shipped": "On the way",
+      "delivered": "Delivered",
+      "cancelled": "Cancelled"
+    },
+    "payNow": "Pay with {method}",
+    "opening": "Opening the payment page…",
+    "payUnavailable": "Paying online isn't working right now. Try again soon, or contact the shop.",
+    "questions": "Questions? Call the shop at {phone}.",
+    "keepLink": "Keep this page's address to check your order later.",
+    "errors": {
+      "name_invalid": "Give it a name (up to 120 characters).",
+      "phone_invalid": "Enter a phone number.",
+      "email_invalid": "Enter a valid email address, or leave it empty.",
+      "address_invalid": "Enter the delivery address.",
+      "items_invalid": "Check the products in the order.",
+      "items_unavailable": "A product isn't available in that number any more.",
+      "payment_method_invalid": "Choose a way to pay.",
+      "slowDown": "That's a lot of orders at once. Wait a little and try again.",
+      "other": "The order didn't go through. Try again."
     }
   }
 }
