@@ -10,21 +10,25 @@ import { FormAlert } from "@dhabok/ui/form-alert";
 import { useApiForm } from "@dhabok/ui/use-api-form";
 import { webFieldCodes } from "@/lib/field-codes";
 
-export const TOPICS = ["account", "billing", "agents", "bug", "other"] as const;
+export const TOPICS = ["account", "billing", "agents", "bug", "feedback", "other"] as const;
 
 /** Sends a message to the Dhabok team. */
 export function ContactForm({
   name: initialName,
   email: initialEmail,
+  topic: initialTopic = "other",
 }: {
   name: string;
   email: string;
+  topic?: string;
 }) {
   const t = useTranslations("help");
   const form = useApiForm({ fieldCodes: webFieldCodes });
   const [name, setName] = useState(initialName);
   const [email, setEmail] = useState(initialEmail);
-  const [topic, setTopic] = useState<string>("other");
+  const [topic, setTopic] = useState<string>(
+    (TOPICS as readonly string[]).includes(initialTopic) ? initialTopic : "other",
+  );
   const [message, setMessage] = useState("");
   const [sent, setSent] = useState(false);
 

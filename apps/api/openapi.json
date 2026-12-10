@@ -14994,7 +14994,7 @@
           },
           "topic": {
             "type": "string",
-            "description": "`account`, `billing`, `agents`, `bug` or `other`."
+            "description": "`account`, `billing`, `agents`, `bug`, `feedback` or `other`."
           }
         }
       },

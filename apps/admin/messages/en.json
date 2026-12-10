@@ -1320,7 +1320,8 @@
       "billing": "Credits and payments",
       "agents": "Goals, agents and team",
       "bug": "Something isn't working",
-      "other": "Something else"
+      "other": "Something else",
+      "feedback": "Ideas and feedback"
     }
   },
   "states": {

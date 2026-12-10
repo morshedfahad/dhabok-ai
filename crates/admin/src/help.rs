@@ -263,7 +263,7 @@ pub async fn update(
 pub struct ContactInput {
     pub name: String,
     pub email: String,
-    /// `account`, `billing`, `agents`, `bug` or `other`.
+    /// `account`, `billing`, `agents`, `bug`, `feedback` or `other`.
     pub topic: String,
     pub message: String,
 }
@@ -283,7 +283,7 @@ pub fn check_contact(input: &ContactInput) -> Result<ContactInput, AdminError> {
     }
     if !matches!(
         input.topic.as_str(),
-        "account" | "billing" | "agents" | "bug" | "other"
+        "account" | "billing" | "agents" | "bug" | "feedback" | "other"
     ) {
         return Err(invalid("topic"));
     }
