@@ -19,6 +19,7 @@ pub mod help;
 pub mod knowledge;
 pub mod mfa;
 pub mod monitoring;
+pub mod notifications;
 pub mod objectives;
 pub mod payments;
 pub mod site;

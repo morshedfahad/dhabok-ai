@@ -18,8 +18,8 @@ use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
     auth as auth_routes, capabilities, connections, credits, customer_chat, departments,
-    google_sign_in, health, help, knowledge, mfa, monitoring, objectives, payments, site, team,
-    tenancy, tools, workflows,
+    google_sign_in, health, help, knowledge, mfa, monitoring, notifications, objectives, payments,
+    site, team, tenancy, tools, workflows,
 };
 use crate::state::AppState;
 
@@ -32,6 +32,12 @@ pub fn routes() -> Router<AppState> {
         .route("/api/v1/site", get(site::site))
         .route("/api/v1/help", get(help::get_help))
         .route("/api/v1/help/contact", post(help::contact))
+        .route("/api/v1/notifications", get(notifications::list))
+        .route("/api/v1/notifications/read", post(notifications::mark_read))
+        .route(
+            "/api/v1/notifications/settings",
+            get(notifications::settings).put(notifications::set_settings),
+        )
         .route(
             "/api/v1/public/chat/{key}",
             get(customer_chat::public_widget),

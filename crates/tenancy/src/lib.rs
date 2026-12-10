@@ -27,6 +27,7 @@ pub mod members;
 pub mod memory;
 pub mod modules;
 pub mod monitoring;
+pub mod notifications;
 pub mod objective_schedules;
 pub mod objectives;
 pub mod payments;

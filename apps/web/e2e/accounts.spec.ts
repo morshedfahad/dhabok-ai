@@ -167,6 +167,7 @@ test.describe("signed in", () => {
     `/orgs/${tenantId}/workspaces/${workspaceId}`,
     "/account",
     "/help",
+    "/notifications",
   ];
 
   for (const vp of viewports) {

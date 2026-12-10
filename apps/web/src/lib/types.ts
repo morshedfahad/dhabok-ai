@@ -945,3 +945,22 @@ export interface HelpSettings {
   chat_key?: string | null;
   contact_email?: string | null;
 }
+
+export type NotificationKind =
+  "plan_ready" | "goal_done" | "goal_failed" | "approval_waiting" | "visitor_waiting";
+
+export interface NotificationView {
+  id: string;
+  tenant_id: string;
+  tenant_name: string;
+  kind: NotificationKind;
+  title: string;
+  link: string;
+  created_at: string;
+  read_at?: string | null;
+}
+
+export interface NotificationList {
+  unread: number;
+  items: NotificationView[];
+}

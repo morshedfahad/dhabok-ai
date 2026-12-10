@@ -405,6 +405,11 @@ fn alerts_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>>
             Ok(n) => tracing::info!(members = n, "member limit warnings sent"),
             Err(err) => tracing::warn!(error = %err, "member limit check failed"),
         }
+        match tenancy::notifications::email_unread(&s.pool, &s.site_url).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(emails = n, "notification emails queued"),
+            Err(err) => tracing::warn!(error = %err, "notification emails failed"),
+        }
         match admin::monitoring::fire_alerts(&s.pool, &s.admin_url).await {
             Ok(0) => {}
             Ok(n) => tracing::info!(alerts = n, "platform alerts fired"),
