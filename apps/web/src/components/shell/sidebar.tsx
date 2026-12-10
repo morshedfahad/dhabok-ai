@@ -36,6 +36,7 @@ export function Sidebar({
   icon: IconBrand;
 }) {
   const t = useTranslations("nav");
+  const tOrgs = useTranslations("orgs");
   const pathname = usePathname();
   const [state, setState] = useState<SidebarState>(initialState);
   const [, startTransition] = useTransition();
@@ -79,30 +80,32 @@ export function Sidebar({
         </Link>
       </div>
 
-      <nav aria-label={t("label")} id="primary-nav" className="flex-1 overflow-y-auto p-2">
-        <ul className="flex flex-col gap-1">
-          {primaryNav.map((item) => {
-            const active = isActive(item, pathname) && !(item.id === "orgs" && sections.length);
-            return (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  aria-current={active ? "page" : undefined}
-                  title={t(item.labelKey)}
-                  className={link(active)}
-                >
-                  <NavIcon
-                    name={item.icon}
-                    className="size-5 shrink-0 transition-transform group-hover/link:scale-110"
-                  />
-                  <span className={label}>{t(item.labelKey)}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+      <div id="primary-nav" className="flex-1 overflow-y-auto p-2">
+        <nav aria-label={t("label")}>
+          <ul className="flex flex-col gap-1">
+            {primaryNav.map((item) => {
+              const active = isActive(item, pathname) && !(item.id === "orgs" && sections.length);
+              return (
+                <li key={item.id}>
+                  <Link
+                    href={item.href}
+                    aria-current={active ? "page" : undefined}
+                    title={t(item.labelKey)}
+                    className={link(active)}
+                  >
+                    <NavIcon
+                      name={item.icon}
+                      className="size-5 shrink-0 transition-transform group-hover/link:scale-110"
+                    />
+                    <span className={label}>{t(item.labelKey)}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
         {shown ? (
-          <div className="border-border mt-3 border-t pt-3">
+          <nav aria-label={tOrgs("sections")} className="border-border mt-3 border-t pt-3">
             <p
               className={cn(
                 "text-text px-3 pb-1 text-xs font-semibold tracking-wide uppercase",
@@ -155,9 +158,9 @@ export function Sidebar({
                 </div>
               );
             })}
-          </div>
+          </nav>
         ) : null}
-      </nav>
+      </div>
 
       <div className="border-border hidden border-t p-2 lg:block">
         <button
