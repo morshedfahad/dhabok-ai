@@ -859,3 +859,76 @@ export interface EnrollmentView {
 export interface RecoveryCodesView {
   recovery_codes: string[];
 }
+
+/** A chat box for a business's website. */
+export interface WidgetView {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  agent_name: string;
+  /** Goes in the embed code; not a secret. */
+  public_key: string;
+  name: string;
+  greeting: string;
+  allowed_origins: string[];
+  daily_credit_cap: number;
+  used_today: number;
+  enabled: boolean;
+  created_at: string;
+}
+
+export interface WidgetList {
+  can_manage: boolean;
+  widgets: WidgetView[];
+}
+
+export interface PublicWidget {
+  name: string;
+  greeting: string;
+  allowed_origins: string[];
+}
+
+export interface VisitorSession {
+  conversation_id: string;
+  token: string;
+}
+
+export interface VisitorMessage {
+  id: string;
+  author: "visitor" | "agent" | "person";
+  author_name?: string | null;
+  body: string;
+  error_code?: string | null;
+  created_at: string;
+}
+
+export interface VisitorThread {
+  status: "open" | "needs_person" | "solved";
+  with_person: boolean;
+  messages: VisitorMessage[];
+}
+
+export interface VisitorInboxItem {
+  id: string;
+  widget_id: string;
+  widget_name: string;
+  status: VisitorThread["status"];
+  visitor_name?: string | null;
+  visitor_contact?: string | null;
+  taken_over_by_name?: string | null;
+  preview: string;
+  last_message_at: string;
+}
+
+export interface VisitorInbox {
+  can_answer: boolean;
+  conversations: VisitorInboxItem[];
+}
+
+export interface VisitorConversation {
+  item: VisitorInboxItem;
+  page_url?: string | null;
+  mine: boolean;
+  can_answer: boolean;
+  messages: VisitorMessage[];
+}

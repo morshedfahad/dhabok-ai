@@ -77,7 +77,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   const site = await getSite();
   const brand = brandCss(site.brand, site.surfaces);
   // The page's CSP nonce (src/proxy.ts); style elements need it.
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const h = await headers();
+  const nonce = h.get("x-nonce") ?? undefined;
+  // A chat box on a business's website: no app frame around it.
+  const embed = h.get("x-embed") === "1";
   // `lang` uses the language subtag so `:lang(bn)` styles apply.
   return (
     <html
@@ -92,7 +95,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       ) : null}
       <body>
         <NextIntlClientProvider>
-          <AppShell prefs={prefs}>{children}</AppShell>
+          {embed ? children : <AppShell prefs={prefs}>{children}</AppShell>}
         </NextIntlClientProvider>
       </body>
     </html>

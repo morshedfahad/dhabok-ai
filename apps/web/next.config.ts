@@ -26,7 +26,18 @@ const config: NextConfig = {
   async headers() {
     // API responses (/api/…) keep the API's own, stricter headers, which the
     // proxy passes on; these would replace them.
-    return [{ source: "/((?!api/).*)", headers: securityHeaders }];
+    // A chat box page may be framed by its business's sites (the policy's
+    // frame-ancestors, set in src/proxy.ts, decides which), and the loader
+    // script is fetched by those sites.
+    const framed = securityHeaders.filter((h) => h.key !== "X-Frame-Options");
+    const shared = securityHeaders
+      .filter((h) => h.key !== "X-Frame-Options" && h.key !== "Cross-Origin-Resource-Policy")
+      .concat({ key: "Cross-Origin-Resource-Policy", value: "cross-origin" });
+    return [
+      { source: "/((?!api/|embed/|widget\\.js).*)", headers: securityHeaders },
+      { source: "/embed/:path*", headers: framed },
+      { source: "/widget.js", headers: shared },
+    ];
   },
 };
 
