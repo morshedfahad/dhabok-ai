@@ -20,3 +20,19 @@ export function setupChecklist(done: Partial<Record<SetupStep, boolean>>) {
   const steps = SETUP_STEPS.map((key) => ({ key, done: done[key] === true }));
   return { steps, finished: steps.filter((s) => s.done).length, total: steps.length };
 }
+
+const FINISHED: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "terminated"]);
+
+/** How far a goal's steps are: completed, finished in any way, and all. */
+export function stepProgress(states: readonly string[]) {
+  return {
+    completed: states.filter((s) => s === "completed").length,
+    finished: states.filter((s) => FINISHED.has(s)).length,
+    total: states.length,
+  };
+}
+
+/** Image types shown inline as a preview (never SVG, which can carry script). */
+export function previewable(mediaType: string): boolean {
+  return ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(mediaType.toLowerCase());
+}

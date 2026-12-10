@@ -1,3 +1,4 @@
+import { previewable } from "@/lib/home";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getFormatter, getLocale, getTranslations } from "next-intl/server";
@@ -95,7 +96,15 @@ export default async function ArtifactPage({ params }: { params: Params }) {
             </Card>
           )
         ) : (
-          <p className="text-sm">
+          <p className="flex flex-col gap-3 text-sm">
+            {previewable(a.media_type) ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a private file served by the API
+              <img
+                src={fileUrl(a.current_version)}
+                alt={t("previewOf", { name: a.name })}
+                className="rounded-ui border-border max-h-[32rem] w-auto max-w-full border object-contain"
+              />
+            ) : null}
             <a
               href={fileUrl(a.current_version)}
               className="text-primary underline-offset-4 hover:underline"
