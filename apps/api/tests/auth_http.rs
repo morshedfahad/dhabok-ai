@@ -1982,7 +1982,8 @@ async fn modules_bundles_and_entitlements() {
             "monitoring",
             "workforce",
             "markets",
-            "social"
+            "social",
+            "shop"
         ]
     );
     assert_eq!(body["modules"][0]["enabled"], false);
@@ -3847,8 +3848,11 @@ async fn fake_payments() -> String {
             }));
         }
         let order = f["tran_id"].clone();
-        assert!(f["success_url"].ends_with(&format!("/sslcommerz/{order}/success")));
-        assert!(f["ipn_url"].ends_with("/sslcommerz/ipn"));
+        // Credits: …/sslcommerz/<order>/success; shop orders: …/shop/<order>/sslcommerz/success.
+        assert!(f["success_url"].contains(&order) && f["success_url"].ends_with("/success"));
+        assert!(
+            f["ipn_url"].ends_with("/sslcommerz/ipn") || f["ipn_url"].ends_with("/sslcommerz-ipn")
+        );
         let minor = payments::money::to_minor(&f["total_amount"]).unwrap_or_default();
         fake.orders
             .lock()
@@ -3891,7 +3895,83 @@ async fn fake_payments() -> String {
             "currency_type": currency, "currency_amount": amount,
         }))
     }
+    fn bkash_ok(h: &HeaderMap) -> bool {
+        h.get("authorization").and_then(|v| v.to_str().ok()) == Some("bk-id-token")
+            && h.get("x-app-key").and_then(|v| v.to_str().ok()) == Some("bk-key")
+    }
+    async fn bkash_grant(h: HeaderMap, axum::Json(b): axum::Json<Value>) -> axum::Json<Value> {
+        let user = h.get("username").and_then(|v| v.to_str().ok());
+        let pass = h.get("password").and_then(|v| v.to_str().ok());
+        if user == Some("bk-user")
+            && pass == Some("bk-pass")
+            && b["app_key"] == "bk-key"
+            && b["app_secret"] == "bk-secret"
+        {
+            axum::Json(json!({ "id_token": "bk-id-token", "statusCode": "0000" }))
+        } else {
+            axum::Json(json!({ "statusCode": "2079", "statusMessage": "Invalid app token" }))
+        }
+    }
+    async fn bkash_create(
+        St(fake): St<FakePay>,
+        h: HeaderMap,
+        axum::Json(b): axum::Json<Value>,
+    ) -> axum::Json<Value> {
+        if !bkash_ok(&h) {
+            return axum::Json(json!({ "statusCode": "2079" }));
+        }
+        assert_eq!(b["mode"], "0011");
+        assert_eq!(b["currency"], "BDT");
+        let order = b["merchantInvoiceNumber"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(
+            b["callbackURL"]
+                .as_str()
+                .is_some_and(|u| u.ends_with(&format!("/shop/{order}/bkash")))
+        );
+        let minor =
+            payments::money::to_minor(b["amount"].as_str().unwrap_or_default()).unwrap_or_default();
+        fake.orders
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(format!("BK{order}"), (minor, order.clone()));
+        axum::Json(json!({
+            "statusCode": "0000", "paymentID": format!("BK{order}"),
+            "bkashURL": format!("https://sandbox.bka.test/pay/BK{order}"),
+        }))
+    }
+    async fn bkash_execute(
+        St(fake): St<FakePay>,
+        h: HeaderMap,
+        axum::Json(b): axum::Json<Value>,
+    ) -> axum::Json<Value> {
+        if !bkash_ok(&h) {
+            return axum::Json(json!({ "statusCode": "2079" }));
+        }
+        let id = b["paymentID"].as_str().unwrap_or_default().to_owned();
+        let known = fake
+            .orders
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned();
+        let Some((minor, order)) = known else {
+            return axum::Json(
+                json!({ "statusCode": "2056", "statusMessage": "Invalid Payment State" }),
+            );
+        };
+        axum::Json(json!({
+            "statusCode": "0000", "transactionStatus": "Completed", "paymentID": id,
+            "trxID": format!("TRX{}", &order[..8]), "amount": payments::money::from_minor(minor),
+            "currency": "BDT", "merchantInvoiceNumber": order,
+        }))
+    }
     let app = axum::Router::new()
+        .route("/bkash/tokenized/checkout/token/grant", p(bkash_grant))
+        .route("/bkash/tokenized/checkout/create", p(bkash_create))
+        .route("/bkash/tokenized/checkout/execute", p(bkash_execute))
         .route("/v1/checkout/sessions", p(stripe_create))
         .route("/v1/checkout/sessions/{id}", g(stripe_get))
         .route("/test/stripe-pay/{id}", p(stripe_pay))
@@ -12149,5 +12229,365 @@ async fn social_posts_videos_to_youtube_and_tiktok() {
         (yt_post["likes"].clone(), yt_post["comments"].clone()),
         (json!(9), json!(3))
     );
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn shop_sells_with_cash_card_and_bkash() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Rahim Fashion" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = id(&org);
+    let base = format!("/api/v1/tenants/{tenant}/shop");
+    let me = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(
+            method,
+            &format!("{base}{path}"),
+            body,
+            &alice,
+            Some(&alice_csrf),
+        )
+    };
+    let public = |method: &str, path: &str, body: Option<Value>| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", ORIGIN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap_or_default()
+    };
+
+    // The module is off until Dhabok switches it on.
+    let (s, _, _) = h.send(get(&base, &alice)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _, b) = h
+        .send(authed(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/shop"),
+            None,
+            &staff,
+            Some(&staff_csrf),
+        ))
+        .await;
+    assert!(s.is_success(), "{b}");
+    let (s, _, page) = h.send(get(&base, &alice)).await;
+    assert_eq!(s, StatusCode::OK, "{page}");
+    assert!(page["shop"].is_null());
+    assert_eq!(page["rights"]["manage"], true);
+
+    // Settings: at least one way to pay; secrets are never returned.
+    let (s, _, b) = h
+        .send(me(
+            "PUT",
+            "",
+            Some(json!({ "name": "Rahim Fashion", "cod_enabled": false })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, b) = h
+        .send(me(
+            "PUT",
+            "",
+            Some(
+                json!({ "name": "Rahim Fashion", "cod_enabled": true, "bkash_enabled": true,
+                          "bkash_app_key": "bk-key", "bkash_app_secret": "bk-secret" }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, shop) = h
+        .send(me(
+            "PUT",
+            "",
+            Some(json!({
+                "name": "Rahim Fashion", "about": "Panjabi and shirts", "open": true,
+                "delivery_fee": "60", "contact_phone": "01711000000", "cod_enabled": true,
+                "sslcommerz_enabled": true, "sslcommerz_store_id": FAKE_STORE_ID,
+                "sslcommerz_store_password": FAKE_STORE_PASSWORD,
+                "bkash_enabled": true, "bkash_app_key": "bk-key", "bkash_app_secret": "bk-secret",
+                "bkash_username": "bk-user", "bkash_password": "bk-pass",
+            })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{shop}");
+    assert_eq!(shop["has_sslcommerz_secret"], true);
+    assert_eq!(shop["has_bkash_secret"], true);
+    assert_eq!(shop["delivery_fee"], "60.00");
+    assert!(
+        !shop.to_string().contains("bk-secret") && !shop.to_string().contains(FAKE_STORE_PASSWORD)
+    );
+    let key = shop["public_key"].as_str().unwrap_or_default().to_owned();
+
+    // Products, one with counted stock and a picture.
+    let (s, _, shirt) = h
+        .send(me(
+            "POST",
+            "/products",
+            Some(json!({ "name": "Eid panjabi", "price": "500", "stock": 2 })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{shirt}");
+    let (_, _, cap) = h
+        .send(me(
+            "POST",
+            "/products",
+            Some(json!({ "name": "Cap", "price": "120.50" })),
+        ))
+        .await;
+    let (s, _, b) = h
+        .send(me(
+            "POST",
+            "/products",
+            Some(json!({ "name": "Free", "price": "0" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let png = b"\x89PNG\r\n\x1a\nfake picture bytes".to_vec();
+    let req = Request::builder()
+        .method("PUT")
+        .uri(format!("{base}/products/{}/image", id(&shirt)))
+        .header("origin", ORIGIN)
+        .header(header::COOKIE, format!("dhabok_session={alice}"))
+        .header("x-csrf-token", &alice_csrf)
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .body(Body::from(png.clone()))
+        .unwrap_or_default();
+    let (s, _, b) = h.send(req).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{b}");
+
+    // The storefront, with no session.
+    let (s, _, front) = h
+        .send(public("GET", &format!("/api/v1/public/shops/{key}"), None))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{front}");
+    assert_eq!(front["products"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        front["payment_methods"],
+        json!(["cod", "sslcommerz", "bkash"])
+    );
+    let (s, _, _) = h
+        .send(public(
+            "GET",
+            &format!("/api/v1/public/shops/{key}/products/{}/image", id(&shirt)),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = h
+        .send(public(
+            "GET",
+            "/api/v1/public/shops/not-a-real-shop-key-xxxx",
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let order = |method: &str, items: Value| {
+        public(
+            "POST",
+            &format!("/api/v1/public/shops/{key}/orders"),
+            Some(
+                json!({ "name": "Karim", "phone": "01811000000", "address": "Road 5, Dhanmondi",
+                          "payment_method": method, "items": items }),
+            ),
+        )
+    };
+    // More than in stock.
+    let (s, _, b) = h
+        .send(order(
+            "cod",
+            json!([{ "product_id": id(&shirt), "quantity": 3 }]),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    // Cash on delivery: 500 + 2 × 120.50 + 60 delivery.
+    let (s, _, cod) = h
+        .send(order(
+            "cod",
+            json!([{ "product_id": id(&shirt), "quantity": 1 }, { "product_id": id(&cap), "quantity": 2 }]),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{cod}");
+    assert_eq!(
+        (cod["number"].clone(), cod["total"].clone()),
+        (json!(1), json!("801.00"))
+    );
+    let token = |v: &Value| v["buyer_token"].as_str().unwrap_or_default().to_owned();
+    let (s, _, b) = h
+        .send(public(
+            "POST",
+            &format!("/api/v1/public/shop-orders/{}/pay", token(&cod)),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+
+    // Card (SSLCommerz): a forged validation id doesn't pay; the real one does.
+    let (_, _, card) = h
+        .send(order(
+            "sslcommerz",
+            json!([{ "product_id": id(&shirt), "quantity": 1 }]),
+        ))
+        .await;
+    assert_eq!(card["total"], "560.00", "{card}");
+    let (s, _, start) = h
+        .send(public(
+            "POST",
+            &format!("/api/v1/public/shop-orders/{}/pay", token(&card)),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{start}");
+    assert!(
+        start["redirect_url"]
+            .as_str()
+            .is_some_and(|u| u.contains("sslcommerz.test"))
+    );
+    let cb = format!("/api/v1/payments/callbacks/shop/{}/sslcommerz", id(&card));
+    let (s, headers, _) = h
+        .send(provider_form(&format!("{cb}/success"), "val_id=FORGED"))
+        .await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap_or_default()
+            .ends_with("payment=failed")
+    );
+    let (s, headers, _) = h
+        .send(provider_form(
+            &format!("{cb}/success"),
+            &format!("val_id=VAL-{}", id(&card)),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    let location = headers[header::LOCATION]
+        .to_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert_eq!(
+        location,
+        format!("{ORIGIN}/shop/{key}/orders/{}?payment=paid", token(&card))
+    );
+    let (_, _, seen) = h
+        .send(public(
+            "GET",
+            &format!("/api/v1/public/shop-orders/{}", token(&card)),
+            None,
+        ))
+        .await;
+    assert_eq!(seen["payment_status"], "paid", "{seen}");
+    assert_eq!(seen["shop_name"], "Rahim Fashion");
+
+    // bKash: only this order's payment counts; executing it pays.
+    let (_, _, bk) = h
+        .send(order(
+            "bkash",
+            json!([{ "product_id": id(&cap), "quantity": 1 }]),
+        ))
+        .await;
+    let (s, _, start) = h
+        .send(public(
+            "POST",
+            &format!("/api/v1/public/shop-orders/{}/pay", token(&bk)),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{start}");
+    let back = format!("/api/v1/payments/callbacks/shop/{}/bkash", id(&bk));
+    let (_, headers, _) = h
+        .send(public(
+            "GET",
+            &format!("{back}?paymentID=BKsomeoneelse&status=success"),
+            None,
+        ))
+        .await;
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap_or_default()
+            .ends_with("payment=failed")
+    );
+    let (_, headers, _) = h
+        .send(public(
+            "GET",
+            &format!("{back}?paymentID=BK{}&status=success", id(&bk)),
+            None,
+        ))
+        .await;
+    assert!(
+        headers[header::LOCATION]
+            .to_str()
+            .unwrap_or_default()
+            .ends_with("payment=paid"),
+        "{headers:?}"
+    );
+
+    // The organization sees the orders and moves them along.
+    let (_, _, list) = h.send(get(&format!("{base}/orders"), &alice)).await;
+    let orders = list["orders"].as_array().cloned().unwrap_or_default();
+    assert_eq!(orders.len(), 3, "{list}");
+    let bk_view = orders
+        .iter()
+        .find(|o| o["id"] == bk["id"])
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_eq!(bk_view["payment_status"], "paid");
+    assert!(
+        bk_view["payment_reference"]
+            .as_str()
+            .is_some_and(|r| r.starts_with("TRX"))
+    );
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    assert_eq!(page["new_orders"], 3);
+    let stock = |page: &Value| {
+        page["products"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["id"] == shirt["id"])
+            .map(|p| p["stock"].clone())
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(stock(&page), json!(0));
+    let (s, _, b) = h
+        .send(me(
+            "PUT",
+            &format!("/orders/{}", id(&cod)),
+            Some(json!({ "status": "cancelled" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    assert_eq!(stock(&page), json!(1));
+    let (s, _, _) = h
+        .send(me(
+            "PUT",
+            &format!("/orders/{}", id(&cod)),
+            Some(json!({ "status": "shipped" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+
+    // Another organization's member sees nothing.
+    let (bob, _) = h.signed_in("bob@example.com").await;
+    let (s, _, _) = h.send(get(&base, &bob)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
     h.drop().await;
 }

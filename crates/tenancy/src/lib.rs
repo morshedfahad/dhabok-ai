@@ -33,6 +33,7 @@ pub mod notifications;
 pub mod objective_schedules;
 pub mod objectives;
 pub mod payments;
+pub mod shop;
 pub mod slug;
 pub mod social;
 pub mod tasks;

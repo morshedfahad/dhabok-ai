@@ -48,6 +48,9 @@ pub enum Permission {
     SocialRead,
     SocialPost,
     SocialPublish,
+    ShopRead,
+    ShopOrders,
+    ShopManage,
 }
 
 impl Permission {
@@ -90,6 +93,9 @@ impl Permission {
             Self::SocialRead => "social.read",
             Self::SocialPost => "social.post",
             Self::SocialPublish => "social.publish",
+            Self::ShopRead => "shop.read",
+            Self::ShopOrders => "shop.orders",
+            Self::ShopManage => "shop.manage",
         }
     }
 }
