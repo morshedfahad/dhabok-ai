@@ -1,7 +1,7 @@
 "use client";
 
-import { Copy, ImagePlus, Trash2 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { Copy, ImagePlus, RefreshCw, Trash2 } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
 
@@ -17,6 +17,8 @@ import {
   type ShopOrder,
   type ShopSettings,
   shopError,
+  type StoreConnection,
+  syncError,
 } from "@/lib/shop";
 
 type ApiError = { code: string; details?: unknown };
@@ -502,5 +504,141 @@ export function OrderActions({ tenantId, order }: { tenantId: string; order: Sho
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** A Shopify or WooCommerce store kept in step with the shop. */
+export function StoreSync({
+  tenantId,
+  provider,
+  connection,
+}: {
+  tenantId: string;
+  provider: "shopify" | "woocommerce";
+  connection: StoreConnection | undefined;
+}) {
+  const t = useTranslations("shop.sync");
+  const format = useFormatter();
+  const explain = useExplain();
+  const router = useRouter();
+  const id = useId();
+  const [busy, setBusy] = useState<null | "save" | "sync">(null);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const path = `/tenants/${tenantId}/shop/connections/${provider}`;
+
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const text = (k: string) => String(f.get(k) ?? "").trim();
+    setBusy("save");
+    setError(null);
+    setDone(null);
+    const res = await apiCall("PUT", path, {
+      store_url: text("store_url"),
+      api_key: text("api_key") || null,
+      secret: text("secret") || null,
+      enabled: f.get("enabled") === "on",
+    });
+    setBusy(null);
+    if (res.ok) {
+      setDone(t("saved"));
+      router.refresh();
+    } else {
+      const field = (res.error.details as { fields?: { field?: string }[] } | null)?.fields?.[0]
+        ?.field;
+      setError(
+        field === "store_url"
+          ? loose(t)(`badAddress.${provider}`)
+          : field === "secret" || field === "api_key"
+            ? t("keysNeeded")
+            : explain(res.error),
+      );
+    }
+  }
+
+  async function sync() {
+    setBusy("sync");
+    setError(null);
+    setDone(null);
+    const res = await apiCall<{ products: number }>("POST", `${path}/sync`);
+    setBusy(null);
+    if (res.ok) setDone(t("synced", { n: res.data.products }));
+    else {
+      const reason = (res.error.details as { reason?: string } | null)?.reason;
+      setError(
+        res.error.code === "rate_limited" ? t("slowDown") : loose(t)(`errors.${syncError(reason)}`),
+      );
+    }
+    router.refresh();
+  }
+
+  return (
+    <Section title={loose(t)(`${provider}.title`)}>
+      <p className="text-text-muted text-sm">{loose(t)(`${provider}.intro`)}</p>
+      {connection ? (
+        <p className={connection.last_error ? "text-danger text-sm" : "text-text-muted text-sm"}>
+          {connection.last_error
+            ? loose(t)(`errors.${syncError(connection.last_error)}`)
+            : connection.last_synced_at
+              ? t("lastSync", {
+                  when: format.dateTime(new Date(connection.last_synced_at), {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }),
+                  n: connection.products_seen,
+                })
+              : t("waiting")}
+        </p>
+      ) : null}
+      <form onSubmit={(e) => void save(e)} noValidate className="flex flex-col gap-4">
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+        {done ? <Alert tone="success">{done}</Alert> : null}
+        <TextField
+          id={`${id}-url`}
+          name="store_url"
+          label={loose(t)(`${provider}.address`)}
+          hint={loose(t)(`${provider}.addressHint`)}
+          defaultValue={connection?.store_url ?? ""}
+          dir="ltr"
+          autoComplete="off"
+        />
+        {provider === "woocommerce" ? (
+          <TextField
+            id={`${id}-key`}
+            name="api_key"
+            label={t("woocommerce.key")}
+            defaultValue={connection?.api_key ?? ""}
+            dir="ltr"
+            autoComplete="off"
+          />
+        ) : null}
+        <TextField
+          id={`${id}-secret`}
+          name="secret"
+          label={loose(t)(`${provider}.secret`)}
+          type="password"
+          autoComplete="new-password"
+          hint={connection ? t("secretSaved") : undefined}
+        />
+        <Toggle
+          name="enabled"
+          defaultChecked={connection?.enabled ?? true}
+          label={t("enabled")}
+          hint={t("enabledHint")}
+        />
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={busy !== null}>
+            {busy === "save" ? t("saving") : connection ? t("save") : t("connect")}
+          </Button>
+          {connection ? (
+            <Button variant="outline" disabled={busy !== null} onClick={() => void sync()}>
+              <RefreshCw aria-hidden="true" className="size-4" />
+              {busy === "sync" ? t("syncing") : t("syncNow")}
+            </Button>
+          ) : null}
+        </div>
+      </form>
+    </Section>
   );
 }

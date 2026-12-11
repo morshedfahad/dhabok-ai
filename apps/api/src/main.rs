@@ -234,6 +234,7 @@ async fn serve(config: AppConfig) -> Result<(), String> {
         pay_http: payments::http_client()
             .map_err(|e| format!("could not set up the payments HTTP client: {e}"))?,
         pay_hosts: payments::Hosts::real(),
+        store_test_base: None,
         public_url: config.auth.app_base_url.clone(),
         cookies: CookieSettings {
             secure: config.auth.cookie_secure,
@@ -324,7 +325,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         markets: markets::Endpoints::live(),
         social: social::Endpoints::live(),
     });
-    let jobs: [(&'static str, Pass); 11] = [
+    let jobs: [(&'static str, Pass); 12] = [
         ("email", email_pass),
         ("alerts", alerts_pass),
         ("retention", retention_pass),
@@ -336,6 +337,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         ("social_publish", social_publish_pass),
         ("social_sync", social_sync_pass),
         ("inbox_send", inbox_send_pass),
+        ("shop_sync", shop_sync_pass),
     ];
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let mut running = tokio::task::JoinSet::new();
@@ -445,6 +447,21 @@ fn price_alerts_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + 
             Err(err) => tracing::warn!(error = %err, "price alert check failed"),
         }
         Duration::from_secs(300)
+    })
+}
+
+/// Keeps shops in step with their Shopify and WooCommerce stores.
+fn shop_sync_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        let env = dhabok_api::shop_sync::SyncEnv {
+            pool: &s.pool,
+            secrets: &s.secrets,
+            test_base: None,
+        };
+        match dhabok_api::shop_sync::sync_pass(env).await {
+            0 => Duration::from_secs(60),
+            _ => Duration::from_secs(5),
+        }
     })
 }
 

@@ -9141,6 +9141,158 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/shop/connections/{provider}": {
+      "put": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Connect a Shopify store (`name.myshopify.com` and a custom app's Admin\nAPI access token with `read_products`) or a WooCommerce store (its https\naddress and a read-only REST API key and secret). Products are read\nevery 30 minutes; nothing is written to the store. The secret is sealed\nand never returned; leave it empty to keep it. Needs `shop.manage`.",
+        "operationId": "save_connection",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`shopify` or `woocommerce`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop/connections/{provider}/sync": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Read the store's products now. Needs `shop.manage`; `503` with the\nreason (`credentials_rejected`, `unreachable`, `blocked_address`, …)\nwhen it fails.",
+        "operationId": "sync_now",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/shop/orders": {
       "get": {
         "tags": [
@@ -19133,6 +19285,83 @@
           }
         }
       },
+      "ConnectionInput": {
+        "type": "object",
+        "description": "A connection to save. The API checks and normalises the address and\nseals the secret.",
+        "required": [
+          "store_url"
+        ],
+        "properties": {
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "WooCommerce's consumer key."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "secret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shopify's Admin API access token, or WooCommerce's consumer secret.\nLeave empty to keep the saved one."
+          },
+          "store_url": {
+            "type": "string",
+            "description": "Shopify: `name.myshopify.com`; WooCommerce: `https://shop.example.com`."
+          }
+        }
+      },
+      "ConnectionView": {
+        "type": "object",
+        "description": "A store kept in step with the shop. Its secret is never returned.",
+        "required": [
+          "provider",
+          "store_url",
+          "enabled",
+          "products_seen"
+        ],
+        "properties": {
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "WooCommerce's consumer key."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last sync failed, or `None`."
+          },
+          "last_synced_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "products_seen": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "provider": {
+            "type": "string",
+            "description": "`shopify` or `woocommerce`."
+          },
+          "store_url": {
+            "type": "string"
+          }
+        }
+      },
       "ConnectionsPage": {
         "type": "object",
         "description": "An organization's connections.",
@@ -24439,9 +24668,17 @@
         "required": [
           "rights",
           "products",
-          "new_orders"
+          "new_orders",
+          "connections"
         ],
         "properties": {
+          "connections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionView"
+            },
+            "description": "Shopify and WooCommerce stores kept in step."
+          },
           "new_orders": {
             "type": "integer",
             "format": "int64"
@@ -25508,6 +25745,20 @@
           },
           "quote": {
             "$ref": "#/components/schemas/QuoteView"
+          }
+        }
+      },
+      "SyncResult": {
+        "type": "object",
+        "description": "How a sync went.",
+        "required": [
+          "products"
+        ],
+        "properties": {
+          "products": {
+            "type": "integer",
+            "description": "Products read from the store and kept.",
+            "minimum": 0
           }
         }
       },
