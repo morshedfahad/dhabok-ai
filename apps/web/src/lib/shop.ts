@@ -36,11 +36,38 @@ export interface Product {
   updated_at: string;
 }
 
+export interface StoreConnection {
+  provider: "shopify" | "woocommerce";
+  store_url: string;
+  api_key: string | null;
+  enabled: boolean;
+  last_synced_at: string | null;
+  last_error: string | null;
+  products_seen: number;
+}
+
 export interface ShopPageData {
   rights: ShopRights;
   shop: ShopSettings | null;
   products: Product[];
   new_orders: number;
+  connections: StoreConnection[];
+}
+
+/** Sync failures the shop page explains (`shop.sync.errors.*`). */
+export const SYNC_ERRORS = [
+  "credentials_rejected",
+  "unreachable",
+  "blocked_address",
+  "not_found",
+  "rate_limited",
+  "store_error",
+  "bad_response",
+] as const;
+
+/** The words for a sync failure code. */
+export function syncError(code: string | null | undefined): string {
+  return (SYNC_ERRORS as readonly string[]).includes(code ?? "") ? (code as string) : "other";
 }
 
 export interface OrderItem {

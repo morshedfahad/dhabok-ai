@@ -120,6 +120,8 @@ use crate::routes::{
         shop::image,
         shop::orders,
         shop::update_order,
+        shop::save_connection,
+        shop::sync_now,
         shop::storefront,
         shop::public_image,
         shop::place_order,

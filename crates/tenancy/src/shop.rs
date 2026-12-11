@@ -162,6 +162,8 @@ pub struct ShopPage {
     pub shop: Option<ShopView>,
     pub products: Vec<ProductView>,
     pub new_orders: i64,
+    /// Shopify and WooCommerce stores kept in step.
+    pub connections: Vec<ConnectionView>,
 }
 
 /// The Shop page. Needs `shop.read`.
@@ -176,12 +178,14 @@ pub async fn page(pool: &PgPool, actor: Uuid, tenant_id: Uuid) -> Result<ShopPag
         sqlx::query_scalar("SELECT count(*) FROM shop_orders WHERE status = 'new'")
             .fetch_one(&mut *tx)
             .await?;
+    let connections = connections_in(&mut tx).await?;
     tx.commit().await?;
     Ok(ShopPage {
         rights: r,
         shop,
         products,
         new_orders,
+        connections,
     })
 }
 
@@ -1424,6 +1428,310 @@ pub async fn payment_failed(
           WHERE id = $1 AND payment_status = 'unpaid' AND payment_method <> 'cod'",
     )
     .bind(order_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+// ---------- Shopify and WooCommerce ----------
+
+/// A store kept in step with the shop. Its secret is never returned.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ConnectionView {
+    /// `shopify` or `woocommerce`.
+    pub provider: String,
+    pub store_url: String,
+    /// WooCommerce's consumer key.
+    pub api_key: Option<String>,
+    pub enabled: bool,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub last_synced_at: Option<OffsetDateTime>,
+    /// Why the last sync failed, or `None`.
+    pub last_error: Option<String>,
+    pub products_seen: i32,
+}
+
+type ConnectionRow = (
+    String,
+    String,
+    Option<String>,
+    bool,
+    Option<OffsetDateTime>,
+    Option<String>,
+    i32,
+);
+type TargetRow = (Uuid, Uuid, String, String, Option<String>, Vec<u8>);
+
+async fn connections_in(
+    tx: &mut Transaction<'static, Postgres>,
+) -> Result<Vec<ConnectionView>, TenancyError> {
+    let rows: Vec<ConnectionRow> = sqlx::query_as(
+        "SELECT provider, store_url, api_key, enabled, last_synced_at, last_error, products_seen
+               FROM shop_connections ORDER BY provider",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| ConnectionView {
+            provider: r.0,
+            store_url: r.1,
+            api_key: r.2,
+            enabled: r.3,
+            last_synced_at: r.4,
+            last_error: r.5,
+            products_seen: r.6,
+        })
+        .collect())
+}
+
+/// A connection to save. The API checks and normalises the address and
+/// seals the secret.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ConnectionInput {
+    /// Shopify: `name.myshopify.com`; WooCommerce: `https://shop.example.com`.
+    pub store_url: String,
+    /// WooCommerce's consumer key.
+    #[serde(default)]
+    pub api_key: Option<String>,
+    /// Shopify's Admin API access token, or WooCommerce's consumer secret.
+    /// Leave empty to keep the saved one.
+    #[serde(default)]
+    pub secret: Option<String>,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+/// Saves a store connection (normalised address, sealed secret or `None`
+/// to keep it). A changed connection syncs again soon. Needs `shop.manage`.
+///
+/// # Errors
+/// `Validation` (`secret: required` for a new one, `api_key`); `Forbidden`.
+#[allow(clippy::too_many_arguments)]
+pub async fn save_connection(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    provider: &str,
+    store_url: &str,
+    input: &ConnectionInput,
+    sealed: Option<Vec<u8>>,
+    meta: &RequestMeta,
+) -> Result<ConnectionView, TenancyError> {
+    let api_key = input
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty());
+    if api_key.is_some_and(|k| k.len() > 200) || (provider == "woocommerce" && api_key.is_none()) {
+        return Err(TenancyError::field("api_key", "required"));
+    }
+    let mut tx = manage(pool, actor, tenant_id).await?;
+    let exists: Option<bool> =
+        sqlx::query_scalar("SELECT true FROM shop_connections WHERE provider = $1")
+            .bind(provider)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if exists.is_none() && sealed.is_none() {
+        return Err(TenancyError::field("secret", "required"));
+    }
+    sqlx::query(
+        "INSERT INTO shop_connections (id, tenant_id, provider, store_url, api_key, secret_sealed, enabled)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (tenant_id, provider) DO UPDATE SET
+            store_url = EXCLUDED.store_url, api_key = EXCLUDED.api_key,
+            secret_sealed = CASE WHEN $8 THEN EXCLUDED.secret_sealed ELSE shop_connections.secret_sealed END,
+            enabled = EXCLUDED.enabled, last_synced_at = NULL, last_error = NULL, updated_at = now()",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant_id)
+    .bind(provider)
+    .bind(store_url)
+    .bind(api_key)
+    .bind(sealed.clone().unwrap_or_default())
+    .bind(input.enabled)
+    .bind(sealed.is_some())
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        Event {
+            tenant_id,
+            workspace_id: None,
+            actor_user_id: Some(actor),
+            action: "shop.connection.saved",
+            target_type: "shop_connection",
+            target_id: Some(provider.to_owned()),
+            metadata: json!({ "store": store_url, "enabled": input.enabled, "secret_changed": sealed.is_some() }),
+        },
+        meta,
+    )
+    .await?;
+    let view = connections_in(&mut tx)
+        .await?
+        .into_iter()
+        .find(|c| c.provider == provider)
+        .ok_or(TenancyError::NotFound)?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+/// A connection to sync: id, provider, address, key and sealed secret.
+#[derive(Clone, Debug)]
+pub struct SyncTarget {
+    pub id: Uuid,
+    pub tenant_id: Uuid,
+    pub provider: String,
+    pub store_url: String,
+    pub api_key: Option<String>,
+    pub secret_sealed: Vec<u8>,
+}
+
+/// The saved connection, for "sync now". Needs `shop.manage`.
+///
+/// # Errors
+/// `NotFound`, `Forbidden`.
+pub async fn sync_target(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    provider: &str,
+) -> Result<SyncTarget, TenancyError> {
+    let mut tx = manage(pool, actor, tenant_id).await?;
+    let row: (Uuid, String, Option<String>, Vec<u8>) = sqlx::query_as(
+        "SELECT id, store_url, api_key, secret_sealed FROM shop_connections WHERE provider = $1",
+    )
+    .bind(provider)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(TenancyError::NotFound)?;
+    tx.commit().await?;
+    Ok(SyncTarget {
+        id: row.0,
+        tenant_id,
+        provider: provider.to_owned(),
+        store_url: row.1,
+        api_key: row.2,
+        secret_sealed: row.3,
+    })
+}
+
+/// Connections due a sync, across organizations (the worker).
+///
+/// # Errors
+/// Database errors.
+pub async fn claim_syncs(pool: &PgPool, limit: i32) -> Result<Vec<SyncTarget>, TenancyError> {
+    let rows: Vec<TargetRow> = sqlx::query_as("SELECT * FROM claim_shop_syncs($1)")
+        .bind(limit)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| SyncTarget {
+            id: r.0,
+            tenant_id: r.1,
+            provider: r.2,
+            store_url: r.3,
+            api_key: r.4,
+            secret_sealed: r.5,
+        })
+        .collect())
+}
+
+/// A product as the other store has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExternalProduct {
+    pub external_id: String,
+    pub name: String,
+    pub description: String,
+    pub price_minor: i64,
+    /// `None`: the store doesn't count stock.
+    pub stock: Option<i32>,
+    /// On sale there.
+    pub active: bool,
+}
+
+/// Adds or updates the store's products; products from that store it no
+/// longer has are hidden (never deleted). Returns how many were kept.
+///
+/// # Errors
+/// Database errors; `NotFound` when the shop module is off.
+pub async fn apply_sync(
+    pool: &PgPool,
+    target: &SyncTarget,
+    products: &[ExternalProduct],
+) -> Result<usize, TenancyError> {
+    let (mut tx, tenant_id) = buyer_tx(pool, Some(target.tenant_id)).await?;
+    let mut seen: Vec<String> = Vec::with_capacity(products.len());
+    for p in products {
+        let name: String = p.name.trim().chars().take(200).collect();
+        if name.is_empty()
+            || p.external_id.is_empty()
+            || p.external_id.len() > 200
+            || !(1..=999_999_999).contains(&p.price_minor)
+        {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO shop_products (id, tenant_id, name, description, price_minor, stock, active,
+                                        source, external_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (tenant_id, source, external_id) WHERE external_id IS NOT NULL DO UPDATE SET
+                name = EXCLUDED.name, description = EXCLUDED.description,
+                price_minor = EXCLUDED.price_minor, stock = EXCLUDED.stock,
+                active = EXCLUDED.active, updated_at = now()",
+        )
+        .bind(Uuid::now_v7())
+        .bind(tenant_id)
+        .bind(&name)
+        .bind(p.description.chars().take(5000).collect::<String>())
+        .bind(p.price_minor)
+        .bind(p.stock.map(|s| s.clamp(0, 1_000_000)))
+        .bind(p.active)
+        .bind(&target.provider)
+        .bind(&p.external_id)
+        .execute(&mut *tx)
+        .await?;
+        seen.push(p.external_id.clone());
+    }
+    sqlx::query(
+        "UPDATE shop_products SET active = false, updated_at = now()
+          WHERE source = $1 AND active AND NOT (external_id = ANY($2))",
+    )
+    .bind(&target.provider)
+    .bind(&seen)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE shop_connections SET last_synced_at = now(), last_error = NULL,
+                products_seen = $2, updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(target.id)
+    .bind(i32::try_from(seen.len()).unwrap_or(i32::MAX))
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(seen.len())
+}
+
+/// Records why a sync failed (products are left as they were).
+///
+/// # Errors
+/// Database errors.
+pub async fn sync_failed(
+    pool: &PgPool,
+    target: &SyncTarget,
+    code: &str,
+) -> Result<(), TenancyError> {
+    let mut tx = context::scoped(pool, Uuid::nil(), Some(target.tenant_id)).await?;
+    sqlx::query(
+        "UPDATE shop_connections SET last_synced_at = now(), last_error = $2, updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(target.id)
+    .bind(code.chars().take(100).collect::<String>())
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

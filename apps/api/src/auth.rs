@@ -71,6 +71,9 @@ pub struct AuthState {
     pub pay_http: payments::HttpClient,
     /// Where the payment providers are (fixed in production).
     pub pay_hosts: payments::Hosts,
+    /// Tests only: Shopify is reached here and local store addresses are
+    /// allowed (`None` in production).
+    pub store_test_base: Option<String>,
     /// The site's public address, for the providers' return links.
     pub public_url: String,
     /// Object storage (uploaded documents).

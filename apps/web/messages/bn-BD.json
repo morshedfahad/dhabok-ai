@@ -2077,6 +2077,53 @@
       "order_closed": "এই অর্ডারটি বন্ধ, আর বদলানো যায় না।",
       "forbidden": "এটি করার অনুমতি আপনার নেই।",
       "other": "কাজটি হয়নি। আবার চেষ্টা করুন।"
+    },
+    "sync": {
+      "title": "Shopify বা WooCommerce-এর সঙ্গে মিলিয়ে রাখুন",
+      "intro": "আগে থেকেই Shopify বা WooCommerce-এ বিক্রি করছেন? স্টোর যুক্ত করুন, পণ্যগুলো এখানে চলে আসবে আর প্রতি ৩০ মিনিটে হালনাগাদ হবে। Dhabok শুধু পণ্য পড়ে; আপনার স্টোরে কিছু বদলায় না। ওখানে সরানো পণ্য এখানে লুকানো হয়।",
+      "shopify": {
+        "title": "Shopify",
+        "intro": "Shopify-তে একটি কাস্টম অ্যাপ বানান (Settings → Apps → Develop apps), read_products আর read_inventory অনুমতি দিন, ইনস্টল করুন আর এর Admin API access token কপি করুন।",
+        "address": "স্টোরের ঠিকানা",
+        "addressHint": "যেমন yourshop.myshopify.com",
+        "secret": "Admin API access token"
+      },
+      "woocommerce": {
+        "title": "WooCommerce",
+        "intro": "WordPress-এ WooCommerce → Settings → Advanced → REST API-তে গিয়ে Read অনুমতিসহ একটি কী যোগ করুন, আর consumer key ও secret কপি করুন।",
+        "address": "স্টোরের ঠিকানা",
+        "addressHint": "যেমন https://yourshop.com (শুধু https)",
+        "key": "Consumer key",
+        "secret": "Consumer secret"
+      },
+      "badAddress": {
+        "shopify": "স্টোরের myshopify.com ঠিকানা দিন, যেমন yourshop.myshopify.com।",
+        "woocommerce": "স্টোরের https ঠিকানা দিন, যেমন https://yourshop.com।"
+      },
+      "keysNeeded": "স্টোরের কী-গুলো দিন।",
+      "secretSaved": "সংরক্ষিত আছে। রাখতে চাইলে খালি রাখুন।",
+      "enabled": "মিলিয়ে রাখুন",
+      "enabledHint": "প্রতি ৩০ মিনিটে পণ্য পড়া হয়।",
+      "connect": "যুক্ত করুন",
+      "save": "সংরক্ষণ করুন",
+      "saving": "সংরক্ষণ হচ্ছে…",
+      "saved": "সংরক্ষণ হয়েছে। শিগগিরই পণ্য পড়া হবে।",
+      "syncNow": "এখনই মিলিয়ে নিন",
+      "syncing": "পণ্য পড়া হচ্ছে…",
+      "synced": "{n, plural, other {#টি পণ্য}} পড়া হয়েছে।",
+      "lastSync": "শেষবার পড়া হয়েছে {when}: {n, plural, other {#টি পণ্য}}।",
+      "waiting": "শিগগিরই পণ্য পড়া হবে।",
+      "slowDown": "অনেকবার মেলানো হয়েছে। কিছুক্ষণ পরে আবার চেষ্টা করুন।",
+      "errors": {
+        "credentials_rejected": "স্টোর কী-গুলো মানেনি। দেখে নিয়ে আবার সংরক্ষণ করুন।",
+        "unreachable": "স্টোরে পৌঁছানো যায়নি। ঠিকানা দেখে নিন।",
+        "blocked_address": "এই ঠিকানা একটি প্রাইভেট নেটওয়ার্কের, তাই ব্যবহার করা যাবে না।",
+        "not_found": "স্টোরের পণ্যের তালিকা পাওয়া যায়নি। ঠিকানা দেখুন (আর WooCommerce REST API চালু আছে কি না)।",
+        "rate_limited": "স্টোর ধীরে চলতে বলেছে। পরে আবার চেষ্টা করা হবে।",
+        "store_error": "স্টোরে একটি সমস্যা হয়েছে। পরে আবার চেষ্টা করা হবে।",
+        "bad_response": "স্টোরের উত্তর পড়া যায়নি।",
+        "other": "পণ্য পড়া যায়নি। পরে আবার চেষ্টা করা হবে।"
+      }
     }
   },
   "store": {

@@ -87,6 +87,14 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/v1/tenants/{tenant_id}/shop/orders", get(shop::orders))
         .route(
+            "/api/v1/tenants/{tenant_id}/shop/connections/{provider}",
+            put(shop::save_connection),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop/connections/{provider}/sync",
+            post(shop::sync_now),
+        )
+        .route(
             "/api/v1/tenants/{tenant_id}/shop/orders/{order_id}",
             put(shop::update_order),
         )

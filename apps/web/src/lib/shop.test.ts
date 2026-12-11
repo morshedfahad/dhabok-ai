@@ -7,6 +7,7 @@ import {
   nextStatuses,
   pickShopTab,
   shopError,
+  syncError,
   taka,
   toPoisha,
   type PublicProduct,
@@ -63,5 +64,7 @@ describe("shop helpers", () => {
       "items_unavailable",
     );
     expect(shopError(null)).toBeNull();
+    expect(syncError("credentials_rejected")).toBe("credentials_rejected");
+    expect(syncError("weird")).toBe("other");
   });
 });

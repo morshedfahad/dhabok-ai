@@ -24,8 +24,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tenancy::error::TenancyError;
 use tenancy::shop::{
-    self as store, BuyerOrder, OrderUpdate, OrderView, PaymentSetup, PlaceOrder, PlacedOrder,
-    ProductInput, ProductView, SealedSecrets, ShopPage, ShopUpdate, ShopView, Storefront,
+    self as store, BuyerOrder, ConnectionInput, ConnectionView, OrderUpdate, OrderView,
+    PaymentSetup, PlaceOrder, PlacedOrder, ProductInput, ProductView, SealedSecrets, ShopPage,
+    ShopUpdate, ShopView, Storefront,
 };
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -356,6 +357,107 @@ pub async fn update_order(
         )
         .await?,
     ))
+}
+
+// ---------- Shopify and WooCommerce ----------
+
+fn store_provider(provider: &str) -> Result<&'static str, ApiError> {
+    match provider {
+        "shopify" => Ok("shopify"),
+        "woocommerce" => Ok("woocommerce"),
+        _ => Err(ApiError::new(ErrorCode::NotFound)),
+    }
+}
+
+/// Connect a Shopify store (`name.myshopify.com` and a custom app's Admin
+/// API access token with `read_products`) or a WooCommerce store (its https
+/// address and a read-only REST API key and secret). Products are read
+/// every 30 minutes; nothing is written to the store. The secret is sealed
+/// and never returned; leave it empty to keep it. Needs `shop.manage`.
+#[utoipa::path(put, path = "/api/v1/tenants/{tenant_id}/shop/connections/{provider}", tag = "shop",
+    params(("tenant_id" = Uuid, Path), ("provider" = String, Path, description = "`shopify` or `woocommerce`")),
+    request_body = ConnectionInput,
+    responses((status = 200, body = ConnectionView), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope), (status = 422, body = platform_core::ErrorEnvelope)))]
+pub async fn save_connection(
+    State(state): State<AppState>,
+    RequireSession(s): RequireSession,
+    meta: ClientMeta,
+    Path((tenant_id, provider)): Path<(Uuid, String)>,
+    Json(body): Json<ConnectionInput>,
+) -> Result<Json<ConnectionView>, ApiError> {
+    let auth = auth_state(&state)?;
+    let provider = store_provider(&provider)?;
+    let address =
+        crate::shop_sync::normalize(provider, &body.store_url, auth.store_test_base.is_some())
+            .map_err(|_| TenancyError::field("store_url", "invalid"))?;
+    let sealed = match filled(&body.secret) {
+        Some(secret) if secret.len() > 300 => {
+            return Err(TenancyError::field("secret", "invalid").into());
+        }
+        Some(secret) => Some(seal(
+            auth,
+            secret.as_bytes(),
+            &crate::shop_sync::secret_context(tenant_id, provider),
+        )?),
+        None => None,
+    };
+    Ok(Json(
+        store::save_connection(
+            &auth.pool,
+            s.user.id,
+            tenant_id,
+            provider,
+            &address,
+            &body,
+            sealed,
+            &meta.request_meta(),
+        )
+        .await?,
+    ))
+}
+
+/// How a sync went.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SyncResult {
+    /// Products read from the store and kept.
+    pub products: usize,
+}
+
+/// Read the store's products now. Needs `shop.manage`; `503` with the
+/// reason (`credentials_rejected`, `unreachable`, `blocked_address`, …)
+/// when it fails.
+#[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/shop/connections/{provider}/sync", tag = "shop",
+    params(("tenant_id" = Uuid, Path), ("provider" = String, Path)),
+    responses((status = 200, body = SyncResult), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope), (status = 429, body = platform_core::ErrorEnvelope),
+              (status = 503, body = platform_core::ErrorEnvelope)))]
+pub async fn sync_now(
+    State(state): State<AppState>,
+    RequireSession(s): RequireSession,
+    Path((tenant_id, provider)): Path<(Uuid, String)>,
+) -> Result<Json<SyncResult>, ApiError> {
+    let auth = auth_state(&state)?;
+    let provider = store_provider(&provider)?;
+    enforce(
+        auth,
+        &[Limit {
+            key: format!("shop-sync:{tenant_id}"),
+            max: 12,
+            window: Duration::from_secs(3600),
+        }],
+    )
+    .await?;
+    let target = store::sync_target(&auth.pool, s.user.id, tenant_id, provider).await?;
+    let env = crate::shop_sync::SyncEnv {
+        pool: &auth.pool,
+        secrets: &auth.secrets,
+        test_base: auth.store_test_base.as_deref(),
+    };
+    match crate::shop_sync::sync_one(env, &target).await {
+        Ok(products) => Ok(Json(SyncResult { products })),
+        Err(code) => Err(unavailable(&code)),
+    }
 }
 
 // ---------- buyers (no session) ----------

@@ -659,6 +659,7 @@ dependencies = [
  "opentelemetry_sdk",
  "payments",
  "platform-core",
+ "reqwest",
  "serde",
  "serde_json",
  "settings",

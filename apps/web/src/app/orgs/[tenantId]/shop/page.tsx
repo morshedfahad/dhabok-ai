@@ -14,6 +14,7 @@ import {
   ProductForm,
   ShopSettingsForm,
   StoreLink,
+  StoreSync,
 } from "@/components/shop/shop-forms";
 import { apiGet } from "@/lib/server-api";
 import { pickShopTab, SHOP_TABS, type ShopOrder, type ShopPageData, taka } from "@/lib/shop";
@@ -293,13 +294,29 @@ export default async function ShopOrgPage({
 
       {tab === "settings" ? (
         rights.manage ? (
-          <Card>
-            <ShopSettingsForm
-              tenantId={tenantId}
-              shop={shop}
-              orgName={org.ok ? org.data.name : ""}
-            />
-          </Card>
+          <div className="flex flex-col gap-4">
+            <Card>
+              <ShopSettingsForm
+                tenantId={tenantId}
+                shop={shop}
+                orgName={org.ok ? org.data.name : ""}
+              />
+            </Card>
+            {shop ? (
+              <Card className="flex max-w-2xl flex-col gap-4">
+                <h2 className="text-lg font-semibold">{t("sync.title")}</h2>
+                <p className="text-text-muted text-sm">{t("sync.intro")}</p>
+                {(["shopify", "woocommerce"] as const).map((p) => (
+                  <StoreSync
+                    key={p}
+                    tenantId={tenantId}
+                    provider={p}
+                    connection={data.connections.find((c) => c.provider === p)}
+                  />
+                ))}
+              </Card>
+            ) : null}
+          </div>
         ) : (
           <Alert tone="info">{t("settingsOwnersOnly")}</Alert>
         )

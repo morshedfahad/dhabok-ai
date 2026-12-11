@@ -150,6 +150,7 @@ impl Harness {
             storage: Arc::new(infrastructure::storage::MemoryObjectStore::default()),
             pay_http: payments::http_client().unwrap_or_else(|e| panic!("{e}")),
             pay_hosts: payments::Hosts::local(&pay_base),
+            store_test_base: Some(pay_base.clone()),
             public_url: ORIGIN.to_owned(),
             cookies: CookieSettings { secure: false },
             allowed_origins: vec![ORIGIN.to_owned()],
@@ -3968,7 +3969,66 @@ async fn fake_payments() -> String {
             "currency": "BDT", "merchantInvoiceNumber": order,
         }))
     }
+    async fn shopify_products(
+        h: HeaderMap,
+        P(domain): P<String>,
+        Q(q): Q<HashMap<String, String>>,
+    ) -> axum::response::Response {
+        assert_eq!(domain, "rahim.myshopify.com");
+        let token = h
+            .get("x-shopify-access-token")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        if !token.starts_with("shpat_") {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let host = h
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        if q.contains_key("page_info") {
+            // Page two.
+            return axum::Json(json!({ "products": [
+                { "id": 2002, "title": "Cap", "body_html": "", "status": "active",
+                  "variants": [{ "price": "250.00", "inventory_management": null }] }
+            ]}))
+            .into_response();
+        }
+        let page_one = json!({ "products": [
+            { "id": 2001, "title": "Eid panjabi", "body_html": "<p>Cotton &amp; silk</p>", "status": "active",
+              "variants": [{ "price": "1500.00", "inventory_management": "shopify", "inventory_quantity": 5 }] }
+        ]});
+        if token == "shpat_good" {
+            let next = format!(
+                "<http://{host}/shopify/{domain}/admin/api/2026-10/products.json?limit=250&page_info=p2>; rel=\"next\""
+            );
+            ([(header::LINK, next)], axum::Json(page_one)).into_response()
+        } else {
+            axum::Json(page_one).into_response()
+        }
+    }
+    async fn woo_products(h: HeaderMap) -> axum::response::Response {
+        use base64::Engine as _;
+        let good = format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode("ck_test:cs_test")
+        );
+        if h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) != Some(good.as_str()) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        axum::Json(json!([
+            { "id": 77, "name": "Saree", "price": "3200", "status": "publish", "manage_stock": true,
+              "stock_quantity": 2, "short_description": "<b>Jamdani</b>" }
+        ]))
+        .into_response()
+    }
     let app = axum::Router::new()
+        .route(
+            "/shopify/{domain}/admin/api/2026-10/products.json",
+            g(shopify_products),
+        )
+        .route("/wp-json/wc/v3/products", g(woo_products))
         .route("/bkash/tokenized/checkout/token/grant", p(bkash_grant))
         .route("/bkash/tokenized/checkout/create", p(bkash_create))
         .route("/bkash/tokenized/checkout/execute", p(bkash_execute))
@@ -12589,5 +12649,172 @@ async fn shop_sells_with_cash_card_and_bkash() {
     let (bob, _) = h.signed_in("bob@example.com").await;
     let (s, _, _) = h.send(get(&base, &bob)).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn shop_keeps_products_in_step_with_shopify_and_woocommerce() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Rahim" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = org["id"].as_str().unwrap_or_default().to_owned();
+    let base = format!("/api/v1/tenants/{tenant}/shop");
+    let me = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(
+            method,
+            &format!("{base}{path}"),
+            body,
+            &alice,
+            Some(&alice_csrf),
+        )
+    };
+    h.send(authed(
+        "PUT",
+        &format!("/api/v1/admin/tenants/{tenant}/modules/shop"),
+        None,
+        &staff,
+        Some(&staff_csrf),
+    ))
+    .await;
+    let (s, _, b) = h
+        .send(me(
+            "PUT",
+            "",
+            Some(json!({ "name": "Rahim", "cod_enabled": true, "open": true })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+
+    // Shopify: only *.myshopify.com, a token needed the first time.
+    let (s, _, _) = h
+        .send(me(
+            "PUT",
+            "/connections/shopify",
+            Some(json!({ "store_url": "evil.com", "secret": "shpat_good" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _, _) = h
+        .send(me(
+            "PUT",
+            "/connections/shopify",
+            Some(json!({ "store_url": "rahim.myshopify.com" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _, c) = h
+        .send(me(
+            "PUT",
+            "/connections/shopify",
+            Some(
+                json!({ "store_url": "https://Rahim.myshopify.com/admin", "secret": "shpat_good" }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["store_url"], "rahim.myshopify.com");
+    assert!(!c.to_string().contains("shpat_good"));
+    let (s, _, r) = h.send(me("POST", "/connections/shopify/sync", None)).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["products"], 2, "both pages are read");
+
+    // WooCommerce: a wrong key is reported; the right one reads products.
+    let (s, _, _) = h
+        .send(me(
+            "PUT",
+            "/connections/woocommerce",
+            Some(json!({ "store_url": h.pay_base, "api_key": "ck_test", "secret": "wrong" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, r) = h
+        .send(me("POST", "/connections/woocommerce/sync", None))
+        .await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE, "{r}");
+    assert_eq!(r["error"]["details"]["reason"], "credentials_rejected");
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    let woo = page["connections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|c| c["provider"] == "woocommerce")
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_eq!(woo["last_error"], "credentials_rejected", "{page}");
+    h.send(me(
+        "PUT",
+        "/connections/woocommerce",
+        Some(json!({ "store_url": h.pay_base, "api_key": "ck_test", "secret": "cs_test" })),
+    ))
+    .await;
+    let (s, _, r) = h
+        .send(me("POST", "/connections/woocommerce/sync", None))
+        .await;
+    assert_eq!(
+        (s, r["products"].clone()),
+        (StatusCode::OK, json!(1)),
+        "{r}"
+    );
+
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    let products = page["products"].as_array().cloned().unwrap_or_default();
+    let named = |n: &str| {
+        products
+            .iter()
+            .find(|p| p["name"] == n)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    assert_eq!(named("Eid panjabi")["source"], "shopify", "{page}");
+    assert_eq!(named("Eid panjabi")["description"], "Cotton & silk");
+    assert_eq!(
+        (
+            named("Eid panjabi")["price"].clone(),
+            named("Eid panjabi")["stock"].clone()
+        ),
+        (json!("1500.00"), json!(5))
+    );
+    assert_eq!(named("Saree")["stock"], 2);
+    assert_eq!(named("Saree")["description"], "Jamdani");
+
+    // The worker syncs saved connections; a product gone from the store is
+    // hidden, not deleted.
+    h.send(me(
+        "PUT",
+        "/connections/shopify",
+        Some(json!({ "store_url": "rahim.myshopify.com", "secret": "shpat_onepage" })),
+    ))
+    .await;
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let env = dhabok_api::shop_sync::SyncEnv {
+        pool: &h.pool,
+        secrets: &secrets,
+        test_base: Some(&h.pay_base),
+    };
+    assert!(dhabok_api::shop_sync::sync_pass(env).await >= 1);
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    let cap = page["products"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|p| p["name"] == "Cap")
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_eq!(cap["active"], false, "{page}");
     h.drop().await;
 }

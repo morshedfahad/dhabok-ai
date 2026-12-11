@@ -2077,6 +2077,53 @@
       "order_closed": "This order is closed and can't change.",
       "forbidden": "You don't have permission to do this.",
       "other": "That didn't work. Try again."
+    },
+    "sync": {
+      "title": "Sync with Shopify or WooCommerce",
+      "intro": "Already selling on Shopify or WooCommerce? Connect the store and its products appear here, kept up to date every 30 minutes. Dhabok only reads products; it never changes your store. Products removed there are hidden here.",
+      "shopify": {
+        "title": "Shopify",
+        "intro": "In Shopify, create a custom app (Settings → Apps → Develop apps) with the read_products and read_inventory permissions, install it, and copy its Admin API access token.",
+        "address": "Store address",
+        "addressHint": "Like yourshop.myshopify.com",
+        "secret": "Admin API access token"
+      },
+      "woocommerce": {
+        "title": "WooCommerce",
+        "intro": "In WordPress, go to WooCommerce → Settings → Advanced → REST API, add a key with Read permission, and copy the consumer key and secret.",
+        "address": "Store address",
+        "addressHint": "Like https://yourshop.com (https only)",
+        "key": "Consumer key",
+        "secret": "Consumer secret"
+      },
+      "badAddress": {
+        "shopify": "Enter the store's myshopify.com address, like yourshop.myshopify.com.",
+        "woocommerce": "Enter the store's https address, like https://yourshop.com."
+      },
+      "keysNeeded": "Enter the store's keys.",
+      "secretSaved": "Saved. Leave empty to keep it.",
+      "enabled": "Keep in step",
+      "enabledHint": "Read products every 30 minutes.",
+      "connect": "Connect",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Saved. Products will be read shortly.",
+      "syncNow": "Sync now",
+      "syncing": "Reading products…",
+      "synced": "{n, plural, one {# product} other {# products}} read.",
+      "lastSync": "Last read {when}: {n, plural, one {# product} other {# products}}.",
+      "waiting": "Products will be read shortly.",
+      "slowDown": "That's a lot of syncs. Wait a while and try again.",
+      "errors": {
+        "credentials_rejected": "The store refused the keys. Check them and save again.",
+        "unreachable": "The store couldn't be reached. Check the address.",
+        "blocked_address": "That address points to a private network and can't be used.",
+        "not_found": "The store's product list wasn't found. Check the address (and that the WooCommerce REST API is on).",
+        "rate_limited": "The store asked us to slow down. It will be tried again later.",
+        "store_error": "The store had a problem. It will be tried again later.",
+        "bad_response": "The store's answer couldn't be read.",
+        "other": "Reading the products didn't work. It will be tried again later."
+      }
     }
   },
   "store": {
