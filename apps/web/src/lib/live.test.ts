@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { LIVE_RATE, fromPcm16, liveEndKey, liveUrl, toPcm16 } from "./live";
+import { LIVE_RATE, fromPcm16, liveEndKey, liveUrl, lookSize, toPcm16 } from "./live";
 
 describe("live", () => {
   it("builds the address on this site", () => {
@@ -21,6 +21,11 @@ describe("live", () => {
     expect(back.length).toBe(LIVE_RATE);
     expect(back[0]).toBeCloseTo(0.5, 3);
     expect(toPcm16(new Float32Array([-2]), LIVE_RATE)[0]).toBe(-0x8000);
+  });
+
+  it("keeps pictures small", () => {
+    expect(lookSize(1920, 1080)).toEqual({ width: 768, height: 432 });
+    expect(lookSize(640, 480)).toEqual({ width: 640, height: 480 });
   });
 
   it("explains endings", () => {

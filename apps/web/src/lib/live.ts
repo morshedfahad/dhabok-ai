@@ -57,6 +57,17 @@ export function fromPcm16(bytes: ArrayBuffer): Float32Array<ArrayBuffer> {
   return out;
 }
 
+/** Largest picture of the camera or screen sent (the server takes 600,000). */
+export const LOOK_MAX_CHARS = 590_000;
+/** Longest side of a picture sent. */
+export const LOOK_SIDE = 768;
+
+/** A picture's size: at most [`LOOK_SIDE`] on its longest side. */
+export function lookSize(width: number, height: number): { width: number; height: number } {
+  const scale = Math.min(1, LOOK_SIDE / Math.max(width, height, 1));
+  return { width: Math.round(width * scale), height: Math.round(height * scale) };
+}
+
 /** Why a live conversation ended or couldn't start, as a message key (`kotha.live.end.*`). */
 export function liveEndKey(reason: string): string {
   switch (reason) {

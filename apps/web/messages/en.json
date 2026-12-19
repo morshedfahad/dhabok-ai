@@ -1758,7 +1758,19 @@
         "unsupported": "This browser can't talk live. Try a recent Chrome, Edge, Firefox or Safari.",
         "failed": "The live conversation stopped unexpectedly. Start again to continue."
       },
-      "hangUp": "End"
+      "hangUp": "End",
+      "camera": "Show camera",
+      "cameraOff": "Stop camera",
+      "screen": "Share screen",
+      "screenOff": "Stop sharing",
+      "cameraPreview": "What your camera shows",
+      "screenPreview": "Your shared screen",
+      "sharingNote": "Kotha ko sees a picture of this each time you start speaking.",
+      "share": {
+        "camera": "Allow the camera to show it to Kotha ko.",
+        "screen": "Screen sharing was cancelled or isn't allowed.",
+        "noPictures": "This live voice model can't see pictures. Ask your Dhabok staff to use one on the v1 API (like gpt-realtime)."
+      }
     }
   },
   "social": {
