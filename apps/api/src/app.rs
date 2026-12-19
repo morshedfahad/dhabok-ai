@@ -17,7 +17,7 @@ use crate::openapi;
 use crate::request_context::{self, ContextSettings};
 use crate::routes::{
     admin as admin_routes, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts,
-    auth as auth_routes, capabilities, connections, credits, customer_chat, departments,
+    auth as auth_routes, capabilities, connections, credits, customer_chat, departments, dropship,
     google_sign_in, health, help, knowledge, kotha, markets, mfa, monitoring, notifications,
     objectives, payments, shop, site, social, team, tenancy, tools, voice, workflows,
 };
@@ -86,6 +86,22 @@ pub fn routes() -> Router<AppState> {
                 .put(shop::upload_image.layer(DefaultBodyLimit::max(shop::IMAGE_BODY_MAX))),
         )
         .route("/api/v1/tenants/{tenant_id}/shop/orders", get(shop::orders))
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop/suppliers/{provider}",
+            put(dropship::save_supplier),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop/suppliers/{provider}/products",
+            get(dropship::search),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop/suppliers/{provider}/import",
+            post(dropship::import),
+        )
+        .route(
+            "/api/v1/tenants/{tenant_id}/shop/suppliers/{provider}/picture",
+            get(dropship::picture),
+        )
         .route(
             "/api/v1/tenants/{tenant_id}/shop/connections/{provider}",
             put(shop::save_connection),

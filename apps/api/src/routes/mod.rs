@@ -13,6 +13,7 @@ pub mod connections;
 pub mod credits;
 pub mod customer_chat;
 pub mod departments;
+pub mod dropship;
 pub mod google_sign_in;
 pub mod health;
 pub mod help;

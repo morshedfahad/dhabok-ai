@@ -3,6 +3,7 @@
 pub mod app;
 pub mod auth;
 pub mod config;
+pub mod dropship;
 pub mod error;
 pub mod knowledge_vectors;
 pub mod kotha;

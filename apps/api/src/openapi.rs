@@ -6,9 +6,9 @@ use utoipa::OpenApi;
 
 use crate::routes::{
     admin, admin_ai, admin_modules, admin_settings, agent_chat, agents, artifacts, auth,
-    capabilities, connections, credits, customer_chat, departments, google_sign_in, health, help,
-    knowledge, kotha, markets, mfa, monitoring, notifications, objectives, payments, shop, site,
-    social, team, tenancy, tools, voice, workflows,
+    capabilities, connections, credits, customer_chat, departments, dropship, google_sign_in,
+    health, help, knowledge, kotha, markets, mfa, monitoring, notifications, objectives, payments,
+    shop, site, social, team, tenancy, tools, voice, workflows,
 };
 
 #[derive(OpenApi)]
@@ -122,6 +122,10 @@ use crate::routes::{
         shop::update_order,
         shop::save_connection,
         shop::sync_now,
+        dropship::save_supplier,
+        dropship::search,
+        dropship::import,
+        dropship::picture,
         shop::storefront,
         shop::public_image,
         shop::place_order,

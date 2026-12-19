@@ -3744,6 +3744,8 @@ async fn agents_answer_from_knowledge() {
 // ---------- payments ----------
 
 const FAKE_STRIPE_KEY: &str = "sk_test_fake123";
+static CJ_COST_CENTS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(300);
+static CJ_V2_STOCK: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 const FAKE_STORE_ID: &str = "dhabo_test";
 const FAKE_STORE_PASSWORD: &str = "dhabo_test@ssl";
 
@@ -4023,7 +4025,95 @@ async fn fake_payments() -> String {
         ]))
         .into_response()
     }
+    fn cj_ok(data: Value) -> axum::response::Response {
+        axum::Json(json!({ "code": 200, "result": true, "message": "Success", "data": data }))
+            .into_response()
+    }
+    fn cj_authed(h: &HeaderMap) -> bool {
+        h.get("cj-access-token").and_then(|v| v.to_str().ok()) == Some("cj-token-1")
+    }
+    fn cj_denied() -> axum::response::Response {
+        axum::Json(json!({ "code": 1_600_001, "result": false, "message": "Authentication failed", "data": null }))
+            .into_response()
+    }
+    async fn cj_token(axum::Json(body): axum::Json<Value>) -> axum::response::Response {
+        if body["apiKey"] != "CJ-good-key-123" {
+            return cj_denied();
+        }
+        cj_ok(json!({ "openId": 1, "accessToken": "cj-token-1",
+            "accessTokenExpiryDate": "2099-01-01T00:00:00+08:00", "refreshToken": "r" }))
+    }
+    async fn cj_list(h: HeaderMap, Q(q): Q<HashMap<String, String>>) -> axum::response::Response {
+        if !cj_authed(&h) {
+            return cj_denied();
+        }
+        assert_eq!(q.get("keyWord").map(String::as_str), Some("led strip"));
+        let host = h
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        cj_ok(json!({ "totalPages": 1, "content": [{ "productList": [
+            { "id": "P1", "nameEn": "LED strip", "sku": "CJLED1", "sellPrice": "3.00",
+              "bigImage": format!("http://{host}/cj-pic/a.jpg"), "warehouseInventoryNum": 15 }
+        ]}]}))
+    }
+    async fn cj_product(
+        h: HeaderMap,
+        Q(q): Q<HashMap<String, String>>,
+    ) -> axum::response::Response {
+        if !cj_authed(&h) {
+            return cj_denied();
+        }
+        if q.get("pid").map(String::as_str) != Some("P1") {
+            return cj_ok(Value::Null);
+        }
+        let host = h
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        let cost = CJ_COST_CENTS.load(std::sync::atomic::Ordering::SeqCst);
+        let v2_stock = CJ_V2_STOCK.load(std::sync::atomic::Ordering::SeqCst);
+        cj_ok(
+            json!({ "pid": "P1", "productNameEn": "LED strip", "description": "<p>5 m &amp; remote</p>",
+            "bigImage": format!("http://{host}/cj-pic/a.jpg"),
+            "variants": [
+                { "vid": "V1", "variantNameEn": "5 m", "variantSellPrice": cost as f64 / 100.0,
+                  "inventories": [{ "totalInventory": 15 }] },
+                { "vid": "V2", "variantNameEn": "10 m", "variantSellPrice": 4.0,
+                  "inventories": [{ "totalInventory": v2_stock }] }
+            ]}),
+        )
+    }
+    async fn cj_freight(
+        h: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        if !cj_authed(&h) {
+            return cj_denied();
+        }
+        if body["endCountryCode"] != "BD" || body["startCountryCode"] != "CN" {
+            return cj_ok(json!([]));
+        }
+        cj_ok(json!([
+            { "logisticName": "CJPacket", "logisticPrice": 4.5, "logisticAging": "10-15" },
+            { "logisticName": "YunExpress", "logisticPrice": 2.0, "logisticAging": "12-20" }
+        ]))
+    }
+    async fn cj_picture() -> axum::response::Response {
+        (
+            [(header::CONTENT_TYPE, "image/jpeg")],
+            b"\xFF\xD8\xFF\xE0fake jpeg".to_vec(),
+        )
+            .into_response()
+    }
     let app = axum::Router::new()
+        .route("/cj/api2.0/v1/authentication/getAccessToken", p(cj_token))
+        .route("/cj/api2.0/v1/product/listV2", g(cj_list))
+        .route("/cj/api2.0/v1/product/query", g(cj_product))
+        .route("/cj/api2.0/v1/logistic/freightCalculate", p(cj_freight))
+        .route("/cj-pic/a.jpg", g(cj_picture))
         .route(
             "/shopify/{domain}/admin/api/2026-10/products.json",
             g(shopify_products),
@@ -12816,6 +12906,226 @@ async fn shop_keeps_products_in_step_with_shopify_and_woocommerce() {
         .cloned()
         .unwrap_or(Value::Null);
     assert_eq!(cap["active"], false, "{page}");
+    h.drop().await;
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn shop_dropships_from_cj() {
+    let h = Harness::new().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Rahim" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = org["id"].as_str().unwrap_or_default().to_owned();
+    let base = format!("/api/v1/tenants/{tenant}/shop");
+    let me = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(
+            method,
+            &format!("{base}{path}"),
+            body,
+            &alice,
+            Some(&alice_csrf),
+        )
+    };
+    h.send(authed(
+        "PUT",
+        &format!("/api/v1/admin/tenants/{tenant}/modules/shop"),
+        None,
+        &staff,
+        Some(&staff_csrf),
+    ))
+    .await;
+    h.send(me(
+        "PUT",
+        "",
+        Some(json!({ "name": "Rahim", "cod_enabled": true, "open": true })),
+    ))
+    .await;
+
+    // Not connected yet.
+    let (s, _, _) = h
+        .send(get(
+            &format!("{base}/suppliers/cj/products?q=led+strip"),
+            &alice,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // A wrong key is refused; the right one is checked with CJ and sealed.
+    let (s, _, b) = h
+        .send(me(
+            "PUT",
+            "/suppliers/cj",
+            Some(json!({ "api_key": "CJ-wrong-key", "usd_rate": "122.50" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, b) = h
+        .send(me(
+            "PUT",
+            "/suppliers/cj",
+            Some(
+                json!({ "api_key": "CJ-good-key-123", "usd_rate": "122.50", "markup_percent": 40 }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        (b["usd_rate"].clone(), b["ship_to"].clone()),
+        (json!("122.50"), json!("BD"))
+    );
+    assert!(!b.to_string().contains("CJ-good-key"));
+
+    // Search: cost and a price before shipping ($3 × ৳122.50 × 1.4 = ৳514.50 → ৳520).
+    let (s, _, r) = h
+        .send(get(
+            &format!("{base}/suppliers/cj/products?q=led+strip"),
+            &alice,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let found = r["products"][0].clone();
+    assert_eq!(
+        (
+            found["cost"].clone(),
+            found["price_before_shipping"].clone()
+        ),
+        (json!("3.00"), json!("520.00"))
+    );
+    let image = found["image_url"].as_str().unwrap_or_default().to_owned();
+
+    // Pictures come through the API, from CJ only.
+    let (s, headers, _) = h
+        .send(get(
+            &format!("{base}/suppliers/cj/picture?url={}", urlencoding(&image)),
+            &alice,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("image/jpeg")
+    );
+    let (s, _, _) = h
+        .send(get(
+            &format!(
+                "{base}/suppliers/cj/picture?url={}",
+                urlencoding("https://example.com/x.jpg")
+            ),
+            &alice,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Add it: the first variant, the cheapest shipping to Bangladesh,
+    // ($3 + $2) × ৳122.50 × 1.4 = ৳857.50 → ৳860, with its picture.
+    let (s, _, p) = h
+        .send(me(
+            "POST",
+            "/suppliers/cj/import",
+            Some(json!({ "supplier_product_id": "P1" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(
+        (p["name"].clone(), p["price"].clone(), p["active"].clone()),
+        (json!("LED strip"), json!("860.00"), json!(true))
+    );
+    assert_eq!(p["description"], "5 m & remote");
+    assert_eq!(p["has_image"], true);
+    assert_eq!(
+        (
+            p["supply"]["cost"].clone(),
+            p["supply"]["shipping"].clone(),
+            p["supply"]["logistic_name"].clone()
+        ),
+        (json!("3.00"), json!("2.00"), json!("YunExpress"))
+    );
+    let v1 = p["id"].as_str().unwrap_or_default().to_owned();
+    let (s, _, _) = h
+        .send(me(
+            "POST",
+            "/suppliers/cj/import",
+            Some(json!({ "supplier_product_id": "P1" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "already in the shop");
+
+    // A variant CJ has none of is added hidden.
+    let (s, _, p2) = h
+        .send(me(
+            "POST",
+            "/suppliers/cj/import",
+            Some(
+                json!({ "supplier_product_id": "P1", "supplier_variant_id": "V2", "price": "999" }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{p2}");
+    assert_eq!(
+        (p2["price"].clone(), p2["active"].clone()),
+        (json!("999.00"), json!(false))
+    );
+    assert_eq!(p2["supply"]["last_error"], "out_of_stock");
+    let v2 = p2["id"].as_str().unwrap_or_default().to_owned();
+
+    // The daily check: cost went up and V2 is back in stock.
+    CJ_COST_CENTS.store(350, std::sync::atomic::Ordering::SeqCst);
+    CJ_V2_STOCK.store(5, std::sync::atomic::Ordering::SeqCst);
+    sqlx::query("UPDATE shop_supplies SET checked_at = now() - interval '25 hours'")
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let secrets = infrastructure::crypto::SecretBox::from_key_text(&"5a".repeat(32))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let env = dhabok_api::dropship::DropEnv {
+        pool: &h.pool,
+        secrets: &secrets,
+        test_base: Some(&h.pay_base),
+    };
+    assert_eq!(dhabok_api::dropship::check_pass(env).await, 2);
+    let (_, _, page) = h.send(get(&base, &alice)).await;
+    let product = |id: &str| {
+        page["products"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|p| p["id"] == id)
+            .cloned()
+            .unwrap_or(Value::Null)
+    };
+    // ($3.50 + $2) × ৳122.50 × 1.4 = ৳943.25 → ৳950.
+    assert_eq!(
+        (
+            product(&v1)["price"].clone(),
+            product(&v1)["supply"]["cost"].clone()
+        ),
+        (json!("950.00"), json!("3.50")),
+        "{page}"
+    );
+    assert_eq!(
+        product(&v2)["active"],
+        true,
+        "shown again once back in stock"
+    );
+    assert_eq!(product(&v2)["supply"]["supplier_stock"], 5);
+    assert_eq!(page["suppliers"][0]["products"], 2);
+    CJ_COST_CENTS.store(300, std::sync::atomic::Ordering::SeqCst);
+    CJ_V2_STOCK.store(0, std::sync::atomic::Ordering::SeqCst);
     h.drop().await;
 }
 
