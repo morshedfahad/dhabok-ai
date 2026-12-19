@@ -12818,3 +12818,324 @@ async fn shop_keeps_products_in_step_with_shopify_and_woocommerce() {
     assert_eq!(cap["active"], false, "{page}");
     h.drop().await;
 }
+
+/// A stand-in Azure OpenAI realtime model. Records the event types it was
+/// sent.
+async fn fake_realtime(seen: Arc<Mutex<Vec<String>>>) -> String {
+    use axum::extract::ws::{Message as WsMessage, WebSocket, WebSocketUpgrade};
+    use axum::extract::{Query as Q, State as St};
+    use axum::response::IntoResponse as _;
+    use base64::Engine as _;
+    async fn talk(mut ws: WebSocket, seen: Arc<Mutex<Vec<String>>>) {
+        let say = |v: Value| WsMessage::text(v.to_string());
+        let audio = base64::engine::general_purpose::STANDARD.encode(vec![1u8; 4_800]);
+        let mut replied = false;
+        while let Some(Ok(msg)) = ws.recv().await {
+            let WsMessage::Text(t) = msg else { continue };
+            let v: Value = serde_json::from_str(t.as_str()).unwrap_or(Value::Null);
+            let kind = v["type"].as_str().unwrap_or_default().to_owned();
+            if let Ok(mut s) = seen.lock()
+                && s.last() != Some(&kind)
+            {
+                s.push(kind.clone());
+            }
+            let out: Vec<Value> = match kind.as_str() {
+                "session.update" => {
+                    let session = &v["session"];
+                    let ok = session["type"] == "realtime"
+                        && session["audio"]["output"]["voice"] == "cedar"
+                        && session["audio"]["input"]["transcription"]["model"]
+                            == "gpt-4o-mini-transcribe"
+                        && session["tools"]
+                            .as_array()
+                            .is_some_and(|t| t.iter().any(|t| t["name"] == "open_page"));
+                    if ok {
+                        vec![json!({ "type": "session.updated" })]
+                    } else {
+                        vec![json!({ "type": "error", "error": { "code": "bad_session" } })]
+                    }
+                }
+                "input_audio_buffer.append" if !replied => {
+                    replied = true;
+                    vec![
+                        json!({ "type": "input_audio_buffer.speech_started" }),
+                        json!({ "type": "input_audio_buffer.speech_stopped" }),
+                        json!({ "type": "conversation.item.input_audio_transcription.completed", "transcript": " Open my goals " }),
+                        json!({ "type": "response.function_call_arguments.done", "call_id": "c1", "name": "open_page", "arguments": "{\"page\":\"goals\"}" }),
+                        json!({ "type": "response.done", "response": { "status": "completed", "usage": {
+                            "input_tokens": 1000, "output_tokens": 20,
+                            "input_token_details": { "audio_tokens": 400 }, "output_token_details": { "audio_tokens": 0 } } } }),
+                    ]
+                }
+                "response.create" => vec![
+                    json!({ "type": "response.output_audio.delta", "item_id": "i2", "delta": audio }),
+                    json!({ "type": "response.output_audio_transcript.delta", "delta": "Opening your goals." }),
+                    json!({ "type": "response.done", "response": { "status": "completed", "usage": {
+                        "input_tokens": 1000, "output_tokens": 1000,
+                        "input_token_details": { "audio_tokens": 0 }, "output_token_details": { "audio_tokens": 1000 } } } }),
+                ],
+                _ => Vec::new(),
+            };
+            for e in out {
+                if ws.send(say(e)).await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+    async fn upgrade(
+        St(seen): St<Arc<Mutex<Vec<String>>>>,
+        headers: HeaderMap,
+        Q(q): Q<HashMap<String, String>>,
+        ws: WebSocketUpgrade,
+    ) -> axum::response::Response {
+        if headers.get("api-key").and_then(|v| v.to_str().ok()) != Some(FAKE_AZURE_KEY) {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        if q.get("model").map(String::as_str) != Some("gpt-realtime") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        ws.on_upgrade(move |socket| talk(socket, seen))
+    }
+    let app = axum::Router::new()
+        .route("/openai/v1/realtime", axum::routing::get(upgrade))
+        .with_state(seen);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://{addr}")
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn kotha_ko_talks_live_with_a_realtime_model() {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use tokio_tungstenite::tungstenite::{Message as WsMessage, client::IntoClientRequest as _};
+    let h = Harness::new().await;
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let endpoint = fake_realtime(seen.clone()).await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Shop" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = id(&org);
+    let path = format!("/api/v1/tenants/{tenant}/kotha-ko/live");
+
+    // The API on a real port, as browsers reach it.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    let app = h.app.clone();
+    tokio::spawn(async move {
+        let _ = axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await;
+    });
+    let connect = |origin: &'static str| {
+        let mut req = format!("ws://{addr}{path}?language=en")
+            .into_client_request()
+            .unwrap_or_else(|e| panic!("{e}"));
+        req.headers_mut()
+            .insert("origin", origin.parse().unwrap_or_else(|e| panic!("{e:?}")));
+        req.headers_mut().insert(
+            "cookie",
+            format!("dhabok_session={alice}")
+                .parse()
+                .unwrap_or_else(|e| panic!("{e:?}")),
+        );
+        tokio_tungstenite::connect_async(req)
+    };
+    let refused = |r: Result<_, tokio_tungstenite::tungstenite::Error>| match r {
+        Err(tokio_tungstenite::tungstenite::Error::Http(res)) => res.status().as_u16(),
+        Ok(_) => 101,
+        Err(_) => 0,
+    };
+
+    // Other sites can't open it; nothing is set up yet.
+    assert_eq!(
+        refused(connect("https://evil.example").await.map(|_| ())),
+        403
+    );
+    assert_eq!(refused(connect(ORIGIN).await.map(|_| ())), 409);
+    let (_, _, status) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/kotha-ko"), &alice))
+        .await;
+    assert_eq!(status["live"], false, "{status}");
+
+    // Staff add a realtime model (Azure OpenAI only) with audio prices.
+    let (_, _, provider) = h
+        .send(admin("POST", "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY }))))
+        .await;
+    let model = |deployment: &str, kind: &str, voice: Option<&str>| {
+        json!({
+            "provider_id": id(&provider), "deployment": deployment, "name": deployment,
+            "kind": kind, "enabled": true, "is_default": true, "voice": voice,
+            "input_price": "4", "output_price": "16", "audio_input_price": "32", "audio_output_price": "64",
+            "max_output_tokens": 4000,
+        })
+    };
+    let (s, _, body) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("gpt-realtime", "realtime", Some("nova"))),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    for (deployment, kind, voice) in [
+        ("gpt-realtime", "realtime", Some("cedar")),
+        ("gpt-4o-mini-transcribe", "speech_to_text", None),
+    ] {
+        let (s, _, m) = h
+            .send(admin(
+                "POST",
+                "/api/v1/admin/ai/models",
+                Some(model(deployment, kind, voice)),
+            ))
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{m}");
+    }
+    let (_, _, list) = h.send(get("/api/v1/admin/ai/models", &staff)).await;
+    let rt = list
+        .as_array()
+        .and_then(|l| l.iter().find(|m| m["kind"] == "realtime").cloned())
+        .unwrap_or_default();
+    assert_eq!(
+        (rt["audio_input_price"].clone(), rt["voice"].clone()),
+        (json!("32"), json!("cedar")),
+        "{rt}"
+    );
+    let (_, _, status) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/kotha-ko"), &alice))
+        .await;
+    assert_eq!(status["live"], true, "{status}");
+
+    // A live conversation: audio in, a page opened, audio out.
+    let (mut ws, _) = connect(ORIGIN).await.unwrap_or_else(|e| panic!("{e}"));
+    // Only one at a time.
+    assert_eq!(refused(connect(ORIGIN).await.map(|_| ())), 409);
+    let mut texts: Vec<Value> = Vec::new();
+    let mut audio = 0usize;
+    let mut sent = false;
+    let mut interrupted = false;
+    let wait = async {
+        while let Some(Ok(msg)) = ws.next().await {
+            match msg {
+                WsMessage::Text(t) => {
+                    let v: Value = serde_json::from_str(t.as_str()).unwrap_or(Value::Null);
+                    if v["type"] == "ready" && !sent {
+                        sent = true;
+                        let _ = ws.send(WsMessage::Binary(vec![0u8; 4_800].into())).await;
+                    }
+                    let done_speaking = v["type"] == "done" && audio > 0;
+                    texts.push(v);
+                    if done_speaking && !interrupted {
+                        // The person spoke over the reply after 50 ms, then stopped.
+                        interrupted = true;
+                        let _ = ws
+                            .send(WsMessage::text(
+                                json!({ "type": "heard", "ms": 50 }).to_string(),
+                            ))
+                            .await;
+                        let _ = ws
+                            .send(WsMessage::text(json!({ "type": "stop" }).to_string()))
+                            .await;
+                    }
+                }
+                WsMessage::Binary(b) => audio += b.len(),
+                WsMessage::Close(_) => break,
+                _ => {}
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), wait)
+        .await
+        .unwrap_or_else(|_| panic!("the live conversation stalled: {texts:?}"));
+    let kinds: Vec<&str> = texts.iter().filter_map(|v| v["type"].as_str()).collect();
+    for k in [
+        "ready",
+        "listening",
+        "thinking",
+        "you",
+        "action",
+        "say",
+        "done",
+        "ended",
+    ] {
+        assert!(kinds.contains(&k), "{k} missing: {texts:?}");
+    }
+    assert_eq!(audio, 4_800);
+    let you = texts
+        .iter()
+        .find(|v| v["type"] == "you")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(you["text"], "Open my goals");
+    let action = texts
+        .iter()
+        .find(|v| v["type"] == "action")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        action["action"]["href"],
+        format!("/orgs/{tenant}/objectives"),
+        "{action}"
+    );
+    let ended = texts
+        .iter()
+        .find(|v| v["type"] == "ended")
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(ended["reason"], "stopped");
+    // The model was told the action's result, asked to go on, and told what
+    // was heard of the reply.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let got = seen.lock().map(|s| s.clone()).unwrap_or_default();
+    for k in [
+        "session.update",
+        "input_audio_buffer.append",
+        "conversation.item.create",
+        "response.create",
+        "conversation.item.truncate",
+    ] {
+        assert!(got.iter().any(|g| g == k), "{k} not sent: {got:?}");
+    }
+
+    // Two replies charged: text at $4/$16, audio at $32/$64 per million.
+    // (600×4 + 400×32 + 20×16)/1e6 = 0.01552; (1000×4 + 1000×64)/1e6 = 0.068.
+    let costs: Vec<String> = sqlx::query_scalar(
+        "SELECT trim_scale(cost_usd)::text FROM ai_usage WHERE purpose = 'assistant' ORDER BY created_at",
+    )
+    .fetch_all(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(costs, vec!["0.01552".to_owned(), "0.068".to_owned()]);
+    // The seat is free again.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let (ws2, _) = connect(ORIGIN).await.unwrap_or_else(|e| panic!("{e}"));
+    drop(ws2);
+    h.drop().await;
+}

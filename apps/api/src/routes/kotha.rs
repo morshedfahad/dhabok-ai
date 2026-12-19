@@ -35,6 +35,10 @@ pub struct KothaStatus {
     pub speak: bool,
     /// It can draw pictures.
     pub pictures: bool,
+    /// Live, hands-free conversation works.
+    pub live: bool,
+    /// Longest live conversation, in seconds.
+    pub live_max_seconds: u64,
     /// It can start goals for the person.
     pub can_start_goals: bool,
     /// Markets it can look up.
@@ -63,15 +67,19 @@ pub struct KothaInput {
     pub picture_model_id: Option<Uuid>,
 }
 
-struct Situation {
-    org_name: String,
-    goal_workspace: Option<Uuid>,
-    workspaces: Vec<Uuid>,
-    markets: Vec<String>,
-    social: Vec<crate::kotha::SocialTarget>,
+pub(crate) struct Situation {
+    pub org_name: String,
+    pub goal_workspace: Option<Uuid>,
+    pub workspaces: Vec<Uuid>,
+    pub markets: Vec<String>,
+    pub social: Vec<crate::kotha::SocialTarget>,
 }
 
-async fn situation(auth: &AuthState, actor: Uuid, tenant_id: Uuid) -> Result<Situation, ApiError> {
+pub(crate) async fn situation(
+    auth: &AuthState,
+    actor: Uuid,
+    tenant_id: Uuid,
+) -> Result<Situation, ApiError> {
     let org = tenancy::tenants::get(&auth.pool, actor, tenant_id).await?;
     let all = tenancy::workspaces::list(&auth.pool, actor, tenant_id).await?;
     let main = all.iter().find(|w| w.is_default).or_else(|| all.first());
@@ -126,6 +134,8 @@ pub async fn status(
         listen: !models.listen.is_empty(),
         speak: !models.speak.is_empty(),
         pictures: !models.image.is_empty(),
+        live: !models.live.is_empty(),
+        live_max_seconds: crate::kotha_live::MAX_SECONDS,
         models,
         can_start_goals: here.goal_workspace.is_some(),
         markets: here.markets,
@@ -231,4 +241,126 @@ pub async fn message(
         .map_err(|code| {
             ApiError::new(ErrorCode::ServiceUnavailable).with_details(json!({ "reason": code }))
         })
+}
+
+/// Options for a live conversation.
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub struct LiveQuery {
+    /// `bn`, `en` or `auto` (default: the person's language).
+    #[serde(default)]
+    pub language: Option<String>,
+    /// The realtime model; omit for the default.
+    #[serde(default)]
+    pub model_id: Option<Uuid>,
+    /// The picture model; omit for the default.
+    #[serde(default)]
+    pub picture_model_id: Option<Uuid>,
+}
+
+/// Talk with Kotha ko live (a WebSocket; see `kotha_live` for the
+/// messages). Hands-free, and the person may speak over a reply. It may do
+/// what Kotha ko does, as the person. Any member, one live conversation at
+/// a time, at most 15 minutes; charged in credits per reply. Only from the
+/// site's own pages (`Origin`).
+#[utoipa::path(get, path = "/api/v1/tenants/{tenant_id}/kotha-ko/live", tag = "kotha",
+    params(("tenant_id" = Uuid, Path), LiveQuery),
+    responses((status = 101, description = "The conversation starts"),
+              (status = 402, description = "No credits left", body = platform_core::ErrorEnvelope),
+              (status = 403, description = "Not from the site's own pages", body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope),
+              (status = 409, description = "`live_not_set_up`, `already_live`", body = platform_core::ErrorEnvelope),
+              (status = 422, description = "`model_id`: `invalid`", body = platform_core::ErrorEnvelope),
+              (status = 429, body = platform_core::ErrorEnvelope)))]
+pub async fn live(
+    State(state): State<AppState>,
+    meta: ClientMeta,
+    RequireSession(s): RequireSession,
+    Path(tenant_id): Path<Uuid>,
+    axum::extract::Query(q): axum::extract::Query<LiveQuery>,
+    headers: axum::http::HeaderMap,
+    upgrade: axum::extract::ws::WebSocketUpgrade,
+) -> Result<axum::response::Response, ApiError> {
+    let auth = auth_state(&state)?;
+    let actor = s.user.id;
+    // A WebSocket isn't covered by the site's form protection: only the
+    // site's own pages may open one.
+    let origin = headers
+        .get(axum::http::header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if !auth.allowed_origins.iter().any(|o| o == origin) {
+        return Err(ApiError::new(ErrorCode::Forbidden));
+    }
+    enforce(
+        auth,
+        &[
+            Limit {
+                key: format!("kotha-live:{actor}"),
+                max: 20,
+                window: Duration::from_secs(10 * 60),
+            },
+            Limit {
+                key: format!("kotha-live-org:{tenant_id}"),
+                max: 300,
+                window: Duration::from_secs(10 * 60),
+            },
+        ],
+    )
+    .await?;
+    tenancy::voice::check(&auth.pool, actor, tenant_id).await?;
+    let models = tenancy::kotha::models(&auth.pool, actor, tenant_id).await?;
+    if q.model_id
+        .is_some_and(|id| !models.live.iter().any(|m| m.id == id))
+    {
+        return Err(TenancyError::field("model_id", "invalid").into());
+    }
+    let picture_model = q
+        .picture_model_id
+        .filter(|id| models.image.iter().any(|m| m.id == *id))
+        .or_else(|| models.image.first().map(|m| m.id));
+    let target = {
+        let mut conn = auth
+            .admin_pool
+            .acquire()
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        admin::ai::realtime_target(&mut conn, &auth.secrets, q.model_id)
+            .await?
+            .ok_or(TenancyError::Conflict("live_not_set_up"))?
+    };
+    let seat =
+        crate::kotha_live::Seat::take(actor).ok_or(TenancyError::Conflict("already_live"))?;
+    let here = situation(auth, actor, tenant_id).await?;
+    let language = crate::routes::voice::asked_language(q.language.as_deref());
+    let user_name = s.user.display_name.clone();
+    let request_meta = meta.request_meta();
+    let state = state.clone();
+    Ok(upgrade
+        .max_message_size(1 << 20)
+        .on_upgrade(move |socket| async move {
+            let Ok(auth) = auth_state(&state) else {
+                return;
+            };
+            let asker = Asker {
+                auth,
+                actor,
+                actor_name: &user_name,
+                tenant_id,
+                org_name: &here.org_name,
+                meta: request_meta,
+                goal_workspace: here.goal_workspace,
+                workspaces: here.workspaces.clone(),
+                markets: here.markets.clone(),
+                social: here.social.clone(),
+                picture_model,
+                language,
+            };
+            let today = time::OffsetDateTime::now_utc().date().to_string();
+            let live = crate::kotha_live::Live {
+                instructions: crate::kotha_live::instructions(&asker, &today),
+                target,
+                language,
+            };
+            crate::kotha_live::run(socket, asker, live, seat).await;
+        }))
 }

@@ -294,6 +294,29 @@ pub async fn test_model(
                     1_000,
                 )
             })
+    } else if target.kind == "realtime" {
+        // Live voice: a short spoken hello over the realtime connection.
+        let voice = {
+            let mut conn = admin_conn(&state).await?;
+            admin::ai::get_model(&mut conn, &staff.access, id)
+                .await?
+                .voice
+        };
+        ai::realtime::check(
+            &target.client,
+            &target.deployment,
+            ai::realtime::voice_or_default(voice.as_deref()),
+        )
+        .await
+        .map(|(text, usage)| ai::Completion {
+            text,
+            usage: ai::TokenUsage {
+                input_tokens: usage.input(),
+                output_tokens: usage.output(),
+            },
+            finish_reason: None,
+            tool_calls: Vec::new(),
+        })
     } else if target.kind == "embedding" {
         // An embedding model makes vectors, not replies.
         target

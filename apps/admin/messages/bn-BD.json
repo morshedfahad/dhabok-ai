@@ -374,7 +374,14 @@
     "deploymentHintSpeakOpenAi": "আপনার Azure OpenAI রিসোর্সে ডিপ্লয়মেন্টের নাম, যেমন gpt-4o-mini-tts।",
     "deploymentHintListenOpenAi": "আপনার Azure OpenAI রিসোর্সে ডিপ্লয়মেন্টের নাম, যেমন gpt-4o-mini-transcribe বা whisper। এটি নিজেই বাংলা ও ইংরেজি বোঝে।",
     "deploymentHintImage": "আপনার Azure OpenAI রিসোর্সে ডিপ্লয়মেন্টের নাম, যেমন gpt-image-1।",
-    "listenPriceHintOpenAi": "Azure-এর প্রতি মিনিটের দাম × ১৬,৬৬৭। মিনিটে US$0.003 হলে 50।"
+    "listenPriceHintOpenAi": "Azure-এর প্রতি মিনিটের দাম × ১৬,৬৬৭। মিনিটে US$0.003 হলে 50।",
+    "kindLive": "লাইভ ভয়েস (রিয়েলটাইম)",
+    "deploymentHintLive": "Azure-এ রিয়েলটাইম ডেপ্লয়মেন্টের নাম, যেমন gpt-realtime বা gpt-realtime-mini। কথা কও হাতমুক্ত লাইভ কথোপকথনে এটি ব্যবহার করে। মানুষ কী বলছে তা দেখাতে একই রিসোর্সে একটি শোনার মডেলও যোগ করুন।",
+    "voiceHintLive": "যে কণ্ঠে কথা বলবে। marin আর cedar সবচেয়ে স্বাভাবিক শোনায়।",
+    "audioInputPrice": "অডিও ইনপুটের দাম",
+    "audioOutputPrice": "অডিও আউটপুটের দাম",
+    "audioPriceHint": "প্রতি মিলিয়ন অডিও টোকেনে মার্কিন ডলার (gpt-realtime: ইনপুট ৩২, আউটপুট ৬৪; gpt-realtime-mini: ইনপুট ১০, আউটপুট ২০)। ওপরের টেক্সটের দাম নির্দেশনা, কাজ আর ছবির জন্য।",
+    "priceLineLive": "টেক্সট ${input} ইনপুট / ${output} আউটপুট · অডিও ${audioIn} ইনপুট / ${audioOut} আউটপুট, প্রতি মিলিয়ন টোকেন"
   },
   "agentTemplates": {
     "title": "এজেন্ট টেমপ্লেট",
@@ -938,6 +945,12 @@
     "app_secret": {
       "invalid": "অ্যাপ সিক্রেট হুবহু পেস্ট করুন, ফাঁকা জায়গা ছাড়া।",
       "required": "প্রথমবার সংরক্ষণের সময় অ্যাপ সিক্রেট দিন।"
+    },
+    "audio_input_price": {
+      "invalid": "2 বা 2.00-এর মতো দাম দিন (৬ দশমিক পর্যন্ত)।"
+    },
+    "audio_output_price": {
+      "invalid": "2 বা 2.00-এর মতো দাম দিন (৬ দশমিক পর্যন্ত)।"
     }
   },
   "credits": {

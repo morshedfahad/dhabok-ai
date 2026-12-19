@@ -7529,6 +7529,127 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/kotha-ko/live": {
+      "get": {
+        "tags": [
+          "kotha"
+        ],
+        "summary": "Talk with Kotha ko live (a WebSocket; see `kotha_live` for the\nmessages). Hands-free, and the person may speak over a reply. It may do\nwhat Kotha ko does, as the person. Any member, one live conversation at\na time, at most 15 minutes; charged in credits per reply. Only from the\nsite's own pages (`Origin`).",
+        "operationId": "live",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "language",
+            "in": "path",
+            "description": "`bn`, `en` or `auto` (default: the person's language).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "model_id",
+            "in": "path",
+            "description": "The realtime model; omit for the default.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "picture_model_id",
+            "in": "path",
+            "description": "The picture model; omit for the default.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The conversation starts"
+          },
+          "402": {
+            "description": "No credits left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not from the site's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`live_not_set_up`, `already_live`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`model_id`: `invalid`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/kotha-ko/messages": {
       "post": {
         "tags": [
@@ -21063,6 +21184,13 @@
             },
             "description": "Hearing what is said."
           },
+          "live": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KothaModel"
+            },
+            "description": "Talking live (realtime voice models)."
+          },
           "speak": {
             "type": "array",
             "items": {
@@ -21104,6 +21232,8 @@
           "listen",
           "speak",
           "pictures",
+          "live",
+          "live_max_seconds",
           "can_start_goals",
           "markets",
           "max_seconds"
@@ -21116,6 +21246,16 @@
           "listen": {
             "type": "boolean",
             "description": "Speaking to it works."
+          },
+          "live": {
+            "type": "boolean",
+            "description": "Live, hands-free conversation works."
+          },
+          "live_max_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Longest live conversation, in seconds.",
+            "minimum": 0
           },
           "markets": {
             "type": "array",
@@ -21693,6 +21833,20 @@
           "max_output_tokens"
         ],
         "properties": {
+          "audio_input_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Realtime models: US dollars per million audio tokens heard (decimal\nstring; the text prices are `input_price` and `output_price`)."
+          },
+          "audio_output_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Realtime models: US dollars per million audio tokens spoken."
+          },
           "deployment": {
             "type": [
               "string",
@@ -21748,7 +21902,7 @@
               "string",
               "null"
             ],
-            "description": "Speaking models on Azure OpenAI only: one of the provider's voices\n(`alloy`, `coral`, `nova`, …); empty for `coral`."
+            "description": "Speaking models on Azure OpenAI: one of the provider's voices\n(`alloy`, `coral`, `nova`, …; empty for `coral`). Realtime models:\na realtime voice (`marin`, `cedar`, …; empty for `marin`)."
           }
         }
       },
@@ -21823,9 +21977,19 @@
           "max_output_tokens",
           "sort_order",
           "usage",
-          "kind"
+          "kind",
+          "audio_input_price",
+          "audio_output_price"
         ],
         "properties": {
+          "audio_input_price": {
+            "type": "string",
+            "description": "Realtime models: US dollars per million audio tokens heard."
+          },
+          "audio_output_price": {
+            "type": "string",
+            "description": "Realtime models: US dollars per million audio tokens spoken."
+          },
           "deployment": {
             "type": "string"
           },
@@ -21888,7 +22052,7 @@
               "string",
               "null"
             ],
-            "description": "The voice a speaking model on Azure OpenAI reads with (`coral`, …)."
+            "description": "The voice a speaking model on Azure OpenAI reads with (`coral`, …),\nor a realtime model talks with (`marin`, …)."
           }
         }
       },

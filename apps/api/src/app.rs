@@ -180,6 +180,10 @@ pub fn routes() -> Router<AppState> {
             "/api/v1/tenants/{tenant_id}/kotha-ko/messages",
             post(kotha::message.layer(DefaultBodyLimit::max(kotha::BODY_MAX))),
         )
+        .route(
+            "/api/v1/tenants/{tenant_id}/kotha-ko/live",
+            get(kotha::live),
+        )
         .route("/api/v1/tenants/{tenant_id}/voice", get(voice::status))
         .route(
             "/api/v1/tenants/{tenant_id}/voice/transcribe",

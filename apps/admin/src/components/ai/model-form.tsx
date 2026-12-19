@@ -28,6 +28,20 @@ const VOICES = [
   "verse",
 ] as const;
 
+/** Voices of Azure OpenAI's realtime (live voice) models. */
+const LIVE_VOICES = [
+  "alloy",
+  "ash",
+  "ballad",
+  "cedar",
+  "coral",
+  "echo",
+  "marin",
+  "sage",
+  "shimmer",
+  "verse",
+] as const;
+
 /** Add a provider's deployment as a model, or change a model's settings. */
 export function ModelForm({
   model,
@@ -48,9 +62,10 @@ export function ModelForm({
   const listening = kind === "speech_to_text";
   const speaking = kind === "text_to_speech";
   const picture = kind === "image";
+  const live = kind === "realtime";
   const speech = listening || speaking;
   // Only chat models write replies: output price, length and fallback.
-  const chat = !embedding && !speech && !picture;
+  const chat = !embedding && !speech && !picture && !live;
   const p = model ? `model-${model.id}` : "model-new";
   const fallbacks = models.filter((m) => m.kind === "chat" && m.id !== model?.id);
   // Listening and speaking work on either kind of resource; the rest on Azure OpenAI.
@@ -72,13 +87,15 @@ export function ModelForm({
             ? { deployment: "bn-IN", name: "Bangla listening", price: "277.78" }
             : picture
               ? { deployment: "gpt-image-1", name: "Pictures (GPT Image 1)", price: "40" }
-              : embedding
-                ? {
-                    deployment: "text-embedding-3-small",
-                    name: "Text embedding 3 small",
-                    price: "0.02",
-                  }
-                : { deployment: "gpt-5-mini", name: "GPT-5 mini", price: "0.25" };
+              : live
+                ? { deployment: "gpt-realtime", name: "Live voice (GPT Realtime)", price: "4" }
+                : embedding
+                  ? {
+                      deployment: "text-embedding-3-small",
+                      name: "Text embedding 3 small",
+                      price: "0.02",
+                    }
+                  : { deployment: "gpt-5-mini", name: "GPT-5 mini", price: "0.25" };
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -91,13 +108,15 @@ export function ModelForm({
       is_default: data.get(`${p}-default`) === "on",
       input_price: formString(data, `${p}-input`),
       // Embedding and speech models only have one price.
-      output_price: chat ? formString(data, `${p}-output`) : "0",
+      output_price: chat || live ? formString(data, `${p}-output`) : "0",
       max_output_tokens: chat
         ? Number(formString(data, `${p}-max`)) || 0
         : (model?.max_output_tokens ?? 4000),
       sort_order: Number(formString(data, `${p}-sort`)) || 0,
       fallback_model_id: chat ? formString(data, `${p}-fallback`) || null : null,
-      voice: speaking && openAi ? formString(data, `${p}-voice`) || null : null,
+      voice: (speaking && openAi) || live ? formString(data, `${p}-voice`) || null : null,
+      audio_input_price: live ? formString(data, `${p}-audio-input`) : null,
+      audio_output_price: live ? formString(data, `${p}-audio-output`) : null,
     };
     const ok = await form.submit(() =>
       model
@@ -135,6 +154,7 @@ export function ModelForm({
             <option value="speech_to_text">{t("kindListen")}</option>
             <option value="text_to_speech">{t("kindSpeak")}</option>
             <option value="image">{t("kindImage")}</option>
+            <option value="realtime">{t("kindLive")}</option>
           </SelectField>
           <SelectField
             key={`provider-${speech ? "speech" : "openai"}`}
@@ -166,9 +186,11 @@ export function ModelForm({
                       ? t("deploymentHintListen")
                       : picture
                         ? t("deploymentHintImage")
-                        : embedding
-                          ? t("deploymentHintEmbedding")
-                          : t("deploymentHint")
+                        : live
+                          ? t("deploymentHintLive")
+                          : embedding
+                            ? t("deploymentHintEmbedding")
+                            : t("deploymentHint")
             }
             defaultValue={defaults.deployment}
             autoComplete="off"
@@ -188,6 +210,21 @@ export function ModelForm({
           error={form.fieldError("voice")}
         >
           {VOICES.map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </SelectField>
+      ) : null}
+      {live ? (
+        <SelectField
+          id={`${p}-voice`}
+          label={t("voice")}
+          hint={t("voiceHintLive")}
+          defaultValue={model?.voice ?? "marin"}
+          error={form.fieldError("voice")}
+        >
+          {LIVE_VOICES.map((v) => (
             <option key={v} value={v}>
               {v}
             </option>
@@ -233,17 +270,40 @@ export function ModelForm({
           required
           error={form.fieldError("input_price")}
         />
-        {!chat ? null : (
+        {!chat && !live ? null : (
           <TextField
+            key={`output-${kind}`}
             id={`${p}-output`}
             inputMode="decimal"
             label={t("outputPrice")}
             hint={t("priceHint")}
-            defaultValue={model?.output_price ?? "2"}
+            defaultValue={model?.output_price ?? (live ? "16" : "2")}
             required
             error={form.fieldError("output_price")}
           />
         )}
+        {live ? (
+          <>
+            <TextField
+              id={`${p}-audio-input`}
+              inputMode="decimal"
+              label={t("audioInputPrice")}
+              hint={t("audioPriceHint")}
+              defaultValue={model?.audio_input_price ?? "32"}
+              required
+              error={form.fieldError("audio_input_price")}
+            />
+            <TextField
+              id={`${p}-audio-output`}
+              inputMode="decimal"
+              label={t("audioOutputPrice")}
+              hint={t("audioPriceHint")}
+              defaultValue={model?.audio_output_price ?? "64"}
+              required
+              error={form.fieldError("audio_output_price")}
+            />
+          </>
+        ) : null}
       </div>
       <p className="text-text-muted text-sm">{t("priceNote")}</p>
       <div className="grid gap-4 sm:grid-cols-2">

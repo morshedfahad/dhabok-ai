@@ -12,10 +12,14 @@ export interface KothaStatus {
     listen: KothaModel[];
     speak: KothaModel[];
     image: KothaModel[];
+    live?: KothaModel[];
   };
   listen: boolean;
   speak: boolean;
   pictures: boolean;
+  /** Live, hands-free conversation works. */
+  live?: boolean;
+  live_max_seconds?: number;
   can_start_goals: boolean;
   markets: string[];
   max_seconds: number;
@@ -54,6 +58,8 @@ export interface KothaSettings {
   listen: string;
   speak: string;
   image: string;
+  /** The live (realtime) model. */
+  live?: string;
   readAloud: boolean;
 }
 

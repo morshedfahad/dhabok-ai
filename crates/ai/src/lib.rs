@@ -13,6 +13,7 @@ pub mod browser;
 pub mod endpoint;
 pub mod google;
 pub mod media;
+pub mod realtime;
 pub mod speech;
 pub mod tools;
 pub mod usage;

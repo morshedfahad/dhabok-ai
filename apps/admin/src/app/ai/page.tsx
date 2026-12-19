@@ -152,6 +152,10 @@ export default async function AiPage() {
                         </Badge>
                       ) : m.kind === "image" ? (
                         <Badge tone="plain">{t("kindImage")}</Badge>
+                      ) : m.kind === "realtime" ? (
+                        <Badge tone="plain">
+                          {m.voice ? `${t("kindLive")} · ${m.voice}` : t("kindLive")}
+                        </Badge>
                       ) : null}
                       {m.is_default ? <Badge tone="plain">{t("defaultBadge")}</Badge> : null}
                       <Badge tone={m.enabled && m.provider_enabled ? "ok" : "off"}>
@@ -174,7 +178,14 @@ export default async function AiPage() {
                             ? t("priceLineSpeak", { input: m.input_price })
                             : m.kind === "image"
                               ? t("priceLineImage", { input: m.input_price })
-                              : t("priceLine", { input: m.input_price, output: m.output_price })}
+                              : m.kind === "realtime"
+                                ? t("priceLineLive", {
+                                    input: m.input_price,
+                                    output: m.output_price,
+                                    audioIn: m.audio_input_price ?? "0",
+                                    audioOut: m.audio_output_price ?? "0",
+                                  })
+                                : t("priceLine", { input: m.input_price, output: m.output_price })}
                     </dd>
                     {m.kind !== "chat" ? null : (
                       <>

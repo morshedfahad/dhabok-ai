@@ -39,6 +39,7 @@ import {
 } from "@/lib/kotha";
 import { MAX_SECONDS, audioOutput, fetchSpeech, play, toWav, voiceErrorKey } from "@/lib/voice";
 
+import { LiveTalk } from "./live";
 import { save, useStored } from "./store";
 
 type Mode = "idle" | "listening" | "thinking" | "speaking";
@@ -91,6 +92,7 @@ export function Kotha({
     listen: pickModel(status.models.listen, saved.listen),
     speak: pickModel(status.models.speak, saved.speak),
     image: pickModel(status.models.image, saved.image),
+    live: pickModel(status.models.live ?? [], saved.live ?? ""),
   };
   const [mode, setMode] = useState<Mode>("idle");
   const [talkMode, setTalkMode] = useState(false);
@@ -101,6 +103,7 @@ export function Kotha({
   const [pictures, setPictures] = useState<Record<string, string[]>>({});
   const [level, setLevel] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
+  const [liveOn, setLiveOn] = useState(false);
   const stopListening = useRef<(() => void) | null>(null);
   const stopSpeaking = useRef<(() => void) | null>(null);
   const talkRef = useRef(false);
@@ -341,6 +344,23 @@ export function Kotha({
     }
   }
 
+  /** A turn of a live conversation. */
+  function liveTurn(role: "user" | "assistant", text: string, actions: KothaAction[]) {
+    const turn: Turn = {
+      id: newId(),
+      role,
+      text: text || (actions.length ? "…" : ""),
+      ...(actions.length ? { actions } : {}),
+    };
+    if (!turn.text) return;
+    const drawn = actions.flatMap((a) => {
+      const url = a.image ? blobUrl(a.image) : null;
+      return url ? [url] : [];
+    });
+    if (drawn.length) setPictures((p) => ({ ...p, [turn.id]: drawn }));
+    keep([...turnsRef.current, turn]);
+  }
+
   function clear() {
     keep([]);
     setPictures({});
@@ -364,7 +384,7 @@ export function Kotha({
         <button
           type="button"
           onClick={onMic}
-          disabled={busy || !status.listen}
+          disabled={busy || liveOn || !status.listen}
           aria-label={
             mode === "listening"
               ? t("stopMic")
@@ -402,7 +422,26 @@ export function Kotha({
         <p aria-live="polite" className="text-center font-medium">
           {modeText}
         </p>
-        {status.listen ? (
+        {status.live ? (
+          <LiveTalk
+            tenantId={tenantId}
+            language={settings.language}
+            model={settings.live ?? ""}
+            picture={settings.image}
+            maxSeconds={status.live_max_seconds ?? 900}
+            onTurn={liveTurn}
+            onActive={(on) => {
+              setLiveOn(on);
+              if (on) {
+                talkRef.current = false;
+                setTalkMode(false);
+                stopListening.current?.();
+                stopSpeaking.current?.();
+              }
+            }}
+          />
+        ) : null}
+        {liveOn ? null : status.listen ? (
           <button
             type="button"
             onClick={toggleTalk}
@@ -638,14 +677,14 @@ function Settings({
   const select =
     "rounded-ui border-border bg-surface focus-visible:outline-primary min-h-11 w-full border px-3 text-base";
   const models = (
-    key: "chat" | "listen" | "speak" | "image",
+    key: "chat" | "listen" | "speak" | "image" | "live",
     list: KothaStatus["models"]["chat"],
   ) =>
     list.length === 0 ? null : (
       <label className="flex flex-col gap-1 text-sm font-medium">
         {t(`model.${key}`)}
         <select
-          value={settings[key]}
+          value={settings[key] ?? ""}
           onChange={(e) => change({ [key]: e.target.value })}
           className={select}
         >
@@ -676,6 +715,7 @@ function Settings({
       {models("listen", status.models.listen)}
       {models("speak", status.models.speak)}
       {models("image", status.models.image)}
+      {models("live", status.models.live ?? [])}
       {status.speak ? (
         <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
           <input

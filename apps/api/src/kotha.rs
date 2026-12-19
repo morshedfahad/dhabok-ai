@@ -296,7 +296,7 @@ fn refused(e: &tenancy::error::TenancyError) -> Value {
 
 /// Runs one action; returns what the model is told, and adds anything to
 /// show to `actions`.
-async fn run_action(
+pub(crate) async fn run_action(
     asker: &Asker<'_>,
     name: &str,
     args: &Value,

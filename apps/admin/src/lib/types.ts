@@ -233,8 +233,11 @@ export interface ModelView {
   kind: string;
   /** Answers instead when this model is busy or unreachable. */
   fallback_model_id: string | null;
-  /** Speaking models on Azure OpenAI: the voice. */
+  /** Speaking models on Azure OpenAI and realtime models: the voice. */
   voice?: string | null;
+  /** Realtime models: US dollars per million audio tokens heard and spoken. */
+  audio_input_price?: string;
+  audio_output_price?: string;
   usage: {
     calls: number;
     errors: number;

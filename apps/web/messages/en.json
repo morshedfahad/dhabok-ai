@@ -1715,7 +1715,8 @@
       "chat": "Thinking model",
       "listen": "Listening model",
       "speak": "Voice",
-      "image": "Picture model"
+      "image": "Picture model",
+      "live": "Live voice model"
     },
     "readAloud": "Read answers aloud",
     "settingsNote": "Your choices are kept in this browser. Staff choose which models are offered.",
@@ -1731,7 +1732,34 @@
       "voice": "The voice service didn't work. The answer is written below."
     },
     "actionSocial": "Post drafted for your approval",
-    "openSocial": "Open Social media to approve it"
+    "openSocial": "Open Social media to approve it",
+    "live": {
+      "start": "Talk live",
+      "state": {
+        "connecting": "Connecting…",
+        "listening": "Listening — just talk",
+        "hearing": "Hearing you…",
+        "thinking": "Thinking…",
+        "speaking": "Speaking — talk any time to interrupt"
+      },
+      "left": "{time} left",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "end": {
+        "stopped": "Live conversation ended.",
+        "time_up": "Time's up: a live conversation lasts at most 15 minutes. Start again to continue.",
+        "idle": "Ended because it was quiet for two minutes.",
+        "no_credits": "Ended: your organization has no credits left.",
+        "key_rejected": "Live voice isn't working right now (the model's key was refused). Tell your Dhabok staff.",
+        "deployment_not_found": "Live voice isn't set up correctly. Tell your Dhabok staff.",
+        "rate_limited": "Live voice is busy. Try again in a minute.",
+        "couldNotStart": "Couldn't start. You may already be talking live in another tab, have no credits left, or have started too many times; try again in a moment.",
+        "mic": "Allow the microphone to talk live.",
+        "unsupported": "This browser can't talk live. Try a recent Chrome, Edge, Firefox or Safari.",
+        "failed": "The live conversation stopped unexpectedly. Start again to continue."
+      },
+      "hangUp": "End"
+    }
   },
   "social": {
     "title": "Social media",

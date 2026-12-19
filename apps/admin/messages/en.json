@@ -374,7 +374,14 @@
     "deploymentHintSpeakOpenAi": "The deployment name in your Azure OpenAI resource, e.g. gpt-4o-mini-tts.",
     "deploymentHintListenOpenAi": "The deployment name in your Azure OpenAI resource, e.g. gpt-4o-mini-transcribe or whisper. It hears Bangla and English by itself.",
     "deploymentHintImage": "The deployment name in your Azure OpenAI resource, e.g. gpt-image-1.",
-    "listenPriceHintOpenAi": "Azure's price per minute × 16,667. US$0.003 a minute is 50."
+    "listenPriceHintOpenAi": "Azure's price per minute × 16,667. US$0.003 a minute is 50.",
+    "kindLive": "Live voice (realtime)",
+    "deploymentHintLive": "The realtime deployment's name in Azure, e.g. gpt-realtime or gpt-realtime-mini. Kotha ko uses it for hands-free live conversations. Add a listening model on the same resource to also show what people say.",
+    "voiceHintLive": "The voice it talks with. marin and cedar sound the most natural.",
+    "audioInputPrice": "Audio input price",
+    "audioOutputPrice": "Audio output price",
+    "audioPriceHint": "US dollars per million audio tokens (gpt-realtime: 32 in, 64 out; gpt-realtime-mini: 10 in, 20 out). The text prices above are for instructions, actions and pictures.",
+    "priceLineLive": "Text ${input} in / ${output} out · audio ${audioIn} in / ${audioOut} out per million tokens"
   },
   "agentTemplates": {
     "title": "Agent templates",
@@ -938,6 +945,12 @@
     "app_secret": {
       "invalid": "Paste the app secret exactly, without spaces.",
       "required": "Enter the app secret the first time you save."
+    },
+    "audio_input_price": {
+      "invalid": "Enter a price like 2 or 2.00 (up to 6 decimals)."
+    },
+    "audio_output_price": {
+      "invalid": "Enter a price like 2 or 2.00 (up to 6 decimals)."
     }
   },
   "credits": {
