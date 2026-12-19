@@ -253,6 +253,8 @@ async fn answer(
                 http: &auth.ai_http,
                 google: &auth.google,
                 browser: auth.browser.as_ref(),
+                storage: Some(auth.storage.as_ref()),
+                store_test_base: auth.store_test_base.as_deref(),
                 actor,
                 tenant_id,
             };

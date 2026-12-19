@@ -7,6 +7,8 @@
 //! - `my_goals`, `waiting_for_me`: what is going on and what needs them.
 //! - `share_price`, `set_price_alert`: the Markets module (no real orders).
 //! - `make_picture`: draws with the chosen picture model.
+//! - `find_products`, `add_product`: dropshipping, when a supplier is
+//!   connected and the person manages the shop.
 //! - `open_page`: takes them to a page of the site.
 //!
 //! At most [`MAX_ROUNDS`] model calls per message; each is charged.
@@ -85,6 +87,9 @@ pub struct Asker<'a> {
     pub picture_model: Option<Uuid>,
     /// Social media accounts the person may draft posts for.
     pub social: Vec<SocialTarget>,
+    /// A dropshipping supplier is connected and the person manages the
+    /// shop.
+    pub dropship: bool,
     /// `bn`, `en`, or `None` to answer in the person's language.
     pub language: Option<&'static str>,
 }
@@ -172,6 +177,23 @@ pub fn tools(asker: &Asker<'_>) -> Vec<ai::ToolSpec> {
             }, "required": ["text"] }),
         ));
     }
+    if asker.dropship {
+        out.push(spec(
+            "find_products",
+            "Search the organization's dropshipping supplier (CJ Dropshipping) for products to sell: names, cost in US dollars, stock and the shop price before shipping in taka.",
+            json!({ "type": "object", "properties": {
+                "words": { "type": "string", "description": "What to look for, in English, e.g. phone holder." }
+            }, "required": ["words"] }),
+        ));
+        out.push(spec(
+            "add_product",
+            "Put a product from find_products in the organization's shop, with the cheapest shipping and its price rule (or the price the person gave). Only when the person asks to add it.",
+            json!({ "type": "object", "properties": {
+                "product_id": { "type": "string", "description": "The id from find_products." },
+                "price": { "type": "string", "description": "Optional: the shop price in taka the person asked for." }
+            }, "required": ["product_id"] }),
+        ));
+    }
     out.push(spec(
         "open_page",
         "Open a page of the site for the person.",
@@ -192,6 +214,8 @@ const PAGES: &[(&str, &str)] = &[
     ("workflows", "/workflows"),
     ("markets", "/markets"),
     ("social", "/social"),
+    ("shop", "/shop"),
+    ("dropshipping", "/shop?tab=dropship"),
     ("files", "/artifacts"),
     ("members", "/members"),
     ("credits", "/credits"),
@@ -510,6 +534,40 @@ pub(crate) async fn run_action(
                 return json!({ "ok": false, "error": "one post per message" });
             }
             draft_social_post(asker, args, actions, &base).await
+        }
+        "find_products" | "add_product" if asker.dropship => {
+            let tool = crate::dropship::AgentTool {
+                env: crate::dropship::DropEnv {
+                    pool: &auth.pool,
+                    secrets: &auth.secrets,
+                    test_base: auth.store_test_base.as_deref(),
+                },
+                storage: Some(auth.storage.as_ref()),
+                actor: asker.actor,
+                tenant_id: asker.tenant_id,
+            };
+            let (kind, arguments) = if name == "find_products" {
+                ("supplier_search", json!({ "words": arg(args, "words") }))
+            } else {
+                (
+                    "supplier_add",
+                    json!({ "supplier_product_id": arg(args, "product_id"), "price": arg(args, "price") }),
+                )
+            };
+            let out = crate::dropship::agent_tool(tool, kind, &arguments.to_string()).await;
+            if out.error.is_some() {
+                return json!({ "ok": false, "error": out.text });
+            }
+            let result: Value = serde_json::from_str(&out.text).unwrap_or(Value::Null);
+            if name == "add_product" {
+                actions.push(KothaAction {
+                    kind: "page".to_owned(),
+                    title: cut(result["name"].as_str().unwrap_or("shop"), 140),
+                    href: Some(format!("{base}/shop?tab=products")),
+                    image: None,
+                });
+            }
+            json!({ "ok": true, "result": result })
         }
         "open_page" => {
             let page = arg(args, "page");

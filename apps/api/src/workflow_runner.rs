@@ -203,6 +203,8 @@ pub(crate) async fn agent_answer(
         http,
         google: &env.google,
         browser: env.browser.as_ref(),
+        storage: None,
+        store_test_base: None,
         actor: call.actor,
         tenant_id: call.tenant_id,
     };

@@ -10,10 +10,15 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tenancy::dropship::{self as store, Checked, ForwardPlan, SupplierAccess, Tracking};
+use tenancy::dropship::{self as store, Checked, ForwardPlan, Imported, SupplierAccess, Tracking};
+use tenancy::error::TenancyError;
+use tenancy::shop::{self as shop_store, ProductView, from_minor};
 use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
 
 const BASE: &str = "https://developers.cjdropshipping.com/api2.0/v1";
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -584,7 +589,6 @@ macro_rules! with_token {
         out
     }};
 }
-pub(crate) use with_token;
 
 /// Whether a picture address is one of CJ's (or local, in tests).
 #[must_use]
@@ -668,6 +672,289 @@ pub async fn check_pass(env: DropEnv<'_>) -> usize {
         }
     }
     due.len()
+}
+
+/// Why searching or adding failed: the organization's rules, or the
+/// supplier (a short code).
+#[derive(Debug)]
+pub enum Fail {
+    Tenancy(TenancyError),
+    Supplier(&'static str),
+}
+
+impl From<TenancyError> for Fail {
+    fn from(e: TenancyError) -> Self {
+        Self::Tenancy(e)
+    }
+}
+
+impl Fail {
+    /// A short code for a model or a log.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Supplier(c) | Self::Tenancy(TenancyError::Conflict(c)) => c,
+            Self::Tenancy(TenancyError::NotFound) => "not_found",
+            Self::Tenancy(TenancyError::Forbidden) => "forbidden",
+            Self::Tenancy(TenancyError::ModuleNotEnabled(_)) => "module_not_enabled",
+            Self::Tenancy(TenancyError::Validation(_)) => "invalid",
+            Self::Tenancy(_) => "unavailable",
+        }
+    }
+
+    /// What a model is told about it.
+    #[must_use]
+    pub fn explain(&self) -> &'static str {
+        match self.code() {
+            "not_found" => {
+                "the organization hasn't connected a dropshipping supplier, or that product doesn't exist"
+            }
+            "forbidden" => "the person this runs for may not manage the shop",
+            "module_not_enabled" => "the Shop module isn't switched on for this organization",
+            "already_added" => "that product is already in the shop",
+            "supplier_off" => "the supplier is switched off",
+            "no_shipping" => "the supplier can't ship that product to the buyers' country",
+            "credentials_rejected" => "the supplier refused the organization's API key",
+            "rate_limited" => "the supplier asked to slow down; try again later",
+            "invalid" => "the input wasn't valid",
+            _ => "the supplier couldn't be reached or answered with an error",
+        }
+    }
+}
+
+/// A product found at the supplier.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SupplierProduct {
+    pub id: String,
+    pub name: String,
+    pub sku: String,
+    /// Show it through `…/suppliers/{provider}/picture?url=`.
+    pub image_url: Option<String>,
+    /// US dollars, e.g. `"2.10"`.
+    pub cost: Option<String>,
+    pub stock: Option<i64>,
+    /// Taka, before shipping (added when it's put in the shop).
+    pub price_before_shipping: Option<String>,
+}
+
+/// A page of search results.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SupplierSearch {
+    pub products: Vec<SupplierProduct>,
+    pub page: u32,
+    pub pages: u32,
+}
+
+/// Searches the organization's supplier as `actor` (needs `shop.manage`).
+///
+/// # Errors
+/// [`Fail`].
+pub async fn search_products(
+    env: DropEnv<'_>,
+    actor: Uuid,
+    tenant_id: Uuid,
+    provider: &str,
+    words: &str,
+    page: u32,
+) -> Result<SupplierSearch, Fail> {
+    let words = words.trim();
+    if !(2..=100).contains(&words.chars().count()) {
+        return Err(TenancyError::field("q", "invalid").into());
+    }
+    let page = page.clamp(1, 1000);
+    let access = store::supplier(env.pool, actor, tenant_id, provider).await?;
+    let cj = Cj::new(env.test_base).map_err(Fail::Supplier)?;
+    let (found, pages) =
+        with_token!(env, &cj, &access, |t| cj.search(&t, words, page)).map_err(Fail::Supplier)?;
+    Ok(SupplierSearch {
+        products: found
+            .into_iter()
+            .map(|f| SupplierProduct {
+                price_before_shipping: f.cost_cents.map(|c| from_minor(access.price(c, 0))),
+                cost: f.cost_cents.map(store::dollars),
+                id: f.id,
+                name: f.name,
+                sku: f.sku,
+                image_url: f.image,
+                stock: f.stock,
+            })
+            .collect(),
+        page,
+        pages,
+    })
+}
+
+/// Where a product's picture is kept, when there is storage.
+pub type Storage<'a> = Option<&'a dyn infrastructure::storage::ObjectStore>;
+
+/// Puts a supplier's product in the shop as `actor` (needs `shop.manage`):
+/// the variant asked for (or the first), the cheapest shipping to the
+/// buyers' country, the price given or the price rule, and its picture
+/// when there is storage.
+///
+/// # Errors
+/// [`Fail`].
+#[allow(clippy::too_many_arguments)]
+pub async fn import_product(
+    env: DropEnv<'_>,
+    storage: Storage<'_>,
+    actor: Uuid,
+    tenant_id: Uuid,
+    provider: &str,
+    supplier_product_id: &str,
+    supplier_variant_id: Option<&str>,
+    price: Option<i64>,
+    meta: &tenancy::RequestMeta,
+) -> Result<ProductView, Fail> {
+    let pid = supplier_product_id.trim();
+    if pid.is_empty() || pid.len() > 100 {
+        return Err(TenancyError::field("supplier_product_id", "invalid").into());
+    }
+    let access = store::supplier(env.pool, actor, tenant_id, provider).await?;
+    if !access.enabled {
+        return Err(TenancyError::Conflict("supplier_off").into());
+    }
+    let cj = Cj::new(env.test_base).map_err(Fail::Supplier)?;
+    let detail = with_token!(env, &cj, &access, |t| cj.product(&t, pid))
+        .map_err(Fail::Supplier)?
+        .ok_or(TenancyError::NotFound)?;
+    let variant = match supplier_variant_id.map(str::trim).filter(|v| !v.is_empty()) {
+        Some(v) => detail.variants.iter().find(|x| x.id == v),
+        None => detail.variants.first(),
+    }
+    .ok_or_else(|| TenancyError::field("supplier_variant_id", "invalid"))?
+    .clone();
+    let freight = with_token!(env, &cj, &access, |t| cj.freight(
+        &t,
+        SHIP_FROM,
+        &access.ship_to,
+        &variant.id
+    ))
+    .map_err(Fail::Supplier)?;
+    let item = Imported {
+        supplier_product_id: detail.id.clone(),
+        supplier_variant_id: variant.id.clone(),
+        name: detail.name.clone(),
+        description: detail.description.clone(),
+        variant_name: variant.name.clone(),
+        cost_cents: variant.cost_cents,
+        shipping_cents: freight.cents,
+        ship_from: SHIP_FROM.to_owned(),
+        logistic_name: freight.name,
+        shipping_days: freight.days,
+        supplier_stock: variant.stock,
+    };
+    let price = price.unwrap_or_else(|| access.price(item.cost_cents, item.shipping_cents));
+    let mut view = store::import(env.pool, actor, tenant_id, provider, &item, price, meta).await?;
+    // The picture is a nice-to-have: the product stays without it.
+    if let (Some(storage), Some(address)) = (storage, variant.image.or(detail.image)) {
+        match save_picture(env, storage, actor, tenant_id, view.id, &address).await {
+            Ok(()) => view.has_image = true,
+            Err(code) => tracing::info!(code, "a supplier picture wasn't saved"),
+        }
+    }
+    Ok(view)
+}
+
+async fn save_picture(
+    env: DropEnv<'_>,
+    storage: &dyn infrastructure::storage::ObjectStore,
+    actor: Uuid,
+    tenant_id: Uuid,
+    product_id: Uuid,
+    address: &str,
+) -> Result<(), &'static str> {
+    let (bytes, kind) = fetch_picture(address, env.test_base.is_some()).await?;
+    let key = crate::routes::shop::image_key(tenant_id, Uuid::now_v7()).map_err(|_| "storage")?;
+    storage
+        .put(&key, bytes, kind)
+        .await
+        .map_err(|_| "storage")?;
+    match shop_store::set_image(env.pool, actor, tenant_id, product_id, (key.as_str(), kind)).await
+    {
+        Ok(old) => {
+            if let Some(old) = old.and_then(|k| crate::routes::shop::stored_key(tenant_id, &k)) {
+                let _ = storage.delete(&old).await;
+            }
+            Ok(())
+        }
+        Err(_) => {
+            let _ = storage.delete(&key).await;
+            Err("storage")
+        }
+    }
+}
+
+/// What an agent's supplier tool needs.
+#[derive(Clone, Copy)]
+pub struct AgentTool<'a> {
+    pub env: DropEnv<'a>,
+    pub storage: Storage<'a>,
+    pub actor: Uuid,
+    pub tenant_id: Uuid,
+}
+
+/// Runs an agent's `supplier_search` or `supplier_add` tool with the
+/// model's arguments (JSON), as the person the work runs for.
+pub async fn agent_tool(t: AgentTool<'_>, kind: &str, arguments: &str) -> ai::tools::CallOutcome {
+    let started = std::time::Instant::now();
+    let args: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
+    let arg = |k: &str| args[k].as_str().unwrap_or_default().trim().to_owned();
+    let result: Result<Value, Fail> = match kind {
+        "supplier_search" => search_products(t.env, t.actor, t.tenant_id, "cj", &arg("words"), 1)
+            .await
+            .map(|found| {
+                json!({ "products": found.products.iter().take(10).map(|p| json!({
+                    "id": p.id, "name": p.name, "cost_usd": p.cost, "stock": p.stock,
+                    "price_before_shipping_taka": p.price_before_shipping,
+                })).collect::<Vec<_>>() })
+            }),
+        "supplier_add" => {
+            let price = Some(arg("price"))
+                .filter(|p| !p.is_empty())
+                .map(|p| shop_store::to_minor(&p, false));
+            match price {
+                Some(None) => Err(TenancyError::field("price", "invalid").into()),
+                price => import_product(
+                    t.env,
+                    t.storage,
+                    t.actor,
+                    t.tenant_id,
+                    "cj",
+                    &arg("supplier_product_id"),
+                    None,
+                    price.flatten(),
+                    &tenancy::RequestMeta::default(),
+                )
+                .await
+                .map(|p| {
+                    json!({ "added": true, "name": p.name, "price_taka": p.price, "shown": p.active,
+                            "shipping": p.supply.map(|s| json!({ "cost_usd": s.cost, "shipping_usd": s.shipping, "days": s.shipping_days })) })
+                }),
+            }
+        }
+        _ => Err(Fail::Supplier("unknown_tool")),
+    };
+    let latency_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+    match result {
+        Ok(v) => {
+            let text = v.to_string();
+            ai::tools::CallOutcome {
+                response_bytes: u32::try_from(text.len()).unwrap_or(u32::MAX),
+                text,
+                error: None,
+                http_status: None,
+                latency_ms,
+            }
+        }
+        Err(f) => ai::tools::CallOutcome {
+            text: format!("The tool failed: {}.", f.explain()),
+            error: Some(f.code()),
+            http_status: None,
+            latency_ms,
+            response_bytes: 0,
+        },
+    }
 }
 
 /// Sends an order to the supplier (after [`store::start_forward`]) and

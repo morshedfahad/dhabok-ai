@@ -73,6 +73,9 @@ pub(crate) struct Situation {
     pub workspaces: Vec<Uuid>,
     pub markets: Vec<String>,
     pub social: Vec<crate::kotha::SocialTarget>,
+    /// A dropshipping supplier is connected and the person manages the
+    /// shop.
+    pub dropship: bool,
 }
 
 pub(crate) async fn situation(
@@ -109,12 +112,16 @@ pub(crate) async fn situation(
             .collect(),
         _ => Vec::new(),
     };
+    let dropship = tenancy::dropship::supplier(&auth.pool, actor, tenant_id, "cj")
+        .await
+        .is_ok_and(|s| s.enabled);
     Ok(Situation {
         org_name: org.name,
         goal_workspace,
         workspaces: all.iter().map(|w| w.id).collect(),
         markets,
         social,
+        dropship,
     })
 }
 
@@ -229,6 +236,7 @@ pub async fn message(
         workspaces: here.workspaces.clone(),
         markets: here.markets.clone(),
         social: here.social.clone(),
+        dropship: here.dropship,
         picture_model,
         language: crate::routes::voice::asked_language(body.language.as_deref()),
     };
@@ -352,6 +360,7 @@ pub async fn live(
                 workspaces: here.workspaces.clone(),
                 markets: here.markets.clone(),
                 social: here.social.clone(),
+                dropship: here.dropship,
                 picture_model,
                 language,
             };
