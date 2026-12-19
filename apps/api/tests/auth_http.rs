@@ -7950,7 +7950,7 @@ async fn departments_build_teams_and_org_charts() {
         .await;
     assert_eq!(s, StatusCode::OK, "{list}");
     let seeded = list.as_array().map_or(0, Vec::len);
-    assert_eq!(seeded, 9, "{list}");
+    assert_eq!(seeded, 10, "{list}");
     let marketing = list
         .as_array()
         .and_then(|l| l.iter().find(|t| t["name"]["en"] == "Marketing"))
@@ -13263,6 +13263,49 @@ async fn shop_dropships_from_cj() {
         (json!("shipped"), json!("YT2612345")),
         "{mine}"
     );
+
+    // Agents and Kotha ko use the same supplier, as the person.
+    let (_, _, me_now) = h.send(get("/api/v1/auth/session", &alice)).await;
+    let alice_id: Uuid = me_now["user"]["id"]
+        .as_str()
+        .and_then(|i| i.parse().ok())
+        .unwrap_or_default();
+    let tool = dhabok_api::dropship::AgentTool {
+        env,
+        storage: None,
+        actor: alice_id,
+        tenant_id: tenant.parse().unwrap_or_default(),
+    };
+    let found =
+        dhabok_api::dropship::agent_tool(tool, "supplier_search", r#"{"words":"led strip"}"#).await;
+    assert_eq!(found.error, None, "{}", found.text);
+    assert!(
+        found.text.contains("\"P1\"") && found.text.contains("520.00"),
+        "{}",
+        found.text
+    );
+    let again =
+        dhabok_api::dropship::agent_tool(tool, "supplier_add", r#"{"supplier_product_id":"P1"}"#)
+            .await;
+    assert_eq!(again.error, Some("already_added"), "{}", again.text);
+    let nobody = dhabok_api::dropship::AgentTool {
+        actor: Uuid::nil(),
+        ..tool
+    };
+    let refused =
+        dhabok_api::dropship::agent_tool(nobody, "supplier_search", r#"{"words":"led strip"}"#)
+            .await;
+    assert!(refused.error.is_some(), "no person, no shop rights");
+    let seeded: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM tools WHERE key IN ('supplier_search', 'supplier_add') AND enabled),
+                (SELECT count(*) FROM capabilities WHERE key IN ('commerce.find_products', 'commerce.add_products')
+                    AND tenant_id IS NULL AND cardinality(tool_ids) = 1),
+                (SELECT count(*) FROM department_templates WHERE name->>'en' = 'Dropshipping')",
+    )
+    .fetch_one(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(seeded, (2, 2, 1));
 
     CJ_COST_CENTS.store(300, std::sync::atomic::Ordering::SeqCst);
     CJ_V2_STOCK.store(0, std::sync::atomic::Ordering::SeqCst);

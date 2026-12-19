@@ -554,6 +554,8 @@ async fn answer(auth: &AuthState, prepared: &VisitorPrepared) -> Answered {
         http: &auth.ai_http,
         google: &auth.google,
         browser: None,
+        storage: None,
+        store_test_base: None,
         actor: Uuid::nil(),
         tenant_id: prepared.tenant_id,
     };

@@ -27,6 +27,10 @@ pub struct Context<'a> {
     pub google: &'a ai::google::Endpoints,
     /// The browser worker, when there is one.
     pub browser: Option<&'a ai::browser::BrowserWorker>,
+    /// Where shop pictures are kept, when there is storage (supplier tools).
+    pub storage: crate::dropship::Storage<'a>,
+    /// Tests only: the stand-in supplier's address.
+    pub store_test_base: Option<&'a str>,
     /// Who the answer runs as (nil for scheduled runs without one).
     pub actor: Uuid,
     pub tenant_id: Uuid,
@@ -301,6 +305,22 @@ async fn run_call(
     };
     let outcome = if tool.kind == "http" {
         ai::tools::call(&tool.def, &call.function.arguments, &tools.limits).await
+    } else if tool.kind == "supplier_search" || tool.kind == "supplier_add" {
+        crate::dropship::agent_tool(
+            crate::dropship::AgentTool {
+                env: crate::dropship::DropEnv {
+                    pool: ctx.pool,
+                    secrets: ctx.secrets,
+                    test_base: ctx.store_test_base,
+                },
+                storage: ctx.storage,
+                actor: ctx.actor,
+                tenant_id: ctx.tenant_id,
+            },
+            &tool.kind,
+            &call.function.arguments,
+        )
+        .await
     } else if tool.kind == "browser_read" {
         ai::browser::read(
             ctx.http,

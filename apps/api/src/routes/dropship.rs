@@ -9,18 +9,18 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use platform_core::ErrorCode;
 use serde::{Deserialize, Serialize};
-use tenancy::dropship::{
-    self as store, ForwardInput, Imported, SealedKeys, SupplierInput, SupplierView,
-};
+use tenancy::dropship::{self as store, ForwardInput, SealedKeys, SupplierInput, SupplierView};
 use tenancy::error::TenancyError;
-use tenancy::shop::{self as shop_store, OrderView, ProductView, from_minor, to_minor};
+use tenancy::shop::{self as shop_store, OrderView, ProductView, to_minor};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::auth::{AuthState, ClientMeta, Limit, RequireSession, auth_state, enforce};
-use crate::dropship::{Cj, DropEnv, SHIP_FROM, fetch_picture, with_token};
+use crate::dropship::{
+    Cj, DropEnv, Fail, SupplierSearch, fetch_picture, import_product, search_products,
+};
 use crate::error::ApiError;
-use crate::routes::shop::{filled, image_key, picture_response, seal, stored_key, unavailable};
+use crate::routes::shop::{filled, picture_response, seal, unavailable};
 use crate::state::AppState;
 
 fn provider(p: &str) -> Result<&'static str, ApiError> {
@@ -124,27 +124,11 @@ pub struct SearchQuery {
     pub page: Option<u32>,
 }
 
-/// A product found at the supplier.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
-pub struct SupplierProduct {
-    pub id: String,
-    pub name: String,
-    pub sku: String,
-    /// Show it through `…/suppliers/{provider}/picture?url=`.
-    pub image_url: Option<String>,
-    /// US dollars, e.g. `"2.10"`.
-    pub cost: Option<String>,
-    pub stock: Option<i64>,
-    /// Taka, before shipping (added when it's put in the shop).
-    pub price_before_shipping: Option<String>,
-}
-
-/// A page of search results.
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
-pub struct SupplierSearch {
-    pub products: Vec<SupplierProduct>,
-    pub page: u32,
-    pub pages: u32,
+fn failed(f: Fail) -> ApiError {
+    match f {
+        Fail::Tenancy(e) => e.into(),
+        Fail::Supplier(code) => unavailable(code),
+    }
 }
 
 /// Search the supplier's products. Needs `shop.manage`; `503` with the
@@ -162,32 +146,19 @@ pub async fn search(
 ) -> Result<Json<SupplierSearch>, ApiError> {
     let auth = auth_state(&state)?;
     let provider = provider(&provider_name)?;
-    let words = q.q.trim();
-    if !(2..=100).contains(&words.chars().count()) {
-        return Err(TenancyError::field("q", "invalid").into());
-    }
-    let page = q.page.unwrap_or(1).clamp(1, 1000);
-    let access = store::supplier(&auth.pool, s.user.id, tenant_id, provider).await?;
+    store::supplier(&auth.pool, s.user.id, tenant_id, provider).await?;
     limit(auth, format!("shop-supplier-search:{tenant_id}"), 300).await?;
-    let cj = client(auth)?;
-    let (found, pages) = with_token!(env(auth), &cj, &access, |t| cj.search(&t, words, page))
-        .map_err(unavailable)?;
-    Ok(Json(SupplierSearch {
-        products: found
-            .into_iter()
-            .map(|f| SupplierProduct {
-                price_before_shipping: f.cost_cents.map(|c| from_minor(access.price(c, 0))),
-                cost: f.cost_cents.map(store::dollars),
-                id: f.id,
-                name: f.name,
-                sku: f.sku,
-                image_url: f.image,
-                stock: f.stock,
-            })
-            .collect(),
-        page,
-        pages,
-    }))
+    let found = search_products(
+        env(auth),
+        s.user.id,
+        tenant_id,
+        provider,
+        &q.q,
+        q.page.unwrap_or(1),
+    )
+    .await
+    .map_err(failed)?;
+    Ok(Json(found))
 }
 
 /// A supplier's product to put in the shop.
@@ -222,104 +193,26 @@ pub async fn import(
 ) -> Result<Json<ProductView>, ApiError> {
     let auth = auth_state(&state)?;
     let provider = provider(&provider_name)?;
-    let actor = s.user.id;
-    let pid = body.supplier_product_id.trim();
-    if pid.is_empty() || pid.len() > 100 {
-        return Err(TenancyError::field("supplier_product_id", "invalid").into());
-    }
     let price = match filled(&body.price) {
         Some(p) => Some(to_minor(p, false).ok_or_else(|| TenancyError::field("price", "invalid"))?),
         None => None,
     };
-    let access = store::supplier(&auth.pool, actor, tenant_id, provider).await?;
-    if !access.enabled {
-        return Err(TenancyError::Conflict("supplier_off").into());
-    }
+    store::supplier(&auth.pool, s.user.id, tenant_id, provider).await?;
     limit(auth, format!("shop-supplier-import:{tenant_id}"), 100).await?;
-    let cj = client(auth)?;
-    let detail = with_token!(env(auth), &cj, &access, |t| cj.product(&t, pid))
-        .map_err(unavailable)?
-        .ok_or(TenancyError::NotFound)?;
-    let variant = match filled(&body.supplier_variant_id) {
-        Some(v) => detail.variants.iter().find(|x| x.id == v),
-        None => detail.variants.first(),
-    }
-    .ok_or_else(|| TenancyError::field("supplier_variant_id", "invalid"))?
-    .clone();
-    let freight = with_token!(env(auth), &cj, &access, |t| cj.freight(
-        &t,
-        SHIP_FROM,
-        &access.ship_to,
-        &variant.id
-    ))
-    .map_err(unavailable)?;
-    let item = Imported {
-        supplier_product_id: detail.id.clone(),
-        supplier_variant_id: variant.id.clone(),
-        name: detail.name.clone(),
-        description: detail.description.clone(),
-        variant_name: variant.name.clone(),
-        cost_cents: variant.cost_cents,
-        shipping_cents: freight.cents,
-        ship_from: SHIP_FROM.to_owned(),
-        logistic_name: freight.name,
-        shipping_days: freight.days,
-        supplier_stock: variant.stock,
-    };
-    let price = price.unwrap_or_else(|| access.price(item.cost_cents, item.shipping_cents));
-    let mut view = store::import(
-        &auth.pool,
-        actor,
+    let view = import_product(
+        env(auth),
+        Some(auth.storage.as_ref()),
+        s.user.id,
         tenant_id,
         provider,
-        &item,
+        &body.supplier_product_id,
+        body.supplier_variant_id.as_deref(),
         price,
         &meta.request_meta(),
     )
-    .await?;
-    // The picture is a nice-to-have: the product stays without it.
-    if let Some(address) = variant.image.or(detail.image) {
-        match save_picture(auth, actor, tenant_id, view.id, &address).await {
-            Ok(()) => view.has_image = true,
-            Err(code) => tracing::info!(code, "a supplier picture wasn't saved"),
-        }
-    }
-    Ok(Json(view))
-}
-
-async fn save_picture(
-    auth: &AuthState,
-    actor: Uuid,
-    tenant_id: Uuid,
-    product_id: Uuid,
-    address: &str,
-) -> Result<(), &'static str> {
-    let (bytes, kind) = fetch_picture(address, auth.store_test_base.is_some()).await?;
-    let key = image_key(tenant_id, Uuid::now_v7()).map_err(|_| "storage")?;
-    auth.storage
-        .put(&key, bytes, kind)
-        .await
-        .map_err(|_| "storage")?;
-    match shop_store::set_image(
-        &auth.pool,
-        actor,
-        tenant_id,
-        product_id,
-        (key.as_str(), kind),
-    )
     .await
-    {
-        Ok(old) => {
-            if let Some(old) = old.and_then(|k| stored_key(tenant_id, &k)) {
-                let _ = auth.storage.delete(&old).await;
-            }
-            Ok(())
-        }
-        Err(_) => {
-            let _ = auth.storage.delete(&key).await;
-            Err("storage")
-        }
-    }
+    .map_err(failed)?;
+    Ok(Json(view))
 }
 
 /// Which picture.
