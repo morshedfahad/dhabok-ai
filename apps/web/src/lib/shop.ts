@@ -34,6 +34,69 @@ export interface Product {
   has_image: boolean;
   source: string;
   updated_at: string;
+  supply?: Supply | null;
+}
+
+/** What a dropshipping supplier says about a product. */
+export interface Supply {
+  provider: "cj";
+  supplier_product_id: string;
+  variant_name: string;
+  /** US dollars. */
+  cost: string;
+  shipping: string;
+  logistic_name: string;
+  shipping_days: string;
+  supplier_stock: number | null;
+  checked_at: string;
+  last_error: string | null;
+}
+
+/** A connected dropshipping supplier. */
+export interface Supplier {
+  provider: "cj";
+  usd_rate: string;
+  markup_percent: number;
+  ship_to: string;
+  keep_prices: boolean;
+  enabled: boolean;
+  last_error: string | null;
+  products: number;
+}
+
+/** A product found at the supplier. */
+export interface SupplierProduct {
+  id: string;
+  name: string;
+  sku: string;
+  image_url: string | null;
+  cost: string | null;
+  stock: number | null;
+  price_before_shipping: string | null;
+}
+
+/** Supplier failures the shop page explains (`shop.dropship.errors.*`). */
+export const SUPPLIER_ERRORS = [
+  "credentials_rejected",
+  "unreachable",
+  "rate_limited",
+  "supplier_error",
+  "bad_response",
+  "no_shipping",
+  "already_added",
+  "supplier_off",
+  "gone",
+  "out_of_stock",
+] as const;
+
+/** The words for a supplier failure code. */
+export function supplierError(code: string | null | undefined): string {
+  return (SUPPLIER_ERRORS as readonly string[]).includes(code ?? "") ? (code as string) : "other";
+}
+
+/** `"$3.25"`. */
+export function usd(amount: string): string {
+  return `$${amount}`;
 }
 
 export interface StoreConnection {
@@ -52,6 +115,7 @@ export interface ShopPageData {
   products: Product[];
   new_orders: number;
   connections: StoreConnection[];
+  suppliers: Supplier[];
 }
 
 /** Sync failures the shop page explains (`shop.sync.errors.*`). */
@@ -136,7 +200,7 @@ export interface BuyerOrder {
   created_at: string;
 }
 
-export const SHOP_TABS = ["orders", "products", "settings"] as const;
+export const SHOP_TABS = ["orders", "products", "dropship", "settings"] as const;
 export type ShopTab = (typeof SHOP_TABS)[number];
 
 /** The tab asked for, or orders. */

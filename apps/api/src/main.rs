@@ -325,7 +325,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         markets: markets::Endpoints::live(),
         social: social::Endpoints::live(),
     });
-    let jobs: [(&'static str, Pass); 12] = [
+    let jobs: [(&'static str, Pass); 13] = [
         ("email", email_pass),
         ("alerts", alerts_pass),
         ("retention", retention_pass),
@@ -338,6 +338,7 @@ async fn worker(config: &AppConfig) -> Result<(), String> {
         ("social_sync", social_sync_pass),
         ("inbox_send", inbox_send_pass),
         ("shop_sync", shop_sync_pass),
+        ("supplier_checks", supplier_check_pass),
     ];
     let (stop, stopped) = tokio::sync::watch::channel(false);
     let mut running = tokio::task::JoinSet::new();
@@ -460,6 +461,21 @@ fn shop_sync_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Sen
         };
         match dhabok_api::shop_sync::sync_pass(env).await {
             0 => Duration::from_secs(60),
+            _ => Duration::from_secs(5),
+        }
+    })
+}
+
+/// Checks dropshipped products with their supplier once a day.
+fn supplier_check_pass(s: Arc<Shared>) -> Pin<Box<dyn Future<Output = Duration> + Send>> {
+    Box::pin(async move {
+        let env = dhabok_api::dropship::DropEnv {
+            pool: &s.pool,
+            secrets: &s.secrets,
+            test_base: None,
+        };
+        match dhabok_api::dropship::check_pass(env).await {
+            0 => Duration::from_secs(300),
             _ => Duration::from_secs(5),
         }
     })

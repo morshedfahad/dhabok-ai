@@ -20,6 +20,7 @@ pub mod context;
 pub mod credits;
 pub mod customer_chat;
 pub mod departments;
+pub mod dropship;
 pub mod error;
 pub mod invitations;
 pub mod knowledge;

@@ -9870,6 +9870,371 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/shop/suppliers/{provider}": {
+      "put": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Connect a CJ Dropshipping account (its API key, from CJ's My CJ →\nAuthorization → API) and set how prices are made: taka per US dollar\nand the markup on cost plus shipping. The key is checked with CJ, sealed\nand never returned; leave it empty to keep it. Needs `shop.manage`.",
+        "operationId": "save_supplier",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "`cj`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop/suppliers/{provider}/import": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Put a supplier's product in the shop: name, description, picture and\nthe cheapest shipping to the buyers' country, at the organization's\nprice. Needs `shop.manage`; `409 already_added`; `503` with the reason\n(`no_shipping`, …) when the supplier fails.",
+        "operationId": "import",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop/suppliers/{provider}/picture": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "A supplier's product picture, fetched for the search results (the page\nshows pictures from its own site only). Needs `shop.manage`.",
+        "operationId": "picture",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "url",
+            "in": "path",
+            "description": "A picture address from a search result (CJ's own hosts only).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/shop/suppliers/{provider}/products": {
+      "get": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Search the supplier's products. Needs `shop.manage`; `503` with the\nreason when the supplier fails.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "path",
+            "description": "Words, e.g. `led strip`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "path",
+            "description": "1, 2, …",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierSearch"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/social": {
       "get": {
         "tags": [
@@ -20840,6 +21205,32 @@
           }
         }
       },
+      "ImportRequest": {
+        "type": "object",
+        "description": "A supplier's product to put in the shop.",
+        "required": [
+          "supplier_product_id"
+        ],
+        "properties": {
+          "price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Taka; worked out from cost, shipping, rate and markup when left out."
+          },
+          "supplier_product_id": {
+            "type": "string"
+          },
+          "supplier_variant_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Which variant; the first when left out."
+          }
+        }
+      },
       "Inbox": {
         "type": "object",
         "description": "The inbox: newest first.",
@@ -23765,6 +24156,17 @@
             "format": "int32",
             "description": "`None`: not counted."
           },
+          "supply": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SupplyView",
+                "description": "Sent by a dropshipping supplier: its cost and shipping."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "updated_at": {
             "type": "string",
             "format": "date-time"
@@ -24833,7 +25235,8 @@
           "rights",
           "products",
           "new_orders",
-          "connections"
+          "connections",
+          "suppliers"
         ],
         "properties": {
           "connections": {
@@ -24865,6 +25268,13 @@
                 "type": "null"
               }
             ]
+          },
+          "suppliers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierView"
+            },
+            "description": "Dropshipping suppliers (CJ Dropshipping)."
           }
         }
       },
@@ -25830,6 +26240,223 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "SupplierInput": {
+        "type": "object",
+        "description": "A supplier's settings to save. The API checks the key with the\nsupplier and seals it.",
+        "required": [
+          "usd_rate"
+        ],
+        "properties": {
+          "api_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The supplier's API key. Leave empty to keep the saved one."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "keep_prices": {
+            "type": "boolean"
+          },
+          "markup_percent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ship_to": {
+            "type": "string"
+          },
+          "usd_rate": {
+            "type": "string",
+            "description": "Taka per US dollar, e.g. `\"122.50\"`."
+          }
+        }
+      },
+      "SupplierProduct": {
+        "type": "object",
+        "description": "A product found at the supplier.",
+        "required": [
+          "id",
+          "name",
+          "sku"
+        ],
+        "properties": {
+          "cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "US dollars, e.g. `\"2.10\"`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "image_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Show it through `…/suppliers/{provider}/picture?url=`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "price_before_shipping": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Taka, before shipping (added when it's put in the shop)."
+          },
+          "sku": {
+            "type": "string"
+          },
+          "stock": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "SupplierSearch": {
+        "type": "object",
+        "description": "A page of search results.",
+        "required": [
+          "products",
+          "page",
+          "pages"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "pages": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierProduct"
+            }
+          }
+        }
+      },
+      "SupplierView": {
+        "type": "object",
+        "description": "A connected supplier, as the organization sees it (keys never shown).",
+        "required": [
+          "provider",
+          "usd_rate",
+          "markup_percent",
+          "ship_to",
+          "keep_prices",
+          "enabled",
+          "products"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "keep_prices": {
+            "type": "boolean"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last call to the supplier failed, or `None`."
+          },
+          "markup_percent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "products": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Shop products this supplier sends."
+          },
+          "provider": {
+            "type": "string",
+            "description": "`cj`."
+          },
+          "ship_to": {
+            "type": "string",
+            "description": "Where buyers are, e.g. `BD`."
+          },
+          "usd_rate": {
+            "type": "string",
+            "description": "Taka per US dollar, e.g. `\"122.50\"`."
+          }
+        }
+      },
+      "SupplyView": {
+        "type": "object",
+        "description": "What the supplier says about a shop product.",
+        "required": [
+          "provider",
+          "supplier_product_id",
+          "variant_name",
+          "cost",
+          "shipping",
+          "logistic_name",
+          "shipping_days",
+          "checked_at"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cost": {
+            "type": "string",
+            "description": "US dollars, e.g. `\"3.25\"`."
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`gone` (no longer sold), `out_of_stock`, or another failure code."
+          },
+          "logistic_name": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "description": "`cj`."
+          },
+          "shipping": {
+            "type": "string",
+            "description": "US dollars to ship one to the buyer's country."
+          },
+          "shipping_days": {
+            "type": "string",
+            "description": "Days to arrive, e.g. `\"7-12\"`."
+          },
+          "supplier_product_id": {
+            "type": "string"
+          },
+          "supplier_stock": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`None`: not known."
+          },
+          "variant_name": {
+            "type": "string"
           }
         }
       },

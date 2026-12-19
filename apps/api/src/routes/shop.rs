@@ -40,16 +40,16 @@ pub const IMAGE_MAX: usize = 5 * 1024 * 1024;
 /// The body limit of the picture upload route.
 pub const IMAGE_BODY_MAX: usize = IMAGE_MAX + 1024;
 
-fn unavailable(reason: &str) -> ApiError {
+pub(crate) fn unavailable(reason: &str) -> ApiError {
     ApiError::new(ErrorCode::ServiceUnavailable).with_details(json!({ "reason": reason }))
 }
 
-fn image_key(tenant_id: Uuid, image_id: Uuid) -> Result<ObjectKey, ApiError> {
+pub(crate) fn image_key(tenant_id: Uuid, image_id: Uuid) -> Result<ObjectKey, ApiError> {
     ObjectKey::tenant(tenant_id, "shop-products", image_id).map_err(|e| ApiError::internal(&e))
 }
 
 /// The storage key of a saved picture (its id is the last part).
-fn stored_key(tenant_id: Uuid, key: &str) -> Option<ObjectKey> {
+pub(crate) fn stored_key(tenant_id: Uuid, key: &str) -> Option<ObjectKey> {
     let id = key
         .rsplit('/')
         .next()
@@ -57,7 +57,7 @@ fn stored_key(tenant_id: Uuid, key: &str) -> Option<ObjectKey> {
     ObjectKey::tenant(tenant_id, "shop-products", id).ok()
 }
 
-fn picture_response(bytes: Bytes, content_type: &str, public: bool) -> Response {
+pub(crate) fn picture_response(bytes: Bytes, content_type: &str, public: bool) -> Response {
     let mut res = bytes.into_response();
     let h = res.headers_mut();
     if let Ok(v) = HeaderValue::from_str(content_type) {
@@ -102,11 +102,11 @@ pub async fn page(
     Ok(Json(store::page(&auth.pool, s.user.id, tenant_id).await?))
 }
 
-fn filled(v: &Option<String>) -> Option<&str> {
+pub(crate) fn filled(v: &Option<String>) -> Option<&str> {
     v.as_deref().map(str::trim).filter(|v| !v.is_empty())
 }
 
-fn seal(auth: &AuthState, text: &[u8], context: &str) -> Result<Vec<u8>, ApiError> {
+pub(crate) fn seal(auth: &AuthState, text: &[u8], context: &str) -> Result<Vec<u8>, ApiError> {
     auth.secrets
         .seal(text, context)
         .map_err(|e| ApiError::internal(&e))

@@ -1,4 +1,4 @@
-import { ExternalLink, ImageOff, Package } from "lucide-react";
+import { ExternalLink, ImageOff, Package, Truck } from "lucide-react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
@@ -16,8 +16,17 @@ import {
   StoreLink,
   StoreSync,
 } from "@/components/shop/shop-forms";
+import { SupplierFinder, SupplierSettings } from "@/components/shop/dropship";
 import { apiGet } from "@/lib/server-api";
-import { pickShopTab, SHOP_TABS, type ShopOrder, type ShopPageData, taka } from "@/lib/shop";
+import {
+  pickShopTab,
+  SHOP_TABS,
+  type ShopOrder,
+  type ShopPageData,
+  supplierError,
+  taka,
+  usd,
+} from "@/lib/shop";
 import type { TenantView } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -275,6 +284,24 @@ export default async function ShopOrgPage({
                         {!p.active ? (
                           <p className="text-text-muted text-sm">{t("products.hidden")}</p>
                         ) : null}
+                        {p.supply ? (
+                          <p className="text-text-muted flex items-start gap-1 text-sm">
+                            <Truck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+                            <span>
+                              {t("dropship.supplied", {
+                                cost: usd(p.supply.cost),
+                                shipping: usd(p.supply.shipping),
+                                method: p.supply.logistic_name,
+                                days: p.supply.shipping_days || "?",
+                              })}
+                              {p.supply.last_error ? (
+                                <span className="text-danger block">
+                                  {t(`dropship.errors.${supplierError(p.supply.last_error)}`)}
+                                </span>
+                              ) : null}
+                            </span>
+                          </p>
+                        ) : null}
                         {p.source !== "dhabok" ? (
                           <p className="text-text-muted flex items-center gap-1 text-sm">
                             <Package aria-hidden="true" className="size-4" />
@@ -290,6 +317,32 @@ export default async function ShopOrgPage({
             </ul>
           )}
         </div>
+      ) : null}
+
+      {tab === "dropship" ? (
+        rights.manage ? (
+          <div className="flex flex-col gap-4">
+            <Card className="flex flex-col gap-2">
+              <h2 className="text-lg font-semibold">{t("dropship.title")}</h2>
+              <p className="text-text-muted max-w-prose text-sm">{t("dropship.intro")}</p>
+            </Card>
+            {data.suppliers.some((x) => x.provider === "cj" && x.enabled) ? (
+              <Card>
+                <SupplierFinder tenantId={tenantId} locale={locale} />
+              </Card>
+            ) : (
+              <Alert tone="info">{t("dropship.connectFirst")}</Alert>
+            )}
+            <Card className="max-w-2xl">
+              <SupplierSettings
+                tenantId={tenantId}
+                supplier={data.suppliers.find((x) => x.provider === "cj")}
+              />
+            </Card>
+          </div>
+        ) : (
+          <Alert tone="info">{t("settingsOwnersOnly")}</Alert>
+        )
       ) : null}
 
       {tab === "settings" ? (

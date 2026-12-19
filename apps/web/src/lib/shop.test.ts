@@ -7,10 +7,12 @@ import {
   nextStatuses,
   pickShopTab,
   shopError,
+  supplierError,
   syncError,
   taka,
   toPoisha,
   type PublicProduct,
+  usd,
 } from "./shop";
 
 const product = (id: string, price: string, stock: number | null = null): PublicProduct => ({
@@ -24,6 +26,17 @@ const product = (id: string, price: string, stock: number | null = null): Public
 });
 
 describe("shop helpers", () => {
+  it("explains supplier failures", () => {
+    expect(supplierError("no_shipping")).toBe("no_shipping");
+    expect(supplierError("something_new")).toBe("other");
+    expect(supplierError(null)).toBe("other");
+    expect(usd("3.25")).toBe("$3.25");
+  });
+
+  it("has a dropshipping tab", () => {
+    expect(pickShopTab("dropship")).toBe("dropship");
+  });
+
   it("converts prices exactly", () => {
     expect(toPoisha("120.50")).toBe(12_050);
     expect(toPoisha("120.5")).toBe(12_050);

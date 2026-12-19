@@ -86,7 +86,10 @@ pub fn normalize(provider: &str, raw: &str, allow_local: bool) -> Result<String,
 }
 
 /// A client that reaches only `url`'s host, at addresses checked public.
-async fn pinned(url: &url::Url, allow_local: bool) -> Result<reqwest::Client, &'static str> {
+pub(crate) async fn pinned(
+    url: &url::Url,
+    allow_local: bool,
+) -> Result<reqwest::Client, &'static str> {
     let host = url.host_str().ok_or("invalid_address")?.to_owned();
     let port = url.port_or_known_default().unwrap_or(443);
     let addrs: Vec<SocketAddr> =

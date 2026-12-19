@@ -164,6 +164,8 @@ pub struct ShopPage {
     pub new_orders: i64,
     /// Shopify and WooCommerce stores kept in step.
     pub connections: Vec<ConnectionView>,
+    /// Dropshipping suppliers (CJ Dropshipping).
+    pub suppliers: Vec<crate::dropship::SupplierView>,
 }
 
 /// The Shop page. Needs `shop.read`.
@@ -179,6 +181,7 @@ pub async fn page(pool: &PgPool, actor: Uuid, tenant_id: Uuid) -> Result<ShopPag
             .fetch_one(&mut *tx)
             .await?;
     let connections = connections_in(&mut tx).await?;
+    let suppliers = crate::dropship::suppliers_in(&mut tx).await?;
     tx.commit().await?;
     Ok(ShopPage {
         rights: r,
@@ -186,6 +189,7 @@ pub async fn page(pool: &PgPool, actor: Uuid, tenant_id: Uuid) -> Result<ShopPag
         products,
         new_orders,
         connections,
+        suppliers,
     })
 }
 
@@ -402,10 +406,18 @@ pub struct ProductView {
     pub source: String,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+    /// Sent by a dropshipping supplier: its cost and shipping.
+    pub supply: Option<crate::dropship::SupplyView>,
 }
 
-const PRODUCT_SELECT: &str = "SELECT id, name, description, price_minor, stock, active,
-        image_key IS NOT NULL, source, updated_at FROM shop_products";
+static PRODUCT_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "SELECT p.id, p.name, p.description, p.price_minor, p.stock, p.active,
+            p.image_key IS NOT NULL, p.source, p.updated_at, {}
+       FROM shop_products p LEFT JOIN shop_supplies s ON s.product_id = p.id",
+        crate::dropship::SUPPLY_COLUMNS
+    )
+});
 
 fn product_view(r: &sqlx::postgres::PgRow) -> Result<ProductView, sqlx::Error> {
     Ok(ProductView {
@@ -418,6 +430,7 @@ fn product_view(r: &sqlx::postgres::PgRow) -> Result<ProductView, sqlx::Error> {
         has_image: r.try_get(6)?,
         source: r.try_get(7)?,
         updated_at: r.try_get(8)?,
+        supply: crate::dropship::supply_view(r, 9)?,
     })
 }
 
@@ -425,7 +438,8 @@ async fn products_in(
     tx: &mut Transaction<'static, Postgres>,
 ) -> Result<Vec<ProductView>, TenancyError> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "{PRODUCT_SELECT} ORDER BY active DESC, created_at DESC LIMIT 500"
+        "{} ORDER BY p.active DESC, p.created_at DESC LIMIT 500",
+        *PRODUCT_SELECT
     )))
     .fetch_all(&mut **tx)
     .await?;
@@ -463,7 +477,8 @@ fn check_product(input: &ProductInput) -> Result<(String, i64), TenancyError> {
     Ok((name.to_owned(), price))
 }
 
-async fn manage(
+/// The organization's transaction for someone with `shop.manage`.
+pub(crate) async fn manage_tx(
     pool: &PgPool,
     actor: Uuid,
     tenant_id: Uuid,
@@ -475,12 +490,13 @@ async fn manage(
     Ok(tx)
 }
 
-async fn one_product(
+pub(crate) async fn product_in(
     tx: &mut Transaction<'static, Postgres>,
     id: Uuid,
 ) -> Result<ProductView, TenancyError> {
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "{PRODUCT_SELECT} WHERE id = $1"
+        "{} WHERE p.id = $1",
+        *PRODUCT_SELECT
     )))
     .bind(id)
     .fetch_optional(&mut **tx)
@@ -500,7 +516,7 @@ pub async fn create_product(
     input: &ProductInput,
 ) -> Result<ProductView, TenancyError> {
     let (name, price) = check_product(input)?;
-    let mut tx = manage(pool, actor, tenant_id).await?;
+    let mut tx = manage_tx(pool, actor, tenant_id).await?;
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO shop_products (id, tenant_id, name, description, price_minor, stock, active)
@@ -515,7 +531,7 @@ pub async fn create_product(
     .bind(input.active)
     .execute(&mut *tx)
     .await?;
-    let view = one_product(&mut tx, id).await?;
+    let view = product_in(&mut tx, id).await?;
     tx.commit().await?;
     Ok(view)
 }
@@ -532,7 +548,7 @@ pub async fn update_product(
     input: &ProductInput,
 ) -> Result<ProductView, TenancyError> {
     let (name, price) = check_product(input)?;
-    let mut tx = manage(pool, actor, tenant_id).await?;
+    let mut tx = manage_tx(pool, actor, tenant_id).await?;
     let done = sqlx::query(
         "UPDATE shop_products SET name = $2, description = $3, price_minor = $4, stock = $5,
                 active = $6, updated_at = now()
@@ -549,7 +565,7 @@ pub async fn update_product(
     if done.rows_affected() == 0 {
         return Err(TenancyError::NotFound);
     }
-    let view = one_product(&mut tx, id).await?;
+    let view = product_in(&mut tx, id).await?;
     tx.commit().await?;
     Ok(view)
 }
@@ -565,7 +581,7 @@ pub async fn delete_product(
     tenant_id: Uuid,
     id: Uuid,
 ) -> Result<Option<String>, TenancyError> {
-    let mut tx = manage(pool, actor, tenant_id).await?;
+    let mut tx = manage_tx(pool, actor, tenant_id).await?;
     let key: Option<Option<String>> =
         sqlx::query_scalar("DELETE FROM shop_products WHERE id = $1 RETURNING image_key")
             .bind(id)
@@ -588,7 +604,7 @@ pub async fn set_image(
     id: Uuid,
     image: (&str, &str),
 ) -> Result<Option<String>, TenancyError> {
-    let mut tx = manage(pool, actor, tenant_id).await?;
+    let mut tx = manage_tx(pool, actor, tenant_id).await?;
     let old: Option<Option<String>> =
         sqlx::query_scalar("SELECT image_key FROM shop_products WHERE id = $1 FOR UPDATE")
             .bind(id)
@@ -1527,7 +1543,7 @@ pub async fn save_connection(
     if api_key.is_some_and(|k| k.len() > 200) || (provider == "woocommerce" && api_key.is_none()) {
         return Err(TenancyError::field("api_key", "required"));
     }
-    let mut tx = manage(pool, actor, tenant_id).await?;
+    let mut tx = manage_tx(pool, actor, tenant_id).await?;
     let exists: Option<bool> =
         sqlx::query_scalar("SELECT true FROM shop_connections WHERE provider = $1")
             .bind(provider)
@@ -1598,7 +1614,7 @@ pub async fn sync_target(
     tenant_id: Uuid,
     provider: &str,
 ) -> Result<SyncTarget, TenancyError> {
-    let mut tx = manage(pool, actor, tenant_id).await?;
+    let mut tx = manage_tx(pool, actor, tenant_id).await?;
     let row: (Uuid, String, Option<String>, Vec<u8>) = sqlx::query_as(
         "SELECT id, store_url, api_key, secret_sealed FROM shop_connections WHERE provider = $1",
     )
