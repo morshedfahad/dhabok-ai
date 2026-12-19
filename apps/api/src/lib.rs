@@ -6,6 +6,7 @@ pub mod config;
 pub mod error;
 pub mod knowledge_vectors;
 pub mod kotha;
+pub mod kotha_live;
 pub mod market_data;
 pub mod objective_runner;
 pub mod openapi;

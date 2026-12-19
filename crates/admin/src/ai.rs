@@ -96,7 +96,7 @@ fn kind_fits(provider_kind: &str, model_kind: &str) -> bool {
         (provider_kind, model_kind),
         (
             "azure_openai",
-            "chat" | "embedding" | "speech_to_text" | "text_to_speech" | "image"
+            "chat" | "embedding" | "speech_to_text" | "text_to_speech" | "image" | "realtime"
         ) | ("azure_speech", "speech_to_text" | "text_to_speech")
     )
 }
@@ -378,8 +378,13 @@ pub struct ModelView {
     pub kind: String,
     /// Answers instead when this model is busy or unreachable.
     pub fallback_model_id: Option<Uuid>,
-    /// The voice a speaking model on Azure OpenAI reads with (`coral`, …).
+    /// The voice a speaking model on Azure OpenAI reads with (`coral`, …),
+    /// or a realtime model talks with (`marin`, …).
     pub voice: Option<String>,
+    /// Realtime models: US dollars per million audio tokens heard.
+    pub audio_input_price: String,
+    /// Realtime models: US dollars per million audio tokens spoken.
+    pub audio_output_price: String,
 }
 
 /// Totals for the last 30 days.
@@ -418,10 +423,18 @@ pub struct ModelInput {
     /// unreachable.
     #[serde(default)]
     pub fallback_model_id: Option<Uuid>,
-    /// Speaking models on Azure OpenAI only: one of the provider's voices
-    /// (`alloy`, `coral`, `nova`, …); empty for `coral`.
+    /// Speaking models on Azure OpenAI: one of the provider's voices
+    /// (`alloy`, `coral`, `nova`, …; empty for `coral`). Realtime models:
+    /// a realtime voice (`marin`, `cedar`, …; empty for `marin`).
     #[serde(default)]
     pub voice: Option<String>,
+    /// Realtime models: US dollars per million audio tokens heard (decimal
+    /// string; the text prices are `input_price` and `output_price`).
+    #[serde(default)]
+    pub audio_input_price: Option<String>,
+    /// Realtime models: US dollars per million audio tokens spoken.
+    #[serde(default)]
+    pub audio_output_price: Option<String>,
 }
 
 fn chat_kind() -> String {
@@ -474,6 +487,13 @@ fn check_voice(
                 .map(|x| Some((*x).to_owned()))
                 .ok_or_else(|| invalid("voice"))
         }
+        Some(v) if provider_kind == "azure_openai" && model_kind == "realtime" => {
+            ai::realtime::VOICES
+                .iter()
+                .find(|x| x.eq_ignore_ascii_case(v))
+                .map(|x| Some((*x).to_owned()))
+                .ok_or_else(|| invalid("voice"))
+        }
         Some(_) => Err(invalid("voice")),
     }
 }
@@ -482,6 +502,15 @@ struct CheckedModel {
     name: String,
     input_price: String,
     output_price: String,
+    audio_input_price: String,
+    audio_output_price: String,
+}
+
+fn optional_price(field: &'static str, v: Option<&String>) -> Result<String, AdminError> {
+    match v.map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        Some(p) => check_price(field, p),
+        None => Ok("0".to_owned()),
+    }
 }
 
 fn check_model(input: &ModelInput) -> Result<CheckedModel, AdminError> {
@@ -498,6 +527,11 @@ fn check_model(input: &ModelInput) -> Result<CheckedModel, AdminError> {
         name: check_name(&input.name)?,
         input_price: check_price("input_price", &input.input_price)?,
         output_price: check_price("output_price", &input.output_price)?,
+        audio_input_price: optional_price("audio_input_price", input.audio_input_price.as_ref())?,
+        audio_output_price: optional_price(
+            "audio_output_price",
+            input.audio_output_price.as_ref(),
+        )?,
     })
 }
 
@@ -526,6 +560,8 @@ fn model_view(r: &sqlx::postgres::PgRow) -> Result<ModelView, sqlx::Error> {
         kind: r.try_get(17)?,
         fallback_model_id: r.try_get(18)?,
         voice: r.try_get(19)?,
+        audio_input_price: r.try_get(20)?,
+        audio_output_price: r.try_get(21)?,
     })
 }
 
@@ -538,7 +574,8 @@ macro_rules! model_select {
                     count(u.id), count(u.id) FILTER (WHERE u.status = 'error'),
                     coalesce(sum(u.input_tokens), 0)::bigint, coalesce(sum(u.output_tokens), 0)::bigint,
                     trim_scale(coalesce(sum(u.cost_usd), 0))::text, m.kind, m.fallback_model_id,
-                    m.voice
+                    m.voice, trim_scale(m.audio_input_price)::text,
+                    trim_scale(m.audio_output_price)::text
                FROM ai_models m
                JOIN ai_providers p ON p.id = m.provider_id
                LEFT JOIN ai_usage u ON u.model_id = m.id AND u.created_at > now() - interval '30 days' ",
@@ -638,7 +675,7 @@ pub async fn create_model(
     let provider_id = input.provider_id.ok_or_else(|| invalid("provider_id"))?;
     if !matches!(
         input.kind.as_str(),
-        "chat" | "embedding" | "speech_to_text" | "text_to_speech" | "image"
+        "chat" | "embedding" | "speech_to_text" | "text_to_speech" | "image" | "realtime"
     ) {
         return Err(invalid("kind"));
     }
@@ -674,8 +711,9 @@ pub async fn create_model(
     sqlx::query(
         "INSERT INTO ai_models (id, provider_id, deployment, name, enabled, is_default,
                                 input_price, output_price, max_output_tokens, sort_order, updated_by,
-                                kind, fallback_model_id, voice)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9, $10, $11, $12, $13, $14)",
+                                kind, fallback_model_id, voice, audio_input_price, audio_output_price)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::numeric, $8::numeric, $9, $10, $11, $12, $13, $14,
+                 $15::numeric, $16::numeric)",
     )
     .bind(id)
     .bind(provider_id)
@@ -691,6 +729,8 @@ pub async fn create_model(
     .bind(&input.kind)
     .bind(input.fallback_model_id)
     .bind(&voice)
+    .bind(&checked.audio_input_price)
+    .bind(&checked.audio_output_price)
     .execute(&mut **tx)
     .await?;
     audit::record(
@@ -703,6 +743,8 @@ pub async fn create_model(
             "kind": input.kind, "voice": voice,
             "enabled": input.enabled, "is_default": input.is_default,
             "input_price": checked.input_price, "output_price": checked.output_price,
+            "audio_input_price": checked.audio_input_price,
+            "audio_output_price": checked.audio_output_price,
             "max_output_tokens": input.max_output_tokens,
             "fallback_model_id": input.fallback_model_id,
         }),
@@ -743,7 +785,8 @@ pub async fn update_model(
     sqlx::query(
         "UPDATE ai_models SET name = $2, enabled = $3, is_default = $4, input_price = $5::numeric,
                 output_price = $6::numeric, max_output_tokens = $7, sort_order = $8,
-                updated_at = now(), updated_by = $9, fallback_model_id = $10, voice = $11
+                updated_at = now(), updated_by = $9, fallback_model_id = $10, voice = $11,
+                audio_input_price = $12::numeric, audio_output_price = $13::numeric
           WHERE id = $1",
     )
     .bind(id)
@@ -757,6 +800,8 @@ pub async fn update_model(
     .bind(access.user_id)
     .bind(input.fallback_model_id)
     .bind(&voice)
+    .bind(&checked.audio_input_price)
+    .bind(&checked.audio_output_price)
     .execute(&mut **tx)
     .await?;
     audit::record(
@@ -773,6 +818,8 @@ pub async fn update_model(
             "max_output_tokens": input.max_output_tokens,
             "fallback_model_id": input.fallback_model_id,
             "voice": voice,
+            "audio_input_price": checked.audio_input_price,
+            "audio_output_price": checked.audio_output_price,
         }),
         meta,
     )
@@ -1147,6 +1194,80 @@ pub async fn media_for_test(
     .fetch_optional(conn)
     .await?;
     row.map(|r| open_media(r, secrets)).transpose()
+}
+
+/// A switched-on realtime voice model, with its provider's key opened.
+#[derive(Clone, Debug)]
+pub struct RealtimeTarget {
+    pub model_id: Uuid,
+    pub name: String,
+    pub deployment: String,
+    pub voice: String,
+    pub client: ai::azure::AzureOpenAi,
+    /// A switched-on listening model on the same resource, so what the
+    /// person says is written down too.
+    pub transcribe_deployment: Option<String>,
+}
+
+type RealtimeRow = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    Uuid,
+    String,
+    Option<String>,
+    Vec<u8>,
+    Option<String>,
+);
+
+/// The realtime model to use: `model_id` when given (and switched on),
+/// otherwise the default, then the first. `None` when there is none. No
+/// staff check: the key never leaves the server.
+///
+/// # Errors
+/// `Conflict` (`key_unreadable`); database errors.
+pub async fn realtime_target(
+    conn: &mut PgConnection,
+    secrets: &SecretBox,
+    model_id: Option<Uuid>,
+) -> Result<Option<RealtimeTarget>, AdminError> {
+    let row: Option<RealtimeRow> = sqlx::query_as(
+        "SELECT m.id, m.name, m.deployment, m.voice, p.id, p.endpoint, p.api_version, p.key_sealed,
+                (SELECT t.deployment FROM ai_models t
+                  WHERE t.provider_id = p.id AND t.enabled AND t.kind = 'speech_to_text'
+                  ORDER BY t.is_default DESC, t.sort_order, t.name LIMIT 1)
+           FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
+          WHERE m.enabled AND p.enabled AND m.kind = 'realtime' AND p.kind = 'azure_openai'
+            AND ($1::uuid IS NULL OR m.id = $1)
+          ORDER BY m.is_default DESC, m.sort_order, m.name
+          LIMIT 1",
+    )
+    .bind(model_id)
+    .fetch_optional(conn)
+    .await?;
+    let Some((id, name, deployment, voice, provider_id, endpoint, api_version, sealed, transcribe)) =
+        row
+    else {
+        return Ok(None);
+    };
+    let key = secrets
+        .open(&sealed, &key_context(provider_id))
+        .ok()
+        .and_then(|k| String::from_utf8(k).ok())
+        .ok_or(AdminError::Conflict("key_unreadable"))?;
+    Ok(Some(RealtimeTarget {
+        model_id: id,
+        name,
+        deployment,
+        voice: ai::realtime::voice_or_default(voice.as_deref()).to_owned(),
+        client: ai::azure::AzureOpenAi {
+            endpoint,
+            api_key: key,
+            api_version,
+        },
+        transcribe_deployment: transcribe,
+    }))
 }
 
 /// Which voice features are set up: (listening, speaking).

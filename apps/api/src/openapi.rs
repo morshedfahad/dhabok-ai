@@ -154,6 +154,7 @@ use crate::routes::{
         social::admin_update_app,
         kotha::status,
         kotha::message,
+        kotha::live,
         voice::status,
         voice::transcribe,
         voice::speak,

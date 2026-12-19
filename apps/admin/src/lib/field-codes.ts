@@ -22,6 +22,8 @@ export const adminFieldCodes: FieldCodes = {
   deployment: ["invalid"],
   input_price: ["invalid"],
   output_price: ["invalid"],
+  audio_input_price: ["invalid"],
+  audio_output_price: ["invalid"],
   max_output_tokens: ["invalid"],
   fallback_model_id: ["invalid"],
   credits_per_usd: ["invalid"],
