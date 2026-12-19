@@ -16,7 +16,7 @@ import {
   StoreLink,
   StoreSync,
 } from "@/components/shop/shop-forms";
-import { SupplierFinder, SupplierSettings } from "@/components/shop/dropship";
+import { OrderSupplier, SupplierFinder, SupplierSettings } from "@/components/shop/dropship";
 import { apiGet } from "@/lib/server-api";
 import {
   pickShopTab,
@@ -236,6 +236,9 @@ export default async function ShopOrgPage({
                       </li>
                     </ul>
                   </div>
+                  {rights.manage && (o.supplied_lines ?? 0) > 0 ? (
+                    <OrderSupplier tenantId={tenantId} order={o} />
+                  ) : null}
                   {rights.orders ? <OrderActions tenantId={tenantId} order={o} /> : null}
                 </Card>
               </li>

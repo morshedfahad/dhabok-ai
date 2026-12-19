@@ -697,6 +697,446 @@ pub async fn check_failed(
     Ok(())
 }
 
+// ---------- orders sent to the supplier ----------
+
+/// An order as sent to the supplier.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct SupplierOrderView {
+    /// `cj`.
+    pub provider: String,
+    /// `sending`, `placed`, `shipped`, `delivered`, `failed` or `cancelled`.
+    pub status: String,
+    pub supplier_order_id: Option<String>,
+    /// The supplier's own status word (`UNPAID`, `SHIPPED`, …).
+    pub supplier_status: Option<String>,
+    pub track_number: Option<String>,
+    pub tracking_url: Option<String>,
+    pub logistic_name: Option<String>,
+    pub ship_city: String,
+    /// Why it wasn't sent, or `None`.
+    pub error: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+type SupplierOrderRow = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+    Option<String>,
+    OffsetDateTime,
+);
+
+/// Orders' supplier orders and how many of their lines a supplier sends.
+pub(crate) async fn order_supply(
+    tx: &mut Transaction<'static, Postgres>,
+    ids: &[Uuid],
+) -> Result<(Vec<(Uuid, SupplierOrderView)>, Vec<(Uuid, i64)>), TenancyError> {
+    let rows: Vec<SupplierOrderRow> = sqlx::query_as(
+        "SELECT order_id, provider, status, supplier_order_id, supplier_status, track_number,
+                tracking_url, logistic_name, ship_city, error, updated_at
+           FROM shop_supplier_orders WHERE order_id = ANY($1)",
+    )
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    let lines: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT i.order_id, count(*) FROM shop_order_items i
+           JOIN shop_supplies s ON s.product_id = i.product_id
+          WHERE i.order_id = ANY($1) GROUP BY i.order_id",
+    )
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok((
+        rows.into_iter()
+            .map(|r| {
+                (
+                    r.0,
+                    SupplierOrderView {
+                        provider: r.1,
+                        status: r.2,
+                        supplier_order_id: r.3,
+                        supplier_status: r.4,
+                        track_number: r.5,
+                        tracking_url: r.6,
+                        logistic_name: r.7,
+                        ship_city: r.8,
+                        error: r.9,
+                        updated_at: r.10,
+                    },
+                )
+            })
+            .collect(),
+        lines,
+    ))
+}
+
+/// Where to send an order (the shop's address is free text).
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ForwardInput {
+    pub city: String,
+    #[serde(default)]
+    pub province: Option<String>,
+    #[serde(default)]
+    pub zip: Option<String>,
+}
+
+/// One line for the supplier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForwardLine {
+    pub supplier_variant_id: String,
+    pub quantity: i32,
+    pub logistic_name: String,
+}
+
+/// What sending an order to the supplier needs.
+#[derive(Clone, Debug)]
+pub struct ForwardPlan {
+    pub supplier: SupplierAccess,
+    pub order_id: Uuid,
+    pub number: i64,
+    pub buyer_name: String,
+    pub buyer_phone: String,
+    pub buyer_email: Option<String>,
+    pub address: String,
+    pub city: String,
+    pub province: String,
+    pub zip: String,
+    pub lines: Vec<ForwardLine>,
+}
+
+fn place(v: Option<&String>, n: usize) -> String {
+    v.map(|s| clip(s, n)).unwrap_or_default()
+}
+
+/// Starts sending an order's supplied lines to the supplier: checks it may
+/// go (not cancelled or delivered; paid, or cash on delivery) and marks it
+/// as being sent. Needs `shop.manage`.
+///
+/// # Errors
+/// `Validation` (`city`, `province`, `zip`); `Conflict` (`order_closed`,
+/// `not_paid`, `nothing_to_send`, `already_sent`, `supplier_off`);
+/// `NotFound` (order or supplier), `Forbidden`.
+pub async fn start_forward(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    order_id: Uuid,
+    provider: &str,
+    input: &ForwardInput,
+    meta: &RequestMeta,
+) -> Result<ForwardPlan, TenancyError> {
+    let city = clip(&input.city, 50);
+    if city.is_empty() || input.city.trim().chars().count() > 50 {
+        return Err(TenancyError::field("city", "invalid"));
+    }
+    if input
+        .province
+        .as_ref()
+        .is_some_and(|p| p.trim().chars().count() > 50)
+    {
+        return Err(TenancyError::field("province", "invalid"));
+    }
+    if input
+        .zip
+        .as_ref()
+        .is_some_and(|z| z.trim().chars().count() > 20)
+    {
+        return Err(TenancyError::field("zip", "invalid"));
+    }
+    let mut tx = shop::manage_tx(pool, actor, tenant_id).await?;
+    let supplier = access_in(&mut tx, tenant_id, provider).await?;
+    if !supplier.enabled {
+        return Err(TenancyError::Conflict("supplier_off"));
+    }
+    type OrderRow = (
+        i64,
+        String,
+        String,
+        Option<String>,
+        String,
+        String,
+        String,
+        String,
+    );
+    let o: OrderRow = sqlx::query_as(
+        "SELECT number, buyer_name, buyer_phone, buyer_email, address, status, payment_method,
+                payment_status
+           FROM shop_orders WHERE id = $1 FOR UPDATE",
+    )
+    .bind(order_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(TenancyError::NotFound)?;
+    if matches!(o.5.as_str(), "cancelled" | "delivered") {
+        return Err(TenancyError::Conflict("order_closed"));
+    }
+    if o.6 != "cod" && o.7 != "paid" {
+        return Err(TenancyError::Conflict("not_paid"));
+    }
+    let lines: Vec<(String, i32, String)> = sqlx::query_as(
+        "SELECT s.supplier_variant_id, i.quantity, s.logistic_name
+           FROM shop_order_items i JOIN shop_supplies s ON s.product_id = i.product_id
+          WHERE i.order_id = $1 AND s.provider = $2 ORDER BY i.line",
+    )
+    .bind(order_id)
+    .bind(provider)
+    .fetch_all(&mut *tx)
+    .await?;
+    if lines.is_empty() {
+        return Err(TenancyError::Conflict("nothing_to_send"));
+    }
+    // A stuck `sending` (the API stopped half way) may be tried again
+    // after ten minutes; the supplier ignores a repeated order number.
+    let blocking: Option<bool> = sqlx::query_scalar(
+        "SELECT true FROM shop_supplier_orders
+          WHERE order_id = $1 AND provider = $2
+            AND (status IN ('placed', 'shipped', 'delivered')
+                 OR (status = 'sending' AND updated_at > now() - interval '10 minutes'))",
+    )
+    .bind(order_id)
+    .bind(provider)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if blocking.is_some() {
+        return Err(TenancyError::Conflict("already_sent"));
+    }
+    let province = place(input.province.as_ref(), 50);
+    let zip = place(input.zip.as_ref(), 20);
+    sqlx::query(
+        "INSERT INTO shop_supplier_orders (id, tenant_id, order_id, provider, ship_city, ship_province,
+                                           ship_zip, sent_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (order_id, provider) DO UPDATE SET
+            status = 'sending', error = NULL, ship_city = EXCLUDED.ship_city,
+            ship_province = EXCLUDED.ship_province, ship_zip = EXCLUDED.ship_zip,
+            sent_by = EXCLUDED.sent_by, updated_at = now()",
+    )
+    .bind(Uuid::now_v7())
+    .bind(tenant_id)
+    .bind(order_id)
+    .bind(provider)
+    .bind(&city)
+    .bind(&province)
+    .bind(&zip)
+    .bind(actor)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut tx,
+        Event {
+            tenant_id,
+            workspace_id: None,
+            actor_user_id: Some(actor),
+            action: "shop.order.sent_to_supplier",
+            target_type: "shop_order",
+            target_id: Some(order_id.to_string()),
+            metadata: json!({ "provider": provider, "lines": lines.len() }),
+        },
+        meta,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ForwardPlan {
+        supplier,
+        order_id,
+        number: o.0,
+        buyer_name: o.1,
+        buyer_phone: o.2,
+        buyer_email: o.3,
+        address: o.4,
+        city,
+        province,
+        zip,
+        lines: lines
+            .into_iter()
+            .map(|(v, q, l)| ForwardLine {
+                supplier_variant_id: v,
+                quantity: q,
+                logistic_name: l,
+            })
+            .collect(),
+    })
+}
+
+/// Records how sending went: the supplier's order id, or why it failed. A
+/// new order is confirmed once the supplier has it.
+///
+/// # Errors
+/// Database errors.
+pub async fn finish_forward(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    order_id: Uuid,
+    provider: &str,
+    outcome: Result<&str, &str>,
+) -> Result<(), TenancyError> {
+    let mut tx = context::scoped(pool, Uuid::nil(), Some(tenant_id)).await?;
+    match outcome {
+        Ok(supplier_order_id) => {
+            sqlx::query(
+                "UPDATE shop_supplier_orders SET status = 'placed', supplier_order_id = $3,
+                        error = NULL, checked_at = now(), updated_at = now()
+                  WHERE order_id = $1 AND provider = $2",
+            )
+            .bind(order_id)
+            .bind(provider)
+            .bind(clip(supplier_order_id, 100))
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "UPDATE shop_orders SET status = 'confirmed', updated_at = now()
+                  WHERE id = $1 AND status = 'new'",
+            )
+            .bind(order_id)
+            .execute(&mut *tx)
+            .await?;
+        }
+        Err(code) => {
+            sqlx::query(
+                "UPDATE shop_supplier_orders SET status = 'failed', error = $3, updated_at = now()
+                  WHERE order_id = $1 AND provider = $2",
+            )
+            .bind(order_id)
+            .bind(provider)
+            .bind(clip(code, 100))
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A sent order due a tracking check.
+#[derive(Clone, Debug)]
+pub struct DueTracking {
+    pub order_id: Uuid,
+    pub tenant_id: Uuid,
+    pub provider: String,
+}
+
+/// Sent orders due a tracking check, across organizations (the worker).
+///
+/// # Errors
+/// Database errors.
+pub async fn claim_tracking(pool: &PgPool, limit: i32) -> Result<Vec<DueTracking>, TenancyError> {
+    let rows: Vec<(Uuid, Uuid, String)> =
+        sqlx::query_as("SELECT * FROM claim_supplier_order_checks($1)")
+            .bind(limit)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| DueTracking {
+            order_id: r.0,
+            tenant_id: r.1,
+            provider: r.2,
+        })
+        .collect())
+}
+
+/// The supplier and its order id, for a tracking check (the worker).
+///
+/// # Errors
+/// `NotFound`, database errors.
+pub async fn tracking_target(
+    pool: &PgPool,
+    due: &DueTracking,
+) -> Result<(SupplierAccess, String), TenancyError> {
+    let mut tx = worker_tx(pool, due.tenant_id).await?;
+    let supplier = access_in(&mut tx, due.tenant_id, &due.provider).await?;
+    let id: Option<String> = sqlx::query_scalar(
+        "SELECT supplier_order_id FROM shop_supplier_orders WHERE order_id = $1 AND provider = $2",
+    )
+    .bind(due.order_id)
+    .bind(&due.provider)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
+    tx.commit().await?;
+    Ok((supplier, id.ok_or(TenancyError::NotFound)?))
+}
+
+/// What the supplier says about a sent order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tracking {
+    /// The supplier's status word (`UNPAID`, `SHIPPED`, `DELIVERED`, …).
+    pub status: String,
+    pub track_number: Option<String>,
+    pub tracking_url: Option<String>,
+    pub logistic_name: Option<String>,
+}
+
+/// Our status for the supplier's status word.
+#[must_use]
+pub fn tracking_status(supplier_status: &str) -> &'static str {
+    match supplier_status.to_ascii_uppercase().as_str() {
+        "SHIPPED" => "shipped",
+        "DELIVERED" => "delivered",
+        "CANCELLED" | "TRASH" => "cancelled",
+        _ => "placed",
+    }
+}
+
+/// Keeps a sent order in step with the supplier's tracking, and moves the
+/// shop order to shipped or delivered.
+///
+/// # Errors
+/// Database errors.
+pub async fn apply_tracking(
+    pool: &PgPool,
+    due: &DueTracking,
+    t: &Tracking,
+) -> Result<(), TenancyError> {
+    let mut tx = worker_tx(pool, due.tenant_id).await?;
+    let status = tracking_status(&t.status);
+    let url = t
+        .tracking_url
+        .as_deref()
+        .filter(|u| u.starts_with("https://") && u.len() <= 500);
+    sqlx::query(
+        "UPDATE shop_supplier_orders SET status = $3, supplier_status = $4,
+                track_number = coalesce($5, track_number), tracking_url = coalesce($6, tracking_url),
+                logistic_name = coalesce($7, logistic_name), updated_at = now()
+          WHERE order_id = $1 AND provider = $2",
+    )
+    .bind(due.order_id)
+    .bind(&due.provider)
+    .bind(status)
+    .bind(clip(&t.status, 40))
+    .bind(t.track_number.as_deref().map(|s| clip(s, 100)).filter(|s| !s.is_empty()))
+    .bind(url)
+    .bind(t.logistic_name.as_deref().map(|s| clip(s, 100)).filter(|s| !s.is_empty()))
+    .execute(&mut *tx)
+    .await?;
+    let move_to = match status {
+        "shipped" => Some(("shipped", &["new", "confirmed"][..])),
+        "delivered" => Some(("delivered", &["new", "confirmed", "shipped"][..])),
+        _ => None,
+    };
+    if let Some((next, from)) = move_to {
+        sqlx::query(
+            "UPDATE shop_orders SET status = $2, updated_at = now()
+              WHERE id = $1 AND status = ANY($3)",
+        )
+        .bind(due.order_id)
+        .bind(next)
+        .bind(from)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -711,5 +1151,14 @@ mod tests {
         assert_eq!(price_minor(0, 0, 12_250, 40), 1_000);
         assert_eq!(dollars(325), "3.25");
         assert_eq!(dollars(5), "0.05");
+    }
+
+    #[test]
+    fn supplier_statuses_are_read() {
+        assert_eq!(tracking_status("SHIPPED"), "shipped");
+        assert_eq!(tracking_status("delivered"), "delivered");
+        assert_eq!(tracking_status("TRASH"), "cancelled");
+        assert_eq!(tracking_status("UNPAID"), "placed");
+        assert_eq!(tracking_status(""), "placed");
     }
 }

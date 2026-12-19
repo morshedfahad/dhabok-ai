@@ -9549,6 +9549,118 @@
         }
       }
     },
+    "/api/v1/tenants/{tenant_id}/shop/orders/{order_id}/supplier/{provider}": {
+      "post": {
+        "tags": [
+          "shop"
+        ],
+        "summary": "Send an order's supplied products to the supplier, to be packed and\nshipped to the buyer (the shop's address is free text, so the city and\noptionally province and postcode are given). The order is created at\nCJ unpaid: pay for it in your CJ account and CJ ships it; tracking comes\nback here. Allowed once it is paid, or for cash on delivery. Needs\n`shop.manage`; `409` (`not_paid`, `already_sent`, `nothing_to_send`,\n`order_closed`); `503` with the reason when CJ refuses.",
+        "operationId": "send_order",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForwardInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderView"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants/{tenant_id}/shop/products": {
       "post": {
         "tags": [
@@ -19453,6 +19565,19 @@
           },
           "total": {
             "type": "string"
+          },
+          "track_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The parcel's tracking number, once the supplier ships it."
+          },
+          "tracking_url": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -20776,6 +20901,30 @@
             "propertyNames": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ForwardInput": {
+        "type": "object",
+        "description": "Where to send an order (the shop's address is free text).",
+        "required": [
+          "city"
+        ],
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "province": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zip": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -26273,6 +26422,71 @@
           "usd_rate": {
             "type": "string",
             "description": "Taka per US dollar, e.g. `\"122.50\"`."
+          }
+        }
+      },
+      "SupplierOrderView": {
+        "type": "object",
+        "description": "An order as sent to the supplier.",
+        "required": [
+          "provider",
+          "status",
+          "ship_city",
+          "updated_at"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it wasn't sent, or `None`."
+          },
+          "logistic_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string",
+            "description": "`cj`."
+          },
+          "ship_city": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`sending`, `placed`, `shipped`, `delivered`, `failed` or `cancelled`."
+          },
+          "supplier_order_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The supplier's own status word (`UNPAID`, `SHIPPED`, …)."
+          },
+          "track_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tracking_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

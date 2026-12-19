@@ -2225,7 +2225,32 @@
         "gone": "CJ no longer sells this. It's hidden from your shop.",
         "out_of_stock": "CJ is out of stock. It's hidden until it's back.",
         "not_found": "Connect CJ first, or that product no longer exists.",
-        "other": "That didn't work. Try again later."
+        "other": "That didn't work. Try again later.",
+        "already_sent": "This order is already with CJ.",
+        "not_paid": "Wait until the buyer has paid (or use cash on delivery).",
+        "nothing_to_send": "Nothing in this order comes from CJ.",
+        "order_closed": "This order is cancelled or delivered."
+      },
+      "order": {
+        "title": "Send to CJ",
+        "intro": "{n, plural, one {# item} other {# items}} in this order come from CJ. Send it, then pay for it in your CJ account and CJ ships it to the buyer.",
+        "city": "City",
+        "province": "Division or district",
+        "zip": "Postcode",
+        "cityNeeded": "Enter the buyer's city.",
+        "send": "Send to CJ",
+        "sendAgain": "Send again",
+        "sending": "Sending…",
+        "payInCj": "Now pay for it in your CJ account (My CJ → Orders). CJ ships once paid; tracking appears here.",
+        "tracking": "Tracking:",
+        "status": {
+          "sending": "Being sent to CJ",
+          "placed": "CJ has the order",
+          "shipped": "CJ shipped it",
+          "delivered": "Delivered",
+          "failed": "Not sent",
+          "cancelled": "CJ cancelled it"
+        }
       }
     }
   },
@@ -2287,6 +2312,7 @@
       "payment_method_invalid": "Choose a way to pay.",
       "slowDown": "That's a lot of orders at once. Wait a little and try again.",
       "other": "The order didn't go through. Try again."
-    }
+    },
+    "tracking": "Tracking"
   }
 }

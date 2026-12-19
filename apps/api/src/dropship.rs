@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tenancy::dropship::{self as store, Checked, SupplierAccess};
+use tenancy::dropship::{self as store, Checked, ForwardPlan, SupplierAccess, Tracking};
 use time::OffsetDateTime;
 
 const BASE: &str = "https://developers.cjdropshipping.com/api2.0/v1";
@@ -212,6 +212,71 @@ pub fn cheapest(data: &Value) -> Option<Freight> {
         .min_by_key(|f| f.cents)
 }
 
+/// A country's English name for CJ (two letters when not listed).
+#[must_use]
+pub fn country_name(code: &str) -> &str {
+    match code {
+        "BD" => "Bangladesh",
+        "IN" => "India",
+        "PK" => "Pakistan",
+        "NP" => "Nepal",
+        "LK" => "Sri Lanka",
+        "MY" => "Malaysia",
+        "SG" => "Singapore",
+        "AE" => "United Arab Emirates",
+        "SA" => "Saudi Arabia",
+        "QA" => "Qatar",
+        "GB" => "United Kingdom",
+        "US" => "United States",
+        "CA" => "Canada",
+        "AU" => "Australia",
+        other => other,
+    }
+}
+
+/// The order CJ is sent (`createOrderV2`, created but not paid: the
+/// organization pays for it in its CJ account, then CJ ships).
+#[must_use]
+pub fn order_body(plan: &ForwardPlan) -> Value {
+    let to = plan.supplier.ship_to.as_str();
+    let clip = |s: &str, n: usize| s.trim().chars().take(n).collect::<String>();
+    json!({
+        "orderNumber": format!("DHB-{}", plan.order_id),
+        "shippingCountryCode": to,
+        "shippingCountry": country_name(to),
+        "shippingProvince": clip(&plan.province, 50),
+        "shippingCity": clip(&plan.city, 50),
+        "shippingZip": clip(&plan.zip, 20),
+        "shippingAddress": clip(&plan.address, 500),
+        "shippingCustomerName": clip(&plan.buyer_name, 50),
+        "shippingPhone": clip(&plan.buyer_phone, 40),
+        "email": plan.buyer_email.clone().unwrap_or_default(),
+        "remark": format!("Order {}", plan.number),
+        "logisticName": plan.lines.first().map(|l| l.logistic_name.clone()).unwrap_or_default(),
+        "fromCountryCode": SHIP_FROM,
+        "platform": "Api",
+        "products": plan.lines.iter().map(|l| json!({
+            "vid": l.supplier_variant_id, "quantity": l.quantity,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// What CJ says about an order (`getOrderDetail`).
+#[must_use]
+pub fn tracking_in(data: &Value) -> Option<Tracking> {
+    let status = text(&data["orderStatus"]);
+    if status.is_empty() {
+        return None;
+    }
+    let some = |v: &Value| Some(text(v)).filter(|s| !s.is_empty());
+    Some(Tracking {
+        status,
+        track_number: some(&data["trackNumber"]),
+        tracking_url: some(&data["trackingUrl"]),
+        logistic_name: some(&data["logisticName"]),
+    })
+}
+
 impl Cj {
     /// A client for CJ (or the test stand-in).
     ///
@@ -370,6 +435,45 @@ impl Cj {
             )
             .await?;
         Ok(detail_in(&data))
+    }
+
+    /// Creates an order at CJ; returns CJ's order id. Sending the same
+    /// order again returns the same order.
+    ///
+    /// # Errors
+    /// A short code.
+    pub async fn create_order(&self, token: &str, body: &Value) -> Result<String, &'static str> {
+        let data = self
+            .call(
+                true,
+                "shopping/order/createOrderV2",
+                Some(token),
+                &[],
+                Some(body.clone()),
+            )
+            .await?;
+        let id = text(&data["orderId"]);
+        if id.is_empty() {
+            return Err("bad_response");
+        }
+        Ok(id)
+    }
+
+    /// What CJ says about one of its orders.
+    ///
+    /// # Errors
+    /// A short code.
+    pub async fn order(&self, token: &str, id: &str) -> Result<Tracking, &'static str> {
+        let data = self
+            .call(
+                false,
+                "shopping/order/getOrderDetail",
+                Some(token),
+                &[("orderId", id.to_owned())],
+                None,
+            )
+            .await?;
+        tracking_in(&data).ok_or("bad_response")
     }
 
     /// The cheapest way to ship one of a variant.
@@ -566,6 +670,63 @@ pub async fn check_pass(env: DropEnv<'_>) -> usize {
     due.len()
 }
 
+/// Sends an order to the supplier (after [`store::start_forward`]) and
+/// records how it went; returns the supplier's order id.
+///
+/// # Errors
+/// A short code (also recorded on the order).
+pub async fn forward(env: DropEnv<'_>, plan: &ForwardPlan) -> Result<String, &'static str> {
+    let cj = Cj::new(env.test_base)?;
+    let body = order_body(plan);
+    let sent = with_token!(env, &cj, &plan.supplier, |t| cj.create_order(&t, &body));
+    let outcome = sent.as_deref().map_err(|e| *e);
+    if let Err(e) = store::finish_forward(
+        env.pool,
+        plan.supplier.tenant_id,
+        plan.order_id,
+        &plan.supplier.provider,
+        outcome,
+    )
+    .await
+    {
+        tracing::warn!(error = %e, "recording a supplier order failed");
+    }
+    sent
+}
+
+/// Reads the tracking of sent orders that are due; returns how many were
+/// tried.
+pub async fn tracking_pass(env: DropEnv<'_>) -> usize {
+    let due = match store::claim_tracking(env.pool, 10).await {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::warn!(error = %e, "listing supplier orders failed");
+            return 0;
+        }
+    };
+    let Ok(cj) = Cj::new(env.test_base) else {
+        return 0;
+    };
+    for d in &due {
+        let (supplier, id) = match store::tracking_target(env.pool, d).await {
+            Ok(t) => t,
+            Err(e) => {
+                tracing::info!(error = %e, "a supplier order can't be tracked");
+                continue;
+            }
+        };
+        match with_token!(env, &cj, &supplier, |t| cj.order(&t, &id)) {
+            Ok(t) => {
+                if let Err(e) = store::apply_tracking(env.pool, d, &t).await {
+                    tracing::warn!(error = %e, "saving supplier tracking failed");
+                }
+            }
+            Err(code) => tracing::info!(code, "reading supplier tracking failed"),
+        }
+    }
+    due.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,6 +786,19 @@ mod tests {
                 days: "12-20".into()
             })
         );
+    }
+
+    #[test]
+    fn tracking_is_read() {
+        let t = tracking_in(&json!({ "orderStatus": "SHIPPED", "trackNumber": "YT123",
+            "trackingUrl": "https://t.17track.net/YT123", "logisticName": "YunExpress" }));
+        assert_eq!(
+            t.map(|t| (t.status, t.track_number)),
+            Some(("SHIPPED".to_owned(), Some("YT123".to_owned())))
+        );
+        assert_eq!(tracking_in(&json!({})), None);
+        assert_eq!(country_name("BD"), "Bangladesh");
+        assert_eq!(country_name("ZZ"), "ZZ");
     }
 
     #[test]
