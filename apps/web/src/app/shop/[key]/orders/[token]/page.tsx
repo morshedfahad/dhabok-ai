@@ -74,6 +74,25 @@ export default async function BuyerOrderPage({
           <dd className="font-medium">{t(`status.${o.status}`)}</dd>
           <dt className="text-text-muted">{t("payWith")}</dt>
           <dd className="font-medium">{t(`method.${o.payment_method}`)}</dd>
+          {o.track_number ? (
+            <>
+              <dt className="text-text-muted">{t("tracking")}</dt>
+              <dd className="font-medium break-all" dir="ltr">
+                {o.tracking_url ? (
+                  <a
+                    href={o.tracking_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary underline-offset-4 hover:underline"
+                  >
+                    {o.track_number}
+                  </a>
+                ) : (
+                  o.track_number
+                )}
+              </dd>
+            </>
+          ) : null}
         </dl>
         <ul className="border-border bg-surface rounded-ui flex flex-col gap-1 border p-4 text-sm">
           {o.items.map((i, n) => (

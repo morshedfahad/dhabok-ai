@@ -103,6 +103,10 @@ pub fn routes() -> Router<AppState> {
             get(dropship::picture),
         )
         .route(
+            "/api/v1/tenants/{tenant_id}/shop/orders/{order_id}/supplier/{provider}",
+            post(dropship::send_order),
+        )
+        .route(
             "/api/v1/tenants/{tenant_id}/shop/connections/{provider}",
             put(shop::save_connection),
         )

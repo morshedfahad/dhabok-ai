@@ -126,6 +126,7 @@ use crate::routes::{
         dropship::search,
         dropship::import,
         dropship::picture,
+        dropship::send_order,
         shop::storefront,
         shop::public_image,
         shop::place_order,

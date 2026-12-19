@@ -9,9 +9,11 @@ use axum::extract::{Path, Query, State};
 use axum::response::Response;
 use platform_core::ErrorCode;
 use serde::{Deserialize, Serialize};
-use tenancy::dropship::{self as store, Imported, SealedKeys, SupplierInput, SupplierView};
+use tenancy::dropship::{
+    self as store, ForwardInput, Imported, SealedKeys, SupplierInput, SupplierView,
+};
 use tenancy::error::TenancyError;
-use tenancy::shop::{self as shop_store, ProductView, from_minor, to_minor};
+use tenancy::shop::{self as shop_store, OrderView, ProductView, from_minor, to_minor};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -347,4 +349,46 @@ pub async fn picture(
         .await
         .map_err(|_| ApiError::new(ErrorCode::NotFound))?;
     Ok(picture_response(bytes, kind, false))
+}
+
+/// Send an order's supplied products to the supplier, to be packed and
+/// shipped to the buyer (the shop's address is free text, so the city and
+/// optionally province and postcode are given). The order is created at
+/// CJ unpaid: pay for it in your CJ account and CJ ships it; tracking comes
+/// back here. Allowed once it is paid, or for cash on delivery. Needs
+/// `shop.manage`; `409` (`not_paid`, `already_sent`, `nothing_to_send`,
+/// `order_closed`); `503` with the reason when CJ refuses.
+#[utoipa::path(post, path = "/api/v1/tenants/{tenant_id}/shop/orders/{order_id}/supplier/{provider}", tag = "shop",
+    params(("tenant_id" = Uuid, Path), ("order_id" = Uuid, Path), ("provider" = String, Path)),
+    request_body = ForwardInput,
+    responses((status = 200, body = OrderView), (status = 403, body = platform_core::ErrorEnvelope),
+              (status = 404, body = platform_core::ErrorEnvelope), (status = 409, body = platform_core::ErrorEnvelope),
+              (status = 422, body = platform_core::ErrorEnvelope), (status = 429, body = platform_core::ErrorEnvelope),
+              (status = 503, body = platform_core::ErrorEnvelope)))]
+pub async fn send_order(
+    State(state): State<AppState>,
+    RequireSession(s): RequireSession,
+    meta: ClientMeta,
+    Path((tenant_id, order_id, provider_name)): Path<(Uuid, Uuid, String)>,
+    Json(body): Json<ForwardInput>,
+) -> Result<Json<OrderView>, ApiError> {
+    let auth = auth_state(&state)?;
+    let provider = provider(&provider_name)?;
+    limit(auth, format!("shop-supplier-order:{tenant_id}"), 200).await?;
+    let plan = store::start_forward(
+        &auth.pool,
+        s.user.id,
+        tenant_id,
+        order_id,
+        provider,
+        &body,
+        &meta.request_meta(),
+    )
+    .await?;
+    crate::dropship::forward(env(auth), &plan)
+        .await
+        .map_err(unavailable)?;
+    Ok(Json(
+        shop_store::order(&auth.pool, s.user.id, tenant_id, order_id).await?,
+    ))
 }

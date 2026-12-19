@@ -683,6 +683,10 @@ pub struct OrderView {
     pub paid_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// How many lines a dropshipping supplier sends.
+    pub supplied_lines: i64,
+    /// The order as sent to the supplier, once it is.
+    pub supplier_order: Option<crate::dropship::SupplierOrderView>,
 }
 
 const ORDER_SELECT: &str = "SELECT id, number, buyer_name, buyer_phone, buyer_email, address, note,
@@ -709,6 +713,7 @@ async fn orders_where(
     .bind(&ids)
     .fetch_all(&mut **tx)
     .await?;
+    let (sent, supplied) = crate::dropship::order_supply(tx, &ids).await?;
     rows.iter()
         .map(|r| {
             let id: Uuid = r.try_get(0)?;
@@ -739,6 +744,8 @@ async fn orders_where(
                 status: r.try_get(13)?,
                 paid_at: r.try_get(14)?,
                 created_at: r.try_get(15)?,
+                supplied_lines: supplied.iter().find(|s| s.0 == id).map_or(0, |s| s.1),
+                supplier_order: sent.iter().find(|s| s.0 == id).map(|s| s.1.clone()),
             })
         })
         .collect::<Result<_, sqlx::Error>>()
@@ -1213,6 +1220,9 @@ pub struct BuyerOrder {
     pub status: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The parcel's tracking number, once the supplier ships it.
+    pub track_number: Option<String>,
+    pub tracking_url: Option<String>,
 }
 
 async fn by_token(
@@ -1262,7 +1272,31 @@ pub async fn buyer_order(pool: &PgPool, token: &str) -> Result<BuyerOrder, Tenan
         payment_status: o.payment_status,
         status: o.status,
         created_at: o.created_at,
+        track_number: o
+            .supplier_order
+            .as_ref()
+            .and_then(|s| s.track_number.clone()),
+        tracking_url: o.supplier_order.and_then(|s| s.tracking_url),
     })
+}
+
+/// One order. Needs `shop.read`.
+///
+/// # Errors
+/// `NotFound`, `Forbidden`, `ModuleNotEnabled`.
+pub async fn order(
+    pool: &PgPool,
+    actor: Uuid,
+    tenant_id: Uuid,
+    id: Uuid,
+) -> Result<OrderView, TenancyError> {
+    let (mut tx, _) = open(pool, actor, tenant_id).await?;
+    let view = orders_where(&mut tx, "WHERE id = $1", Some(id))
+        .await?
+        .pop()
+        .ok_or(TenancyError::NotFound)?;
+    tx.commit().await?;
+    Ok(view)
 }
 
 // ---------- online payment ----------

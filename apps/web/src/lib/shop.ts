@@ -84,6 +84,10 @@ export const SUPPLIER_ERRORS = [
   "bad_response",
   "no_shipping",
   "already_added",
+  "already_sent",
+  "not_paid",
+  "nothing_to_send",
+  "order_closed",
   "supplier_off",
   "gone",
   "out_of_stock",
@@ -162,6 +166,22 @@ export interface ShopOrder {
   status: OrderStatus;
   paid_at: string | null;
   created_at: string;
+  supplied_lines?: number;
+  supplier_order?: SupplierOrder | null;
+}
+
+/** An order as sent to the dropshipping supplier. */
+export interface SupplierOrder {
+  provider: "cj";
+  status: "sending" | "placed" | "shipped" | "delivered" | "failed" | "cancelled";
+  supplier_order_id: string | null;
+  supplier_status: string | null;
+  track_number: string | null;
+  tracking_url: string | null;
+  logistic_name: string | null;
+  ship_city: string;
+  error: string | null;
+  updated_at: string;
 }
 
 export interface PublicProduct {
@@ -198,6 +218,8 @@ export interface BuyerOrder {
   payment_status: "unpaid" | "paid" | "failed";
   status: OrderStatus;
   created_at: string;
+  track_number?: string | null;
+  tracking_url?: string | null;
 }
 
 export const SHOP_TABS = ["orders", "products", "dropship", "settings"] as const;

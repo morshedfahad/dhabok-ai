@@ -3746,6 +3746,7 @@ async fn agents_answer_from_knowledge() {
 const FAKE_STRIPE_KEY: &str = "sk_test_fake123";
 static CJ_COST_CENTS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(300);
 static CJ_V2_STOCK: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+static CJ_ORDERS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 const FAKE_STORE_ID: &str = "dhabo_test";
 const FAKE_STORE_PASSWORD: &str = "dhabo_test@ssl";
 
@@ -4101,6 +4102,29 @@ async fn fake_payments() -> String {
             { "logisticName": "YunExpress", "logisticPrice": 2.0, "logisticAging": "12-20" }
         ]))
     }
+    async fn cj_create_order(
+        h: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        if !cj_authed(&h) {
+            return cj_denied();
+        }
+        CJ_ORDERS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(body);
+        cj_ok(json!({ "orderId": "CJORD1", "orderStatus": "CREATED" }))
+    }
+    async fn cj_order(h: HeaderMap, Q(q): Q<HashMap<String, String>>) -> axum::response::Response {
+        if !cj_authed(&h) {
+            return cj_denied();
+        }
+        assert_eq!(q.get("orderId").map(String::as_str), Some("CJORD1"));
+        cj_ok(
+            json!({ "orderId": "CJORD1", "orderStatus": "SHIPPED", "trackNumber": "YT2612345",
+            "trackingUrl": "https://t.17track.net/en#nums=YT2612345", "logisticName": "YunExpress" }),
+        )
+    }
     async fn cj_picture() -> axum::response::Response {
         (
             [(header::CONTENT_TYPE, "image/jpeg")],
@@ -4114,6 +4138,11 @@ async fn fake_payments() -> String {
         .route("/cj/api2.0/v1/product/query", g(cj_product))
         .route("/cj/api2.0/v1/logistic/freightCalculate", p(cj_freight))
         .route("/cj-pic/a.jpg", g(cj_picture))
+        .route(
+            "/cj/api2.0/v1/shopping/order/createOrderV2",
+            p(cj_create_order),
+        )
+        .route("/cj/api2.0/v1/shopping/order/getOrderDetail", g(cj_order))
         .route(
             "/shopify/{domain}/admin/api/2026-10/products.json",
             g(shopify_products),
@@ -13124,6 +13153,117 @@ async fn shop_dropships_from_cj() {
     );
     assert_eq!(product(&v2)["supply"]["supplier_stock"], 5);
     assert_eq!(page["suppliers"][0]["products"], 2);
+
+    // A buyer orders two (cash on delivery); the order goes to CJ.
+    let public = |method: &str, path: &str, body: Option<Value>| {
+        Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", ORIGIN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap_or_default()
+    };
+    let key = page["shop"]["public_key"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let (s, _, placed) = h
+        .send(public(
+            "POST",
+            &format!("/api/v1/public/shops/{key}/orders"),
+            Some(
+                json!({ "name": "Karim", "phone": "01811000000", "address": "Road 5, Dhanmondi",
+                         "payment_method": "cod", "items": [{ "product_id": v1, "quantity": 2 }] }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{placed}");
+    let (_, _, list) = h.send(get(&format!("{base}/orders"), &alice)).await;
+    let order = list["orders"][0].clone();
+    assert_eq!(
+        (
+            order["supplied_lines"].clone(),
+            order["supplier_order"].clone()
+        ),
+        (json!(1), Value::Null),
+        "{list}"
+    );
+    let order_id = order["id"].as_str().unwrap_or_default().to_owned();
+    let send = |body: Value| {
+        me(
+            "POST",
+            &format!("/orders/{order_id}/supplier/cj"),
+            Some(body),
+        )
+    };
+    let (s, _, _) = h.send(send(json!({ "city": "" }))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "a city is needed");
+    let (s, _, sent) = h
+        .send(send(json!({ "city": "Dhaka", "zip": "1209" })))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{sent}");
+    assert_eq!(
+        (
+            sent["status"].clone(),
+            sent["supplier_order"]["status"].clone(),
+            sent["supplier_order"]["supplier_order_id"].clone()
+        ),
+        (json!("confirmed"), json!("placed"), json!("CJORD1"))
+    );
+    let body = CJ_ORDERS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .last()
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_eq!(body["orderNumber"], format!("DHB-{order_id}"));
+    assert_eq!(
+        (
+            body["shippingCountry"].clone(),
+            body["shippingCity"].clone()
+        ),
+        (json!("Bangladesh"), json!("Dhaka"))
+    );
+    assert_eq!(body["logisticName"], "YunExpress");
+    assert_eq!(body["products"], json!([{ "vid": "V1", "quantity": 2 }]));
+    let (s, _, b) = h.send(send(json!({ "city": "Dhaka" }))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{b}");
+    assert_eq!(b["error"]["details"]["reason"], "already_sent");
+
+    // Tracking: CJ shipped it; the order moves on and the buyer sees the
+    // tracking number.
+    sqlx::query("UPDATE shop_supplier_orders SET checked_at = now() - interval '7 hours'")
+        .execute(&h.owner)
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(dhabok_api::dropship::tracking_pass(env).await, 1);
+    let (_, _, list) = h.send(get(&format!("{base}/orders"), &alice)).await;
+    assert_eq!(
+        (
+            list["orders"][0]["status"].clone(),
+            list["orders"][0]["supplier_order"]["track_number"].clone()
+        ),
+        (json!("shipped"), json!("YT2612345")),
+        "{list}"
+    );
+    let buyer = placed["buyer_token"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let (_, _, mine) = h
+        .send(public(
+            "GET",
+            &format!("/api/v1/public/shop-orders/{buyer}"),
+            None,
+        ))
+        .await;
+    assert_eq!(
+        (mine["status"].clone(), mine["track_number"].clone()),
+        (json!("shipped"), json!("YT2612345")),
+        "{mine}"
+    );
+
     CJ_COST_CENTS.store(300, std::sync::atomic::Ordering::SeqCst);
     CJ_V2_STOCK.store(0, std::sync::atomic::Ordering::SeqCst);
     h.drop().await;

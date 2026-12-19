@@ -1,6 +1,6 @@
 "use client";
 
-import { ImageOff, PackagePlus, Search } from "lucide-react";
+import { ImageOff, PackagePlus, Search, Send } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useId, useState } from "react";
@@ -10,7 +10,14 @@ import { apiCall } from "@dhabok/ui/api-client";
 import { Button } from "@dhabok/ui/button";
 import { TextField } from "@dhabok/ui/field";
 import { loose } from "@dhabok/ui/i18n-dynamic";
-import { type Supplier, type SupplierProduct, supplierError, taka, usd } from "@/lib/shop";
+import {
+  type ShopOrder,
+  type Supplier,
+  type SupplierProduct,
+  supplierError,
+  taka,
+  usd,
+} from "@/lib/shop";
 
 type ApiError = { code: string; details?: unknown };
 
@@ -299,6 +306,104 @@ export function SupplierFinder({ tenantId, locale }: { tenantId: string; locale:
           ) : null}
         </>
       )}
+    </div>
+  );
+}
+
+/** Send an order's supplied products to CJ, and see how it's going. */
+export function OrderSupplier({ tenantId, order }: { tenantId: string; order: ShopOrder }) {
+  const t = useTranslations("shop.dropship.order");
+  const te = useTranslations("shop.dropship");
+  const router = useRouter();
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const sent = order.supplier_order;
+  const canSend =
+    !sent || sent.status === "failed" || sent.status === "cancelled" || sent.status === "sending";
+
+  async function send(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const text = (k: string) => String(f.get(k) ?? "").trim();
+    setBusy(true);
+    setError(null);
+    const res = await apiCall("POST", `/tenants/${tenantId}/shop/orders/${order.id}/supplier/cj`, {
+      city: text("city"),
+      province: text("province") || null,
+      zip: text("zip") || null,
+    });
+    setBusy(false);
+    if (res.ok) {
+      router.refresh();
+      return;
+    }
+    const field = firstField(res.error);
+    setError(
+      field === "city"
+        ? t("cityNeeded")
+        : res.error.code === "rate_limited"
+          ? te("slowDown")
+          : loose(te)(`errors.${supplierError(reasonOf(res.error))}`),
+    );
+  }
+
+  return (
+    <div className="border-border rounded-ui flex flex-col gap-3 border p-3">
+      <h3 className="text-sm font-semibold">{t("title")}</h3>
+      {sent ? (
+        <div className="flex flex-col gap-1 text-sm">
+          <p>
+            {loose(t)(`status.${sent.status}`)}
+            {sent.supplier_order_id ? (
+              <span className="text-text-muted" dir="ltr">
+                {" "}
+                · {sent.supplier_order_id}
+              </span>
+            ) : null}
+          </p>
+          {sent.status === "placed" ? <p className="text-text-muted">{t("payInCj")}</p> : null}
+          {sent.track_number ? (
+            <p>
+              {t("tracking")}{" "}
+              {sent.tracking_url ? (
+                <a
+                  href={sent.tracking_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  dir="ltr"
+                  className="text-primary underline-offset-4 hover:underline"
+                >
+                  {sent.track_number}
+                </a>
+              ) : (
+                <span dir="ltr">{sent.track_number}</span>
+              )}
+            </p>
+          ) : null}
+          {sent.error ? (
+            <p className="text-danger">{loose(te)(`errors.${supplierError(sent.error)}`)}</p>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-text-muted text-sm">{t("intro", { n: order.supplied_lines ?? 0 })}</p>
+      )}
+      {canSend ? (
+        <form onSubmit={(e) => void send(e)} noValidate className="flex flex-col gap-3">
+          {error ? <Alert tone="danger">{error}</Alert> : null}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <TextField id={`${id}-city`} name="city" label={t("city")} />
+            <TextField id={`${id}-province`} name="province" label={t("province")} />
+            <TextField id={`${id}-zip`} name="zip" label={t("zip")} inputMode="numeric" />
+          </div>
+          <div>
+            <Button type="submit" disabled={busy}>
+              <Send aria-hidden="true" className="size-4" />
+              {busy ? t("sending") : sent ? t("sendAgain") : t("send")}
+            </Button>
+          </div>
+        </form>
+      ) : null}
     </div>
   );
 }
