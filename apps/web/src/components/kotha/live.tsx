@@ -1,18 +1,38 @@
 "use client";
 
-import { AudioLines, Mic, MicOff, PhoneOff, Radio } from "lucide-react";
+import {
+  AudioLines,
+  Camera,
+  CameraOff,
+  Mic,
+  MicOff,
+  MonitorUp,
+  PhoneOff,
+  Radio,
+} from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { loose } from "@dhabok/ui/i18n-dynamic";
 import { useEffect, useRef, useState } from "react";
 
 import type { KothaAction } from "@/lib/kotha";
-import { LIVE_RATE, type LiveEvent, fromPcm16, liveEndKey, liveUrl, toPcm16 } from "@/lib/live";
+import {
+  LIVE_RATE,
+  LOOK_MAX_CHARS,
+  type LiveEvent,
+  fromPcm16,
+  liveEndKey,
+  liveUrl,
+  lookSize,
+  toPcm16,
+} from "@/lib/live";
 
 /** Page-side reasons, then the server's. */
 function endKey(reason: string): string {
   return ["couldNotStart", "mic", "unsupported"].includes(reason) ? reason : liveEndKey(reason);
 }
+
+type Sharing = "camera" | "screen";
 
 type LiveState = "off" | "connecting" | "listening" | "hearing" | "thinking" | "speaking";
 
@@ -59,6 +79,62 @@ export function LiveTalk({
   const session = useRef<Session | null>(null);
   const reply = useRef<{ text: string; actions: KothaAction[] }>({ text: "", actions: [] });
   const ready = useRef(false);
+  const [sharing, setSharing] = useState<Sharing | null>(null);
+  const [shareProblem, setShareProblem] = useState<string | null>(null);
+  const video = useRef<HTMLVideoElement | null>(null);
+  const shared = useRef<MediaStream | null>(null);
+
+  /** Sends what the camera or screen shows now. */
+  function look() {
+    const s = session.current;
+    const v = video.current;
+    if (!s || !v || !shared.current || s.ws.readyState !== WebSocket.OPEN || !v.videoWidth) return;
+    const { width, height } = lookSize(v.videoWidth, v.videoHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d")?.drawImage(v, 0, 0, width, height);
+    const image = canvas.toDataURL("image/jpeg", 0.6);
+    if (image.length <= LOOK_MAX_CHARS) s.ws.send(JSON.stringify({ type: "look", image }));
+  }
+
+  function stopSharing() {
+    shared.current?.getTracks().forEach((track) => track.stop());
+    shared.current = null;
+    if (video.current) video.current.srcObject = null;
+    setSharing(null);
+  }
+
+  async function share(kind: Sharing) {
+    setShareProblem(null);
+    if (sharing === kind) {
+      stopSharing();
+      return;
+    }
+    stopSharing();
+    let stream: MediaStream;
+    try {
+      stream =
+        kind === "camera"
+          ? await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: "environment", width: { ideal: 1280 } },
+            })
+          : await navigator.mediaDevices.getDisplayMedia({ video: true });
+    } catch {
+      setShareProblem(kind === "camera" ? "camera" : "screen");
+      return;
+    }
+    shared.current = stream;
+    stream.getVideoTracks()[0]?.addEventListener("ended", stopSharing);
+    setSharing(kind);
+    const v = video.current;
+    if (v) {
+      v.srcObject = stream;
+      await v.play().catch(() => undefined);
+      // The first picture once the video shows something.
+      setTimeout(look, 700);
+    }
+  }
 
   function stopPlaying(): number {
     const s = session.current;
@@ -85,6 +161,7 @@ export function LiveTalk({
   }
 
   function close(reason: string | null) {
+    stopSharing();
     const s = session.current;
     session.current = null;
     if (s) {
@@ -111,6 +188,7 @@ export function LiveTalk({
       // Leaving the page: hang up without updating anything.
       const s = session.current;
       session.current = null;
+      shared.current?.getTracks().forEach((track) => track.stop());
       if (!s) return;
       s.processor.disconnect();
       s.stream.getTracks().forEach((track) => track.stop());
@@ -169,6 +247,8 @@ export function LiveTalk({
         }
         finishReply();
         setState("hearing");
+        // What they show goes with what they say.
+        look();
         break;
       }
       case "thinking":
@@ -193,6 +273,10 @@ export function LiveTalk({
         close(e.reason);
         break;
       case "error":
+        if (e.reason === "no_pictures") {
+          stopSharing();
+          setShareProblem("noPictures");
+        }
         break;
     }
   }
@@ -306,6 +390,31 @@ export function LiveTalk({
             </button>
             <button
               type="button"
+              onClick={() => void share("camera")}
+              aria-pressed={sharing === "camera"}
+              className="rounded-ui border-border hover:bg-surface-muted inline-flex min-h-11 items-center gap-2 border px-4 text-sm font-medium"
+            >
+              {sharing === "camera" ? (
+                <CameraOff aria-hidden="true" className="size-4" />
+              ) : (
+                <Camera aria-hidden="true" className="size-4" />
+              )}
+              {sharing === "camera" ? t("cameraOff") : t("camera")}
+            </button>
+            {typeof navigator !== "undefined" &&
+            "getDisplayMedia" in (navigator.mediaDevices ?? {}) ? (
+              <button
+                type="button"
+                onClick={() => void share("screen")}
+                aria-pressed={sharing === "screen"}
+                className="rounded-ui border-border hover:bg-surface-muted inline-flex min-h-11 items-center gap-2 border px-4 text-sm font-medium"
+              >
+                <MonitorUp aria-hidden="true" className="size-4" />
+                {sharing === "screen" ? t("screenOff") : t("screen")}
+              </button>
+            ) : null}
+            <button
+              type="button"
               onClick={() => close("stopped")}
               className="rounded-ui bg-danger inline-flex min-h-11 items-center gap-2 px-4 text-sm font-medium text-white"
             >
@@ -313,6 +422,21 @@ export function LiveTalk({
               {t("hangUp")}
             </button>
           </div>
+          <video
+            ref={video}
+            muted
+            playsInline
+            aria-label={sharing === "screen" ? t("screenPreview") : t("cameraPreview")}
+            className={sharing ? "rounded-ui border-border max-h-48 max-w-full border" : "hidden"}
+          />
+          {sharing ? (
+            <p className="text-text-muted text-center text-xs">{t("sharingNote")}</p>
+          ) : null}
+          {shareProblem ? (
+            <p role="alert" className="text-danger text-center text-sm">
+              {loose(t)(`share.${shareProblem}`)}
+            </p>
+          ) : null}
         </>
       ) : (
         <button

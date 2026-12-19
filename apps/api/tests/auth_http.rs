@@ -12833,7 +12833,10 @@ async fn fake_realtime(seen: Arc<Mutex<Vec<String>>>) -> String {
         while let Some(Ok(msg)) = ws.recv().await {
             let WsMessage::Text(t) = msg else { continue };
             let v: Value = serde_json::from_str(t.as_str()).unwrap_or(Value::Null);
-            let kind = v["type"].as_str().unwrap_or_default().to_owned();
+            let mut kind = v["type"].as_str().unwrap_or_default().to_owned();
+            if v["item"]["content"][0]["type"] == "input_image" {
+                kind = "input_image".to_owned();
+            }
             if let Ok(mut s) = seen.lock()
                 && s.last() != Some(&kind)
             {
@@ -13048,6 +13051,11 @@ async fn kotha_ko_talks_live_with_a_realtime_model() {
                     let v: Value = serde_json::from_str(t.as_str()).unwrap_or(Value::Null);
                     if v["type"] == "ready" && !sent {
                         sent = true;
+                        // The camera: a picture, and one too soon after it (dropped).
+                        for _ in 0..2 {
+                            let look = json!({ "type": "look", "image": "data:image/jpeg;base64,/9j/4AAQSkZJRg==" });
+                            let _ = ws.send(WsMessage::text(look.to_string())).await;
+                        }
                         let _ = ws.send(WsMessage::Binary(vec![0u8; 4_800].into())).await;
                     }
                     let done_speaking = v["type"] == "done" && audio > 0;
@@ -13116,6 +13124,7 @@ async fn kotha_ko_talks_live_with_a_realtime_model() {
     let got = seen.lock().map(|s| s.clone()).unwrap_or_default();
     for k in [
         "session.update",
+        "input_image",
         "input_audio_buffer.append",
         "conversation.item.create",
         "response.create",
@@ -13123,6 +13132,11 @@ async fn kotha_ko_talks_live_with_a_realtime_model() {
     ] {
         assert!(got.iter().any(|g| g == k), "{k} not sent: {got:?}");
     }
+    assert_eq!(
+        got.iter().filter(|g| *g == "input_image").count(),
+        1,
+        "{got:?}"
+    );
 
     // Two replies charged: text at $4/$16, audio at $32/$64 per million.
     // (600×4 + 400×32 + 20×16)/1e6 = 0.01552; (1000×4 + 1000×64)/1e6 = 0.068.
