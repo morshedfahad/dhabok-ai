@@ -62,6 +62,17 @@ export interface Supplier {
   enabled: boolean;
   last_error: string | null;
   products: number;
+  /** Send paid and cash-on-delivery orders that have a city. */
+  auto_send: boolean;
+  /** Pay for orders from the balance at the supplier, within the limits. */
+  auto_pay: boolean;
+  /** US dollars. */
+  pay_order_limit: string;
+  pay_day_limit: string;
+  /** Agents add products without asking. */
+  auto_add: boolean;
+  /** Taka: dearer products an agent adds stay hidden for a person. */
+  auto_add_max_price: string;
 }
 
 /** A product found at the supplier. */
@@ -91,6 +102,11 @@ export const SUPPLIER_ERRORS = [
   "supplier_off",
   "gone",
   "out_of_stock",
+  "needs_review",
+  "balance_low",
+  "over_order_limit",
+  "over_day_limit",
+  "amount_unknown",
 ] as const;
 
 /** The words for a supplier failure code. */
@@ -155,6 +171,8 @@ export interface ShopOrder {
   buyer_phone: string;
   buyer_email: string | null;
   address: string;
+  city?: string | null;
+  zip?: string | null;
   note: string;
   items: OrderItem[];
   subtotal: string;
@@ -181,6 +199,10 @@ export interface SupplierOrder {
   logistic_name: string | null;
   ship_city: string;
   error: string | null;
+  /** What the supplier charges, US dollars. */
+  amount?: string | null;
+  pay_status?: "paying" | "paid" | "failed" | null;
+  pay_error?: string | null;
   updated_at: string;
 }
 

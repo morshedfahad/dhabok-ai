@@ -667,6 +667,9 @@ pub struct OrderView {
     pub buyer_phone: String,
     pub buyer_email: Option<String>,
     pub address: String,
+    /// The buyer's city and postcode, when given.
+    pub city: Option<String>,
+    pub zip: Option<String>,
     pub note: String,
     pub items: Vec<OrderItem>,
     pub subtotal: String,
@@ -691,7 +694,7 @@ pub struct OrderView {
 
 const ORDER_SELECT: &str = "SELECT id, number, buyer_name, buyer_phone, buyer_email, address, note,
         subtotal_minor, delivery_minor, total_minor, payment_method, payment_status,
-        payment_reference, status, paid_at, created_at FROM shop_orders";
+        payment_reference, status, paid_at, created_at, city, zip FROM shop_orders";
 
 async fn orders_where(
     tx: &mut Transaction<'static, Postgres>,
@@ -724,6 +727,8 @@ async fn orders_where(
                 buyer_phone: r.try_get(3)?,
                 buyer_email: r.try_get(4)?,
                 address: r.try_get(5)?,
+                city: r.try_get(16)?,
+                zip: r.try_get(17)?,
                 note: r.try_get(6)?,
                 items: items
                     .iter()
@@ -1020,6 +1025,12 @@ pub struct PlaceOrder {
     #[serde(default)]
     pub email: Option<String>,
     pub address: String,
+    /// City and postcode: optional, but a dropshipping supplier needs the
+    /// city to send the order on its own.
+    #[serde(default)]
+    pub city: Option<String>,
+    #[serde(default)]
+    pub zip: Option<String>,
     #[serde(default)]
     pub note: String,
     /// `cod`, `sslcommerz` or `bkash`.
@@ -1035,6 +1046,10 @@ pub struct PlacedOrder {
     pub buyer_token: String,
     pub total: String,
     pub payment_method: String,
+}
+
+fn opt_text(v: Option<&String>) -> Option<&str> {
+    v.map(|s| s.trim()).filter(|s| !s.is_empty())
 }
 
 fn check_order(input: &PlaceOrder) -> Result<(), TenancyError> {
@@ -1064,6 +1079,12 @@ fn check_order(input: &PlaceOrder) -> Result<(), TenancyError> {
     let address = input.address.trim();
     if address.is_empty() || address.chars().count() > 1000 {
         return Err(TenancyError::field("address", "invalid"));
+    }
+    if opt_text(input.city.as_ref()).is_some_and(|c| c.chars().count() > 50) {
+        return Err(TenancyError::field("city", "invalid"));
+    }
+    if opt_text(input.zip.as_ref()).is_some_and(|z| z.chars().count() > 20) {
+        return Err(TenancyError::field("zip", "invalid"));
     }
     if input.note.chars().count() > 1000 {
         return Err(TenancyError::field("note", "too_long"));
@@ -1146,8 +1167,8 @@ pub async fn place_order(
     sqlx::query(
         "INSERT INTO shop_orders (id, tenant_id, number, buyer_token, buyer_name, buyer_phone,
                                   buyer_email, address, note, subtotal_minor, delivery_minor,
-                                  total_minor, payment_method)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                                  total_minor, payment_method, city, zip)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(id)
     .bind(tenant_id)
@@ -1168,6 +1189,8 @@ pub async fn place_order(
     .bind(delivery)
     .bind(subtotal + delivery)
     .bind(&input.payment_method)
+    .bind(opt_text(input.city.as_ref()))
+    .bind(opt_text(input.zip.as_ref()))
     .execute(&mut *tx)
     .await?;
     for (line, (product_id, name, price, quantity, counted)) in (1_i16..).zip(&priced) {
@@ -1810,6 +1833,8 @@ mod tests {
             phone: "+880 1711-000000".into(),
             email: None,
             address: "House 1, Road 2, Dhaka".into(),
+            city: Some("Dhaka".into()),
+            zip: None,
             note: String::new(),
             payment_method: "cod".into(),
             items: vec![CartLine {
@@ -1823,6 +1848,9 @@ mod tests {
         assert!(check_order(&bad).is_err());
         let mut bad = good.clone();
         bad.items.clear();
+        assert!(check_order(&bad).is_err());
+        let mut bad = good.clone();
+        bad.city = Some("x".repeat(51));
         assert!(check_order(&bad).is_err());
         let mut bad = good;
         bad.items[0].quantity = 0;

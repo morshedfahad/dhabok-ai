@@ -72,9 +72,73 @@ pub struct SupplierView {
     pub last_error: Option<String>,
     /// Shop products this supplier sends.
     pub products: i64,
+    #[serde(flatten)]
+    pub auto: AutoSettings,
 }
 
-type SupplierRow = (String, i32, i32, String, bool, bool, Option<String>, i64);
+/// What runs without a person: sending orders, paying for them at the
+/// supplier (within limits) and agents adding products.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct AutoSettings {
+    /// Send paid and cash-on-delivery orders that have a city.
+    #[serde(default)]
+    pub auto_send: bool,
+    /// Pay for an order from the balance at the supplier once it has it.
+    #[serde(default)]
+    pub auto_pay: bool,
+    /// US dollars, e.g. `"50.00"`: dearer orders wait for a person.
+    #[serde(default = "default_order_limit")]
+    pub pay_order_limit: String,
+    /// US dollars paid automatically in a day, at most.
+    #[serde(default = "default_day_limit")]
+    pub pay_day_limit: String,
+    /// Agents add products without asking.
+    #[serde(default)]
+    pub auto_add: bool,
+    /// Taka: products an agent prices above this are added hidden.
+    #[serde(default = "default_add_limit")]
+    pub auto_add_max_price: String,
+}
+
+fn default_order_limit() -> String {
+    "50.00".to_owned()
+}
+fn default_day_limit() -> String {
+    "200.00".to_owned()
+}
+fn default_add_limit() -> String {
+    "5000.00".to_owned()
+}
+
+impl Default for AutoSettings {
+    fn default() -> Self {
+        Self {
+            auto_send: false,
+            auto_pay: false,
+            pay_order_limit: default_order_limit(),
+            pay_day_limit: default_day_limit(),
+            auto_add: false,
+            auto_add_max_price: default_add_limit(),
+        }
+    }
+}
+
+type SupplierRow = (
+    String,
+    i32,
+    i32,
+    String,
+    bool,
+    bool,
+    Option<String>,
+    i64,
+    bool,
+    bool,
+    i32,
+    i32,
+    bool,
+    i64,
+);
 
 pub(crate) async fn suppliers_in(
     tx: &mut Transaction<'static, Postgres>,
@@ -82,7 +146,9 @@ pub(crate) async fn suppliers_in(
     let rows: Vec<SupplierRow> = sqlx::query_as(
         "SELECT p.provider, p.usd_rate_poisha, p.markup_percent, p.ship_to, p.keep_prices,
                 p.enabled, p.last_error,
-                (SELECT count(*) FROM shop_supplies s WHERE s.provider = p.provider)
+                (SELECT count(*) FROM shop_supplies s WHERE s.provider = p.provider),
+                p.auto_send, p.auto_pay, p.pay_order_limit_cents, p.pay_day_limit_cents,
+                p.auto_add, p.auto_add_max_price_minor
            FROM shop_suppliers p ORDER BY p.provider",
     )
     .fetch_all(&mut **tx)
@@ -98,6 +164,14 @@ pub(crate) async fn suppliers_in(
             enabled: r.5,
             last_error: r.6,
             products: r.7,
+            auto: AutoSettings {
+                auto_send: r.8,
+                auto_pay: r.9,
+                pay_order_limit: dollars(i64::from(r.10)),
+                pay_day_limit: dollars(i64::from(r.11)),
+                auto_add: r.12,
+                auto_add_max_price: from_minor(r.13),
+            },
         })
         .collect())
 }
@@ -119,6 +193,8 @@ pub struct SupplierInput {
     pub keep_prices: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
+    #[serde(flatten)]
+    pub auto: AutoSettings,
 }
 
 const fn default_markup() -> i32 {
@@ -166,6 +242,17 @@ pub async fn save_supplier(
     if ship_to.len() != 2 || !ship_to.bytes().all(|b| b.is_ascii_uppercase()) {
         return Err(TenancyError::field("ship_to", "invalid"));
     }
+    let dollar_limit = |v: &str, field: &'static str| {
+        to_minor(v, true)
+            .filter(|c| (0..=100_000_000).contains(c))
+            .and_then(|c| i32::try_from(c).ok())
+            .ok_or_else(|| TenancyError::field(field, "invalid"))
+    };
+    let order_limit = dollar_limit(&input.auto.pay_order_limit, "pay_order_limit")?;
+    let day_limit = dollar_limit(&input.auto.pay_day_limit, "pay_day_limit")?;
+    let add_limit = to_minor(&input.auto.auto_add_max_price, true)
+        .filter(|c| (0..=999_999_999).contains(c))
+        .ok_or_else(|| TenancyError::field("auto_add_max_price", "invalid"))?;
     let mut tx = shop::manage_tx(pool, actor, tenant_id).await?;
     let exists: Option<bool> =
         sqlx::query_scalar("SELECT true FROM shop_suppliers WHERE provider = $1")
@@ -203,6 +290,20 @@ pub async fn save_supplier(
     .bind(key_changed)
     .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "UPDATE shop_suppliers SET auto_send = $2, auto_pay = $3, pay_order_limit_cents = $4,
+                pay_day_limit_cents = $5, auto_add = $6, auto_add_max_price_minor = $7
+          WHERE provider = $1",
+    )
+    .bind(provider)
+    .bind(input.auto.auto_send)
+    .bind(input.auto.auto_pay)
+    .bind(order_limit)
+    .bind(day_limit)
+    .bind(input.auto.auto_add)
+    .bind(add_limit)
+    .execute(&mut *tx)
+    .await?;
     audit::record(
         &mut tx,
         Event {
@@ -216,6 +317,10 @@ pub async fn save_supplier(
                 "usd_rate": from_minor(rate), "markup_percent": input.markup_percent,
                 "ship_to": ship_to, "keep_prices": input.keep_prices, "enabled": input.enabled,
                 "key_changed": key_changed,
+                "auto_send": input.auto.auto_send, "auto_pay": input.auto.auto_pay,
+                "pay_order_limit": dollars(i64::from(order_limit)),
+                "pay_day_limit": dollars(i64::from(day_limit)),
+                "auto_add": input.auto.auto_add, "auto_add_max_price": from_minor(add_limit),
             }),
         },
         meta,
@@ -244,6 +349,9 @@ pub struct SupplierAccess {
     pub ship_to: String,
     pub keep_prices: bool,
     pub enabled: bool,
+    pub auto_pay: bool,
+    pub auto_add: bool,
+    pub auto_add_max_price_minor: i64,
 }
 
 impl SupplierAccess {
@@ -268,6 +376,9 @@ type AccessRow = (
     String,
     bool,
     bool,
+    bool,
+    bool,
+    i64,
 );
 
 async fn access_in(
@@ -277,7 +388,7 @@ async fn access_in(
 ) -> Result<SupplierAccess, TenancyError> {
     let r: AccessRow = sqlx::query_as(
         "SELECT api_key_sealed, token_sealed, token_expires_at, usd_rate_poisha, markup_percent,
-                ship_to, keep_prices, enabled
+                ship_to, keep_prices, enabled, auto_pay, auto_add, auto_add_max_price_minor
            FROM shop_suppliers WHERE provider = $1",
     )
     .bind(provider)
@@ -295,6 +406,9 @@ async fn access_in(
         ship_to: r.5,
         keep_prices: r.6,
         enabled: r.7,
+        auto_pay: r.8,
+        auto_add: r.9,
+        auto_add_max_price_minor: r.10,
     })
 }
 
@@ -327,6 +441,23 @@ async fn worker_tx(
         return Err(TenancyError::NotFound);
     }
     Ok(tx)
+}
+
+/// Agent tool kinds the organization lets run without a person's
+/// approval: `supplier_add` when it turned on agents adding products.
+///
+/// # Errors
+/// Database errors.
+pub async fn trusted_kinds(pool: &PgPool, tenant_id: Uuid) -> Result<Vec<String>, TenancyError> {
+    let mut tx = context::scoped(pool, Uuid::nil(), Some(tenant_id)).await?;
+    let on: Option<bool> =
+        sqlx::query_scalar("SELECT true FROM shop_suppliers WHERE enabled AND auto_add LIMIT 1")
+            .fetch_optional(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok(on
+        .map(|_| vec!["supplier_add".to_owned()])
+        .unwrap_or_default())
 }
 
 /// Saves a new sealed access token got with the saved key.
@@ -444,6 +575,9 @@ pub struct Imported {
     pub logistic_name: String,
     pub shipping_days: String,
     pub supplier_stock: Option<i32>,
+    /// Added by an agent above the organization's price limit: kept hidden
+    /// for a person to look at.
+    pub needs_review: bool,
 }
 
 fn cents(v: i64) -> i32 {
@@ -486,6 +620,13 @@ pub async fn import(
     }
     let id = Uuid::now_v7();
     let in_stock = item.supplier_stock.is_none_or(|s| s > 0);
+    let note = if !in_stock {
+        Some("out_of_stock")
+    } else if item.needs_review {
+        Some("needs_review")
+    } else {
+        None
+    };
     sqlx::query(
         "INSERT INTO shop_products (id, tenant_id, name, description, price_minor, stock, active)
          VALUES ($1, $2, $3, $4, $5, NULL, $6)",
@@ -495,7 +636,7 @@ pub async fn import(
     .bind(&name)
     .bind(clip(&item.description, 5000))
     .bind(price_minor.clamp(1, 999_999_999))
-    .bind(in_stock)
+    .bind(note.is_none())
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -516,7 +657,7 @@ pub async fn import(
     .bind(clip(&item.logistic_name, 100))
     .bind(clip(&item.shipping_days, 40))
     .bind(item.supplier_stock.map(|s| s.max(0)))
-    .bind((!in_stock).then_some("out_of_stock"))
+    .bind(note)
     .execute(&mut *tx)
     .await?;
     audit::record(
@@ -532,6 +673,7 @@ pub async fn import(
                 "provider": provider, "supplier_product_id": item.supplier_product_id,
                 "supplier_variant_id": item.supplier_variant_id, "price": from_minor(price_minor),
                 "cost": dollars(item.cost_cents), "shipping": dollars(item.shipping_cents),
+                "needs_review": item.needs_review,
             }),
         },
         meta,
@@ -640,7 +782,9 @@ pub async fn apply_check(
         Checked::Found { cost_cents, stock } => {
             let out = stock.is_some_and(|s| s <= 0);
             let was: Option<String> = sqlx::query_scalar(
-                "UPDATE shop_supplies s SET cost_cents = $2, supplier_stock = $3, last_error = $4
+                "UPDATE shop_supplies s SET cost_cents = $2, supplier_stock = $3,
+                        last_error = CASE WHEN old.last_error = 'needs_review' THEN old.last_error
+                                          ELSE $4 END
                    FROM shop_supplies old
                   WHERE s.product_id = $1 AND old.product_id = s.product_id
                   RETURNING old.last_error",
@@ -715,6 +859,12 @@ pub struct SupplierOrderView {
     pub ship_city: String,
     /// Why it wasn't sent, or `None`.
     pub error: Option<String>,
+    /// What the supplier charges, in US dollars, once known.
+    pub amount: Option<String>,
+    /// `paying`, `paid` or `failed` (automatic payment); `None` when not tried.
+    pub pay_status: Option<String>,
+    /// Why it wasn't paid automatically.
+    pub pay_error: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
 }
@@ -731,6 +881,9 @@ type SupplierOrderRow = (
     String,
     Option<String>,
     OffsetDateTime,
+    Option<i32>,
+    Option<String>,
+    Option<String>,
 );
 
 /// Orders' supplier orders and how many of their lines a supplier sends.
@@ -740,7 +893,8 @@ pub(crate) async fn order_supply(
 ) -> Result<(Vec<(Uuid, SupplierOrderView)>, Vec<(Uuid, i64)>), TenancyError> {
     let rows: Vec<SupplierOrderRow> = sqlx::query_as(
         "SELECT order_id, provider, status, supplier_order_id, supplier_status, track_number,
-                tracking_url, logistic_name, ship_city, error, updated_at
+                tracking_url, logistic_name, ship_city, error, updated_at, amount_cents,
+                pay_status, pay_error
            FROM shop_supplier_orders WHERE order_id = ANY($1)",
     )
     .bind(ids)
@@ -770,6 +924,9 @@ pub(crate) async fn order_supply(
                         ship_city: r.8,
                         error: r.9,
                         updated_at: r.10,
+                        amount: r.11.map(|c| dollars(i64::from(c))),
+                        pay_status: r.12,
+                        pay_error: r.13,
                     },
                 )
             })
@@ -833,6 +990,74 @@ pub async fn start_forward(
     input: &ForwardInput,
     meta: &RequestMeta,
 ) -> Result<ForwardPlan, TenancyError> {
+    check_place(input)?;
+    let tx = shop::manage_tx(pool, actor, tenant_id).await?;
+    start_in(tx, Some(actor), tenant_id, order_id, provider, input, meta).await
+}
+
+/// An order the worker sends on its own.
+#[derive(Clone, Debug)]
+pub struct DueForward {
+    pub order_id: Uuid,
+    pub tenant_id: Uuid,
+    pub provider: String,
+}
+
+/// Takes orders to send automatically (each once).
+///
+/// # Errors
+/// Database errors.
+pub async fn claim_forwards(pool: &PgPool, limit: i32) -> Result<Vec<DueForward>, TenancyError> {
+    let rows: Vec<(Uuid, Uuid, String)> =
+        sqlx::query_as("SELECT order_id, tenant_id, provider FROM claim_auto_forwards($1)")
+            .bind(limit)
+            .fetch_all(pool)
+            .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(order_id, tenant_id, provider)| DueForward {
+            order_id,
+            tenant_id,
+            provider,
+        })
+        .collect())
+}
+
+/// Starts sending an order on its own, to the city and postcode the buyer
+/// gave.
+///
+/// # Errors
+/// As [`start_forward`]; `NotFound` when the shop module is off.
+pub async fn start_auto_forward(
+    pool: &PgPool,
+    due: &DueForward,
+) -> Result<ForwardPlan, TenancyError> {
+    let mut tx = worker_tx(pool, due.tenant_id).await?;
+    let (city, zip): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT city, zip FROM shop_orders WHERE id = $1")
+            .bind(due.order_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(TenancyError::NotFound)?;
+    let input = ForwardInput {
+        city: city.unwrap_or_default(),
+        province: None,
+        zip,
+    };
+    check_place(&input)?;
+    start_in(
+        tx,
+        None,
+        due.tenant_id,
+        due.order_id,
+        &due.provider,
+        &input,
+        &RequestMeta::default(),
+    )
+    .await
+}
+
+fn check_place(input: &ForwardInput) -> Result<(), TenancyError> {
     let city = clip(&input.city, 50);
     if city.is_empty() || input.city.trim().chars().count() > 50 {
         return Err(TenancyError::field("city", "invalid"));
@@ -851,7 +1076,19 @@ pub async fn start_forward(
     {
         return Err(TenancyError::field("zip", "invalid"));
     }
-    let mut tx = shop::manage_tx(pool, actor, tenant_id).await?;
+    Ok(())
+}
+
+async fn start_in(
+    mut tx: Transaction<'static, Postgres>,
+    actor: Option<Uuid>,
+    tenant_id: Uuid,
+    order_id: Uuid,
+    provider: &str,
+    input: &ForwardInput,
+    meta: &RequestMeta,
+) -> Result<ForwardPlan, TenancyError> {
+    let city = clip(&input.city, 50);
     let supplier = access_in(&mut tx, tenant_id, provider).await?;
     if !supplier.enabled {
         return Err(TenancyError::Conflict("supplier_off"));
@@ -934,11 +1171,11 @@ pub async fn start_forward(
         Event {
             tenant_id,
             workspace_id: None,
-            actor_user_id: Some(actor),
+            actor_user_id: actor,
             action: "shop.order.sent_to_supplier",
             target_type: "shop_order",
             target_id: Some(order_id.to_string()),
-            metadata: json!({ "provider": provider, "lines": lines.len() }),
+            metadata: json!({ "provider": provider, "lines": lines.len(), "automatic": actor.is_none() }),
         },
         meta,
     )
@@ -976,19 +1213,20 @@ pub async fn finish_forward(
     tenant_id: Uuid,
     order_id: Uuid,
     provider: &str,
-    outcome: Result<&str, &str>,
+    outcome: Result<(&str, Option<i64>), &str>,
 ) -> Result<(), TenancyError> {
     let mut tx = context::scoped(pool, Uuid::nil(), Some(tenant_id)).await?;
     match outcome {
-        Ok(supplier_order_id) => {
+        Ok((supplier_order_id, amount_cents)) => {
             sqlx::query(
                 "UPDATE shop_supplier_orders SET status = 'placed', supplier_order_id = $3,
-                        error = NULL, checked_at = now(), updated_at = now()
+                        amount_cents = $4, error = NULL, checked_at = now(), updated_at = now()
                   WHERE order_id = $1 AND provider = $2",
             )
             .bind(order_id)
             .bind(provider)
             .bind(clip(supplier_order_id, 100))
+            .bind(amount_cents.map(cents))
             .execute(&mut *tx)
             .await?;
             sqlx::query(
@@ -1011,6 +1249,104 @@ pub async fn finish_forward(
             .await?;
         }
     }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Whether an order the supplier has may be paid automatically now. Takes
+/// it (`paying`) when it may, or records why not (`failed`, with
+/// `not_on`, `amount_unknown`, `over_order_limit`, `over_day_limit`).
+/// Payments are counted per organization over the last 24 hours.
+///
+/// # Errors
+/// Database errors.
+pub async fn start_payment(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    order_id: Uuid,
+    provider: &str,
+) -> Result<Result<(), &'static str>, TenancyError> {
+    let mut tx = context::scoped(pool, Uuid::nil(), Some(tenant_id)).await?;
+    // One payment decision at a time per organization.
+    let limits: Option<(bool, i32, i32)> = sqlx::query_as(
+        "SELECT auto_pay, pay_order_limit_cents, pay_day_limit_cents FROM shop_suppliers
+          WHERE provider = $1 AND enabled FOR UPDATE",
+    )
+    .bind(provider)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((on, order_limit, day_limit)) = limits else {
+        return Ok(Err("not_on"));
+    };
+    let amount: Option<Option<i32>> = sqlx::query_scalar(
+        "SELECT amount_cents FROM shop_supplier_orders
+          WHERE order_id = $1 AND provider = $2 AND status = 'placed'
+            AND (pay_status IS NULL OR pay_status = 'failed')
+          FOR UPDATE",
+    )
+    .bind(order_id)
+    .bind(provider)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(amount) = amount else {
+        return Ok(Err("not_on"));
+    };
+    let spent: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(amount_cents), 0)::bigint FROM shop_supplier_orders
+          WHERE pay_status IN ('paying', 'paid') AND paid_at > now() - interval '24 hours'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let verdict = match amount {
+        _ if !on => Err("not_on"),
+        None => Err("amount_unknown"),
+        Some(a) if a > order_limit => Err("over_order_limit"),
+        Some(a) if spent + i64::from(a) > i64::from(day_limit) => Err("over_day_limit"),
+        Some(_) => Ok(()),
+    };
+    if verdict == Err("not_on") {
+        return Ok(verdict);
+    }
+    // `paid_at` holds the time taken while paying, so the day's count
+    // includes payments under way.
+    sqlx::query(
+        "UPDATE shop_supplier_orders SET
+            pay_status = CASE WHEN $3 IS NULL THEN 'paying' ELSE 'failed' END,
+            pay_error = $3, paid_at = CASE WHEN $3 IS NULL THEN now() END, updated_at = now()
+          WHERE order_id = $1 AND provider = $2",
+    )
+    .bind(order_id)
+    .bind(provider)
+    .bind(verdict.err())
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(verdict)
+}
+
+/// Records how paying went.
+///
+/// # Errors
+/// Database errors.
+pub async fn finish_payment(
+    pool: &PgPool,
+    tenant_id: Uuid,
+    order_id: Uuid,
+    provider: &str,
+    outcome: Result<(), &str>,
+) -> Result<(), TenancyError> {
+    let mut tx = context::scoped(pool, Uuid::nil(), Some(tenant_id)).await?;
+    sqlx::query(
+        "UPDATE shop_supplier_orders SET
+            pay_status = CASE WHEN $3 IS NULL THEN 'paid' ELSE 'failed' END,
+            pay_error = $3, paid_at = CASE WHEN $3 IS NULL THEN paid_at END, updated_at = now()
+          WHERE order_id = $1 AND provider = $2 AND pay_status = 'paying'",
+    )
+    .bind(order_id)
+    .bind(provider)
+    .bind(outcome.err().map(|e| clip(e, 100)))
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     Ok(())
 }

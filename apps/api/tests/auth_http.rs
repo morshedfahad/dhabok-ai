@@ -3747,6 +3747,7 @@ const FAKE_STRIPE_KEY: &str = "sk_test_fake123";
 static CJ_COST_CENTS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(300);
 static CJ_V2_STOCK: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 static CJ_ORDERS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+static CJ_PAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 const FAKE_STORE_ID: &str = "dhabo_test";
 const FAKE_STORE_PASSWORD: &str = "dhabo_test@ssl";
 
@@ -4113,7 +4114,17 @@ async fn fake_payments() -> String {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(body);
-        cj_ok(json!({ "orderId": "CJORD1", "orderStatus": "CREATED" }))
+        cj_ok(json!({ "orderId": "CJORD1", "orderStatus": "CREATED", "orderAmount": 11.0 }))
+    }
+    async fn cj_pay(h: HeaderMap, axum::Json(body): axum::Json<Value>) -> axum::response::Response {
+        if !cj_authed(&h) {
+            return cj_denied();
+        }
+        CJ_PAID
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(body["orderId"].as_str().unwrap_or_default().to_owned());
+        cj_ok(json!("CJORD1"))
     }
     async fn cj_order(h: HeaderMap, Q(q): Q<HashMap<String, String>>) -> axum::response::Response {
         if !cj_authed(&h) {
@@ -4143,6 +4154,7 @@ async fn fake_payments() -> String {
             p(cj_create_order),
         )
         .route("/cj/api2.0/v1/shopping/order/getOrderDetail", g(cj_order))
+        .route("/cj/api2.0/v1/shopping/pay/payBalance", p(cj_pay))
         .route(
             "/shopify/{domain}/admin/api/2026-10/products.json",
             g(shopify_products),
@@ -13262,6 +13274,108 @@ async fn shop_dropships_from_cj() {
         (mine["status"].clone(), mine["track_number"].clone()),
         (json!("shipped"), json!("YT2612345")),
         "{mine}"
+    );
+
+    // On its own: orders with a city go to CJ and are paid from the
+    // balance there, within the limits.
+    let (s, _, saved) = h
+        .send(me(
+            "PUT",
+            "/suppliers/cj",
+            Some(
+                json!({ "usd_rate": "122.50", "markup_percent": 40, "auto_send": true,
+                         "auto_pay": true, "pay_order_limit": "20.00", "pay_day_limit": "15.00",
+                         "auto_add": true, "auto_add_max_price": "100.00" }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(
+        (saved["auto_send"].clone(), saved["pay_day_limit"].clone()),
+        (json!(true), json!("15.00")),
+        "{saved}"
+    );
+    let (s, _, bad) = h
+        .send(me(
+            "PUT",
+            "/suppliers/cj",
+            Some(json!({ "usd_rate": "122.50", "pay_order_limit": "lots" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    let order_with = |city: Option<&str>| {
+        public(
+            "POST",
+            &format!("/api/v1/public/shops/{key}/orders"),
+            Some(
+                json!({ "name": "Karim", "phone": "01811000000", "address": "Road 5",
+                         "city": city, "zip": "1209", "payment_method": "cod",
+                         "items": [{ "product_id": v1, "quantity": 1 }] }),
+            ),
+        )
+    };
+    let (s, _, _) = h.send(order_with(None)).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(
+        dhabok_api::dropship::forward_pass(env).await,
+        0,
+        "no city, left for a person"
+    );
+    let (s, _, _) = h.send(order_with(Some("Dhaka"))).await;
+    assert_eq!(s, StatusCode::CREATED);
+    assert_eq!(dhabok_api::dropship::forward_pass(env).await, 1);
+    assert_eq!(dhabok_api::dropship::forward_pass(env).await, 0, "once");
+    let (_, _, list) = h.send(get(&format!("{base}/orders"), &alice)).await;
+    let auto = list["orders"][0].clone();
+    assert_eq!(
+        (
+            auto["city"].clone(),
+            auto["status"].clone(),
+            auto["supplier_order"]["amount"].clone(),
+            auto["supplier_order"]["pay_status"].clone()
+        ),
+        (
+            json!("Dhaka"),
+            json!("confirmed"),
+            json!("11.00"),
+            json!("paid")
+        ),
+        "{list}"
+    );
+    assert_eq!(
+        CJ_PAID
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone(),
+        vec!["CJORD1".to_owned()]
+    );
+    // The next one would take the day over $15: a person pays for it.
+    h.send(order_with(Some("Dhaka"))).await;
+    assert_eq!(dhabok_api::dropship::forward_pass(env).await, 1);
+    let (_, _, list) = h.send(get(&format!("{base}/orders"), &alice)).await;
+    assert_eq!(
+        (
+            list["orders"][0]["supplier_order"]["status"].clone(),
+            list["orders"][0]["supplier_order"]["pay_status"].clone(),
+            list["orders"][0]["supplier_order"]["pay_error"].clone()
+        ),
+        (json!("placed"), json!("failed"), json!("over_day_limit")),
+        "{list}"
+    );
+    assert_eq!(
+        CJ_PAID
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len(),
+        1
+    );
+    let tenant_id: Uuid = tenant.parse().unwrap_or_default();
+    assert_eq!(
+        tenancy::dropship::trusted_kinds(&h.pool, tenant_id)
+            .await
+            .unwrap_or_default(),
+        vec!["supplier_add".to_owned()],
+        "agents add products without asking"
     );
 
     // Agents and Kotha ko use the same supplier, as the person.

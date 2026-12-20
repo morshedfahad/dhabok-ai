@@ -2229,7 +2229,12 @@
         "already_sent": "This order is already with CJ.",
         "not_paid": "Wait until the buyer has paid (or use cash on delivery).",
         "nothing_to_send": "Nothing in this order comes from CJ.",
-        "order_closed": "This order is cancelled or delivered."
+        "order_closed": "This order is cancelled or delivered.",
+        "needs_review": "Added hidden by an agent: its price is above your limit. Check it, then show it.",
+        "balance_low": "Your CJ balance is too low. Top it up in CJ.",
+        "over_order_limit": "dearer than your limit per order",
+        "over_day_limit": "today's limit is reached",
+        "amount_unknown": "CJ didn't say the amount"
       },
       "order": {
         "title": "Send to CJ",
@@ -2250,7 +2255,27 @@
           "delivered": "Delivered",
           "failed": "Not sent",
           "cancelled": "CJ cancelled it"
-        }
+        },
+        "amount": "CJ charges {amount}.",
+        "paidAuto": "Paid from your CJ balance. CJ will ship it.",
+        "payByHand": "Not paid automatically ({why}). Pay for it in your CJ account."
+      },
+      "auto": {
+        "title": "Run on its own",
+        "intro": "Everything here is off until you turn it on. Limits keep mistakes from costing much.",
+        "send": "Send orders to CJ automatically",
+        "sendHint": "Paid and cash-on-delivery orders that have a city go to CJ by themselves.",
+        "pay": "Pay CJ automatically",
+        "payHint": "Pays for each order from your CJ balance right after CJ has it. Top up your balance in CJ.",
+        "orderLimit": "Most per order (US$)",
+        "orderLimitHint": "Dearer orders wait for you to pay in CJ.",
+        "dayLimit": "Most per day (US$)",
+        "dayLimitHint": "Automatic payments in 24 hours stop at this amount.",
+        "add": "Agents add products without asking",
+        "addHint": "Otherwise each product an agent adds waits for your approval.",
+        "addLimit": "Highest price an agent may list (৳)",
+        "addLimitHint": "Dearer products are added hidden, for you to check.",
+        "badLimit": "Enter an amount like 50.00."
       }
     }
   },
@@ -2313,6 +2338,8 @@
       "slowDown": "That's a lot of orders at once. Wait a little and try again.",
       "other": "The order didn't go through. Try again."
     },
-    "tracking": "Tracking"
+    "tracking": "Tracking",
+    "city": "City",
+    "zip": "Postcode"
   }
 }

@@ -58,6 +58,12 @@ export function SupplierSettings({
       ship_to: text("ship_to") || "BD",
       keep_prices: f.get("keep_prices") === "on",
       enabled: f.get("enabled") === "on",
+      auto_send: f.get("auto_send") === "on",
+      auto_pay: f.get("auto_pay") === "on",
+      pay_order_limit: text("pay_order_limit") || "0",
+      pay_day_limit: text("pay_day_limit") || "0",
+      auto_add: f.get("auto_add") === "on",
+      auto_add_max_price: text("auto_add_max_price") || "0",
     });
     setBusy(false);
     if (res.ok) {
@@ -75,9 +81,13 @@ export function SupplierSettings({
             ? t("badMarkup")
             : field === "ship_to"
               ? t("badCountry")
-              : res.error.code === "rate_limited"
-                ? t("slowDown")
-                : loose(t)(`errors.${supplierError(reasonOf(res.error))}`),
+              : field === "pay_order_limit" ||
+                  field === "pay_day_limit" ||
+                  field === "auto_add_max_price"
+                ? t("auto.badLimit")
+                : res.error.code === "rate_limited"
+                  ? t("slowDown")
+                  : loose(t)(`errors.${supplierError(reasonOf(res.error))}`),
     );
   }
 
@@ -149,6 +159,56 @@ export function SupplierSettings({
             </span>
           </label>
         ))}
+        <fieldset className="border-border flex flex-col gap-3 border-t pt-4">
+          <legend className="pe-2 text-sm font-semibold">{t("auto.title")}</legend>
+          <p className="text-text-muted text-sm">{t("auto.intro")}</p>
+          <Switch
+            name="auto_send"
+            on={supplier?.auto_send ?? false}
+            label={t("auto.send")}
+            hint={t("auto.sendHint")}
+          />
+          <Switch
+            name="auto_pay"
+            on={supplier?.auto_pay ?? false}
+            label={t("auto.pay")}
+            hint={t("auto.payHint")}
+          />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField
+              id={`${id}-order-limit`}
+              name="pay_order_limit"
+              label={t("auto.orderLimit")}
+              hint={t("auto.orderLimitHint")}
+              inputMode="decimal"
+              dir="ltr"
+              defaultValue={supplier?.pay_order_limit ?? "50.00"}
+            />
+            <TextField
+              id={`${id}-day-limit`}
+              name="pay_day_limit"
+              label={t("auto.dayLimit")}
+              hint={t("auto.dayLimitHint")}
+              inputMode="decimal"
+              dir="ltr"
+              defaultValue={supplier?.pay_day_limit ?? "200.00"}
+            />
+          </div>
+          <Switch
+            name="auto_add"
+            on={supplier?.auto_add ?? false}
+            label={t("auto.add")}
+            hint={t("auto.addHint")}
+          />
+          <TextField
+            id={`${id}-add-limit`}
+            name="auto_add_max_price"
+            label={t("auto.addLimit")}
+            hint={t("auto.addLimitHint")}
+            inputMode="decimal"
+            defaultValue={supplier?.auto_add_max_price ?? "5000.00"}
+          />
+        </fieldset>
         <div>
           <Button type="submit" disabled={busy}>
             {busy ? t("saving") : supplier ? t("save") : t("connect")}
@@ -156,6 +216,34 @@ export function SupplierSettings({
         </div>
       </form>
     </fieldset>
+  );
+}
+
+function Switch({
+  name,
+  on,
+  label,
+  hint,
+}: {
+  name: string;
+  on: boolean;
+  label: string;
+  hint: string;
+}) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm">
+      <input
+        type="checkbox"
+        role="switch"
+        name={name}
+        defaultChecked={on}
+        className="accent-primary mt-0.5 size-5 shrink-0"
+      />
+      <span className="flex flex-col">
+        <span className="font-medium">{label}</span>
+        <span className="text-text-muted">{hint}</span>
+      </span>
+    </label>
   );
 }
 
@@ -362,7 +450,20 @@ export function OrderSupplier({ tenantId, order }: { tenantId: string; order: Sh
               </span>
             ) : null}
           </p>
-          {sent.status === "placed" ? <p className="text-text-muted">{t("payInCj")}</p> : null}
+          {sent.amount ? (
+            <p className="text-text-muted">{t("amount", { amount: usd(sent.amount) })}</p>
+          ) : null}
+          {sent.pay_status === "paid" || sent.pay_status === "paying" ? (
+            <p className="text-success">{t("paidAuto")}</p>
+          ) : sent.status === "placed" ? (
+            <p className="text-text-muted">
+              {sent.pay_error
+                ? t("payByHand", {
+                    why: loose(te)(`errors.${supplierError(sent.pay_error)}`),
+                  })
+                : t("payInCj")}
+            </p>
+          ) : null}
           {sent.track_number ? (
             <p>
               {t("tracking")}{" "}
@@ -392,9 +493,20 @@ export function OrderSupplier({ tenantId, order }: { tenantId: string; order: Sh
         <form onSubmit={(e) => void send(e)} noValidate className="flex flex-col gap-3">
           {error ? <Alert tone="danger">{error}</Alert> : null}
           <div className="grid gap-3 sm:grid-cols-3">
-            <TextField id={`${id}-city`} name="city" label={t("city")} />
+            <TextField
+              id={`${id}-city`}
+              name="city"
+              label={t("city")}
+              defaultValue={order.city ?? ""}
+            />
             <TextField id={`${id}-province`} name="province" label={t("province")} />
-            <TextField id={`${id}-zip`} name="zip" label={t("zip")} inputMode="numeric" />
+            <TextField
+              id={`${id}-zip`}
+              name="zip"
+              label={t("zip")}
+              inputMode="numeric"
+              defaultValue={order.zip ?? ""}
+            />
           </div>
           <div>
             <Button type="submit" disabled={busy}>
