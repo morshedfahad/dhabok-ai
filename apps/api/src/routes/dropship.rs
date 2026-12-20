@@ -208,6 +208,7 @@ pub async fn import(
         &body.supplier_product_id,
         body.supplier_variant_id.as_deref(),
         price,
+        false,
         &meta.request_meta(),
     )
     .await

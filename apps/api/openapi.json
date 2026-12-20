@@ -19193,6 +19193,36 @@
           }
         }
       },
+      "AutoSettings": {
+        "type": "object",
+        "description": "What runs without a person: sending orders, paying for them at the\nsupplier (within limits) and agents adding products.",
+        "properties": {
+          "auto_add": {
+            "type": "boolean",
+            "description": "Agents add products without asking."
+          },
+          "auto_add_max_price": {
+            "type": "string",
+            "description": "Taka: products an agent prices above this are added hidden."
+          },
+          "auto_pay": {
+            "type": "boolean",
+            "description": "Pay for an order from the balance at the supplier once it has it."
+          },
+          "auto_send": {
+            "type": "boolean",
+            "description": "Send paid and cash-on-delivery orders that have a city."
+          },
+          "pay_day_limit": {
+            "type": "string",
+            "description": "US dollars paid automatically in a day, at most."
+          },
+          "pay_order_limit": {
+            "type": "string",
+            "description": "US dollars, e.g. `\"50.00\"`: dearer orders wait for a person."
+          }
+        }
+      },
       "Binding": {
         "type": "object",
         "required": [
@@ -23584,6 +23614,13 @@
           "address": {
             "type": "string"
           },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "City and postcode: optional, but a dropshipping supplier needs the\ncity to send the order on its own."
+          },
           "email": {
             "type": [
               "string",
@@ -23608,6 +23645,12 @@
           },
           "phone": {
             "type": "string"
+          },
+          "zip": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -26393,37 +26436,44 @@
         }
       },
       "SupplierInput": {
-        "type": "object",
-        "description": "A supplier's settings to save. The API checks the key with the\nsupplier and seals it.",
-        "required": [
-          "usd_rate"
-        ],
-        "properties": {
-          "api_key": {
-            "type": [
-              "string",
-              "null"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AutoSettings"
+          },
+          {
+            "type": "object",
+            "required": [
+              "usd_rate"
             ],
-            "description": "The supplier's API key. Leave empty to keep the saved one."
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "keep_prices": {
-            "type": "boolean"
-          },
-          "markup_percent": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "ship_to": {
-            "type": "string"
-          },
-          "usd_rate": {
-            "type": "string",
-            "description": "Taka per US dollar, e.g. `\"122.50\"`."
+            "properties": {
+              "api_key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The supplier's API key. Leave empty to keep the saved one."
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "keep_prices": {
+                "type": "boolean"
+              },
+              "markup_percent": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "ship_to": {
+                "type": "string"
+              },
+              "usd_rate": {
+                "type": "string",
+                "description": "Taka per US dollar, e.g. `\"122.50\"`."
+              }
+            }
           }
-        }
+        ],
+        "description": "A supplier's settings to save. The API checks the key with the\nsupplier and seals it."
       },
       "SupplierOrderView": {
         "type": "object",
@@ -26435,6 +26485,13 @@
           "updated_at"
         ],
         "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the supplier charges, in US dollars, once known."
+          },
           "error": {
             "type": [
               "string",
@@ -26447,6 +26504,20 @@
               "string",
               "null"
             ]
+          },
+          "pay_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it wasn't paid automatically."
+          },
+          "pay_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`paying`, `paid` or `failed` (automatic payment); `None` when not tried."
           },
           "provider": {
             "type": "string",
@@ -26566,53 +26637,60 @@
         }
       },
       "SupplierView": {
-        "type": "object",
-        "description": "A connected supplier, as the organization sees it (keys never shown).",
-        "required": [
-          "provider",
-          "usd_rate",
-          "markup_percent",
-          "ship_to",
-          "keep_prices",
-          "enabled",
-          "products"
-        ],
-        "properties": {
-          "enabled": {
-            "type": "boolean"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AutoSettings"
           },
-          "keep_prices": {
-            "type": "boolean"
-          },
-          "last_error": {
-            "type": [
-              "string",
-              "null"
+          {
+            "type": "object",
+            "required": [
+              "provider",
+              "usd_rate",
+              "markup_percent",
+              "ship_to",
+              "keep_prices",
+              "enabled",
+              "products"
             ],
-            "description": "Why the last call to the supplier failed, or `None`."
-          },
-          "markup_percent": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "products": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Shop products this supplier sends."
-          },
-          "provider": {
-            "type": "string",
-            "description": "`cj`."
-          },
-          "ship_to": {
-            "type": "string",
-            "description": "Where buyers are, e.g. `BD`."
-          },
-          "usd_rate": {
-            "type": "string",
-            "description": "Taka per US dollar, e.g. `\"122.50\"`."
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "keep_prices": {
+                "type": "boolean"
+              },
+              "last_error": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why the last call to the supplier failed, or `None`."
+              },
+              "markup_percent": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "products": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Shop products this supplier sends."
+              },
+              "provider": {
+                "type": "string",
+                "description": "`cj`."
+              },
+              "ship_to": {
+                "type": "string",
+                "description": "Where buyers are, e.g. `BD`."
+              },
+              "usd_rate": {
+                "type": "string",
+                "description": "Taka per US dollar, e.g. `\"122.50\"`."
+              }
+            }
           }
-        }
+        ],
+        "description": "A connected supplier, as the organization sees it (keys never shown)."
       },
       "SupplyView": {
         "type": "object",

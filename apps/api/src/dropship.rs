@@ -359,9 +359,15 @@ impl Cj {
         if ok {
             return Ok(v["data"].clone());
         }
+        let message = v["message"]
+            .as_str()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         Err(match v["code"].as_i64() {
             Some(1_600_001..=1_600_003) => "credentials_rejected",
             Some(1_600_200) => "rate_limited",
+            Some(1_604_000) => "balance_low",
+            _ if message.contains("balance") || message.contains("insufficient") => "balance_low",
             _ => "supplier_error",
         })
     }
@@ -442,12 +448,17 @@ impl Cj {
         Ok(detail_in(&data))
     }
 
-    /// Creates an order at CJ; returns CJ's order id. Sending the same
-    /// order again returns the same order.
+    /// Creates an order at CJ (unpaid); returns CJ's order id and what it
+    /// charges (US cents), when it says. Sending the same order again
+    /// returns the same order.
     ///
     /// # Errors
     /// A short code.
-    pub async fn create_order(&self, token: &str, body: &Value) -> Result<String, &'static str> {
+    pub async fn create_order(
+        &self,
+        token: &str,
+        body: &Value,
+    ) -> Result<(String, Option<i64>), &'static str> {
         let data = self
             .call(
                 true,
@@ -461,7 +472,23 @@ impl Cj {
         if id.is_empty() {
             return Err("bad_response");
         }
-        Ok(id)
+        Ok((id, usd_cents(&data["orderAmount"])))
+    }
+
+    /// Pays for an order from the balance at CJ.
+    ///
+    /// # Errors
+    /// A short code (`balance_low`, …).
+    pub async fn pay(&self, token: &str, id: &str) -> Result<(), &'static str> {
+        self.call(
+            true,
+            "shopping/pay/payBalance",
+            Some(token),
+            &[],
+            Some(json!({ "orderId": id })),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// What CJ says about one of its orders.
@@ -804,6 +831,7 @@ pub async fn import_product(
     supplier_product_id: &str,
     supplier_variant_id: Option<&str>,
     price: Option<i64>,
+    by_agent: bool,
     meta: &tenancy::RequestMeta,
 ) -> Result<ProductView, Fail> {
     let pid = supplier_product_id.trim();
@@ -843,8 +871,15 @@ pub async fn import_product(
         logistic_name: freight.name,
         shipping_days: freight.days,
         supplier_stock: variant.stock,
+        needs_review: false,
     };
     let price = price.unwrap_or_else(|| access.price(item.cost_cents, item.shipping_cents));
+    // An agent working without approval stays within the price limit;
+    // dearer products wait, hidden, for a person.
+    let item = Imported {
+        needs_review: by_agent && access.auto_add && price > access.auto_add_max_price_minor,
+        ..item
+    };
     let mut view = store::import(env.pool, actor, tenant_id, provider, &item, price, meta).await?;
     // The picture is a nice-to-have: the product stays without it.
     if let (Some(storage), Some(address)) = (storage, variant.image.or(detail.image)) {
@@ -924,11 +959,12 @@ pub async fn agent_tool(t: AgentTool<'_>, kind: &str, arguments: &str) -> ai::to
                     &arg("supplier_product_id"),
                     None,
                     price.flatten(),
+                    true,
                     &tenancy::RequestMeta::default(),
                 )
                 .await
                 .map(|p| {
-                    json!({ "added": true, "name": p.name, "price_taka": p.price, "shown": p.active,
+                    json!({ "added": true, "name": p.name, "price_taka": p.price, "shown": p.active, "waits_for_review": p.supply.as_ref().is_some_and(|s| s.last_error.as_deref() == Some("needs_review")),
                             "shipping": p.supply.map(|s| json!({ "cost_usd": s.cost, "shipping_usd": s.shipping, "days": s.shipping_days })) })
                 }),
             }
@@ -966,7 +1002,10 @@ pub async fn forward(env: DropEnv<'_>, plan: &ForwardPlan) -> Result<String, &'s
     let cj = Cj::new(env.test_base)?;
     let body = order_body(plan);
     let sent = with_token!(env, &cj, &plan.supplier, |t| cj.create_order(&t, &body));
-    let outcome = sent.as_deref().map_err(|e| *e);
+    let outcome = match &sent {
+        Ok((id, amount)) => Ok((id.as_str(), *amount)),
+        Err(e) => Err(*e),
+    };
     if let Err(e) = store::finish_forward(
         env.pool,
         plan.supplier.tenant_id,
@@ -977,8 +1016,57 @@ pub async fn forward(env: DropEnv<'_>, plan: &ForwardPlan) -> Result<String, &'s
     .await
     {
         tracing::warn!(error = %e, "recording a supplier order failed");
+        return sent.map(|s| s.0);
     }
-    sent
+    let (id, _) = sent?;
+    if plan.supplier.auto_pay {
+        pay(env, &cj, plan, &id).await;
+    }
+    Ok(id)
+}
+
+/// Pays for an order the supplier has, when the organization's limits
+/// allow; otherwise it waits for a person (who pays at the supplier).
+async fn pay(env: DropEnv<'_>, cj: &Cj, plan: &ForwardPlan, id: &str) {
+    let (tenant, provider) = (plan.supplier.tenant_id, plan.supplier.provider.as_str());
+    match store::start_payment(env.pool, tenant, plan.order_id, provider).await {
+        Ok(Ok(())) => {}
+        Ok(Err(why)) => {
+            tracing::info!(why, "an order is left for a person to pay");
+            return;
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "checking payment limits failed");
+            return;
+        }
+    }
+    let paid = with_token!(env, cj, &plan.supplier, |t| cj.pay(&t, id));
+    if let Err(e) = store::finish_payment(env.pool, tenant, plan.order_id, provider, paid).await {
+        tracing::warn!(error = %e, "recording a supplier payment failed");
+    }
+}
+
+/// Sends orders that are due to go automatically; returns how many were
+/// tried.
+pub async fn forward_pass(env: DropEnv<'_>) -> usize {
+    let due = match store::claim_forwards(env.pool, 10).await {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::warn!(error = %e, "listing orders to send failed");
+            return 0;
+        }
+    };
+    for d in &due {
+        match store::start_auto_forward(env.pool, d).await {
+            Ok(plan) => {
+                if let Err(code) = forward(env, &plan).await {
+                    tracing::info!(code, "an order wasn't sent automatically");
+                }
+            }
+            Err(e) => tracing::info!(error = %e, "an order can't be sent automatically"),
+        }
+    }
+    due.len()
 }
 
 /// Reads the tracking of sent orders that are due; returns how many were

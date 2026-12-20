@@ -55,6 +55,9 @@ pub struct Gate {
     pub decisions: Vec<(String, Value, bool)>,
     /// Set when the answer stopped to ask a person.
     pub paused: Option<Paused>,
+    /// Tool kinds the organization lets run without asking (e.g.
+    /// `supplier_add` when it turned on agents adding products).
+    pub trusted_kinds: Vec<String>,
 }
 
 /// Where an answer stopped for approval.
@@ -214,11 +217,11 @@ pub async fn answer_gated(
         // person's approval has it.
         if let Some(gate) = gate.as_deref_mut() {
             for call in &c.tool_calls {
-                let Some(tool) = tools
-                    .tools
-                    .iter()
-                    .find(|t| t.def.key == call.function.name && t.requires_approval)
-                else {
+                let Some(tool) = tools.tools.iter().find(|t| {
+                    t.def.key == call.function.name
+                        && t.requires_approval
+                        && !gate.trusted_kinds.contains(&t.kind)
+                }) else {
                     continue;
                 };
                 let arguments = arguments_of(call);

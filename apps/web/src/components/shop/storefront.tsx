@@ -83,6 +83,8 @@ export function Storefront({ shopKey, shop }: { shopKey: string; shop: Storefron
       phone: text("phone"),
       email: text("email") || null,
       address: text("address"),
+      city: text("city").trim() || null,
+      zip: text("zip").trim() || null,
       note: text("note"),
       payment_method: method,
       items: lines.map((l) => ({ product_id: l.product.id, quantity: l.quantity })),
@@ -266,6 +268,25 @@ export function Storefront({ shopKey, shop }: { shopKey: string; shop: Storefron
               rows={3}
               autoComplete="street-address"
             />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                id={`${id}-city`}
+                name="city"
+                label={t("city")}
+                hint={t("optional")}
+                maxLength={50}
+                autoComplete="address-level2"
+              />
+              <TextField
+                id={`${id}-zip`}
+                name="zip"
+                label={t("zip")}
+                hint={t("optional")}
+                maxLength={20}
+                inputMode="numeric"
+                autoComplete="postal-code"
+              />
+            </div>
             <TextAreaField
               id={`${id}-note`}
               name="note"

@@ -91,6 +91,9 @@ async fn run_one(
     let mut gate = crate::tool_loop::Gate {
         decisions: std::mem::take(&mut job.decisions),
         paused: None,
+        trusted_kinds: tenancy::dropship::trusted_kinds(pool, claim.tenant_id)
+            .await
+            .unwrap_or_default(),
     };
     // A checkpoint that can't be read is ignored: the task starts afresh.
     let resume = job
