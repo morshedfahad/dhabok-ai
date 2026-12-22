@@ -2,7 +2,9 @@
  * The browser worker (roadmap step 8, part C).
  *
  * `POST /read` opens one page in a fresh browser context and returns its
- * title and visible text. Only the API and worker reach this service (its
+ * title and visible text. `POST /act` does the same after running a few
+ * steps on the page (click, fill, select, check, press, wait), so agents
+ * can use forms and buttons. Only the API and worker reach this service (its
  * own network), with a shared token. Every request the page makes passes
  * through here first:
  * - pages and frames must be on the allowed domains, over HTTPS;
@@ -14,20 +16,30 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 
-import { chromium, type Browser, type Route } from "playwright-core";
+import { chromium, type Browser, type Locator, type Page, type Route } from "playwright-core";
 
 import { BlockedAddress, safeFetch } from "./fetch.ts";
-import { checkPageUrl, clampText, hostAllowed, parseReadRequest } from "./policy.ts";
+import {
+  checkPageUrl,
+  clampText,
+  hostAllowed,
+  parseActRequest,
+  parseReadRequest,
+  type ActRequest,
+  type Step,
+} from "./policy.ts";
 
 const PORT = Number(process.env.PORT ?? 8090);
 const TOKEN = process.env.BROWSER_WORKER_TOKEN ?? "";
 const CHROMIUM = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium-browser";
 const MAX_PAGES = Math.max(1, Number(process.env.MAX_PAGES ?? 2));
 const MAX_WAITING = 8;
-const BODY_MAX = 16 * 1024;
+const BODY_MAX = 64 * 1024;
 const SKIPPED = new Set(["image", "media", "font"]);
 /** The most one resource (page, script, data) may be. */
 const RESOURCE_MAX = 5 * 1024 * 1024;
+/** The longest one step may wait for its element. */
+const STEP_MAX_MS = 5000;
 
 if (TOKEN.length < 24) {
   console.error("BROWSER_WORKER_TOKEN must be at least 24 characters");
@@ -89,6 +101,13 @@ async function slot<T>(work: () => Promise<T>): Promise<T | "busy"> {
 
 // ---------- reading a page ----------
 
+interface StepResult {
+  action: string;
+  target: string;
+  ok: boolean;
+  error?: string;
+}
+
 interface ReadResult {
   error?: string;
   status?: number;
@@ -96,13 +115,62 @@ interface ReadResult {
   title?: string;
   text?: string;
   truncated?: boolean;
+  steps?: StepResult[];
 }
 
-async function readPage(
+/** Finds the element a step means: `css:` selector, or label, text or name. */
+function locate(page: Page, target: string): Locator {
+  if (target.startsWith("css:")) return page.locator(target.slice(4).trim()).first();
+  const exact = { exact: false };
+  return page
+    .getByLabel(target, exact)
+    .or(page.getByPlaceholder(target, exact))
+    .or(page.getByRole("button", { name: target }))
+    .or(page.getByRole("link", { name: target }))
+    .or(page.getByText(target, exact))
+    .first();
+}
+
+async function runStep(page: Page, step: Step, timeout: number): Promise<void> {
+  const opts = { timeout };
+  switch (step.action) {
+    case "click":
+      await locate(page, step.target).click(opts);
+      break;
+    case "fill":
+      await locate(page, step.target).fill(step.value, opts);
+      break;
+    case "select":
+      await locate(page, step.target).selectOption({ label: step.value }, opts);
+      break;
+    case "check":
+      await locate(page, step.target).check(opts);
+      break;
+    case "uncheck":
+      await locate(page, step.target).uncheck(opts);
+      break;
+    case "press":
+      if (step.target) await locate(page, step.target).press(step.value, opts);
+      else await page.keyboard.press(step.value);
+      break;
+    case "wait":
+      await page.waitForTimeout(Number(step.value || "1000"));
+      break;
+  }
+  // Let a click or key that submits a form finish loading.
+  await page.waitForLoadState("domcontentloaded", { timeout }).catch(() => {});
+}
+
+/**
+ * Opens `url` in a fresh context with every request checked, runs `steps`
+ * (none for a plain read), and returns the page's title and text.
+ */
+async function openPage(
   url: string,
   allowed: string[],
   timeoutMs: number,
   maxChars: number,
+  steps: Step[],
 ): Promise<ReadResult> {
   const refused = checkPageUrl(url, allowed);
   if (refused) return { error: refused };
@@ -122,6 +190,11 @@ async function readPage(
       void ws.close();
     });
     const page = await context.newPage();
+    // New tabs and pop-ups are closed: everything happens in this page.
+    context.on("page", (p) => {
+      if (p !== page) void p.close().catch(() => {});
+    });
+    page.on("dialog", (d) => void d.dismiss().catch(() => {}));
     const handle = async (route: Route) => {
       const req = route.request();
       let target: URL;
@@ -168,6 +241,7 @@ async function readPage(
     };
     await page.route("**/*", handle);
     let status: number | undefined;
+    const startedAt = Date.now();
     try {
       const res = await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
       status = res?.status();
@@ -181,8 +255,35 @@ async function readPage(
     await page
       .waitForLoadState("networkidle", { timeout: Math.min(3000, timeoutMs) })
       .catch(() => {});
-    const title = (await page.title()).slice(0, 300);
-    const raw = await page.evaluate(() => document.body?.innerText ?? "");
+    const done: StepResult[] = [];
+    for (const step of steps) {
+      const left = timeoutMs - (Date.now() - startedAt);
+      const record: StepResult = { action: step.action, target: step.target, ok: false };
+      done.push(record);
+      if (left < 500) {
+        record.error = "timeout";
+        break;
+      }
+      try {
+        await runStep(page, step, Math.min(STEP_MAX_MS, left));
+        record.ok = true;
+      } catch (e) {
+        record.error = e instanceof Error && e.name === "TimeoutError" ? "not_found" : "failed";
+      }
+      // A step that led off the allowed sites stops the run.
+      if (blocked) {
+        record.ok = false;
+        record.error = blocked;
+      }
+      if (!record.ok) break;
+    }
+    if (steps.length > 0) {
+      await page
+        .waitForLoadState("networkidle", { timeout: Math.min(2000, timeoutMs) })
+        .catch(() => {});
+    }
+    const title = (await page.title().catch(() => "")).slice(0, 300);
+    const raw = await page.evaluate(() => document.body?.innerText ?? "").catch(() => "");
     const { text, truncated } = clampText(raw, maxChars);
     return {
       ...(status === undefined ? {} : { status }),
@@ -190,6 +291,7 @@ async function readPage(
       title,
       text,
       truncated,
+      ...(steps.length > 0 ? { steps: done } : {}),
     };
   } finally {
     await context.close().catch(() => {});
@@ -229,7 +331,8 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 const server = createServer((req, res) => {
   void (async () => {
     if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true });
-    if (req.method !== "POST" || req.url !== "/read") return send(res, 404, { error: "not_found" });
+    const route = req.url === "/read" || req.url === "/act" ? req.url : null;
+    if (req.method !== "POST" || !route) return send(res, 404, { error: "not_found" });
     if (!authorized(req)) return send(res, 401, { error: "unauthorized" });
     let body: unknown;
     try {
@@ -237,18 +340,25 @@ const server = createServer((req, res) => {
     } catch {
       return send(res, 400, { error: "bad_request" });
     }
-    const input = parseReadRequest(body);
+    const input: ActRequest | null =
+      route === "/act"
+        ? parseActRequest(body)
+        : (() => {
+            const read = parseReadRequest(body);
+            return read ? { ...read, steps: [] } : null;
+          })();
     if (!input) return send(res, 400, { error: "bad_request" });
+    const steps = input.steps;
     const deadline = input.timeoutMs + 3000;
     const result = await slot(() =>
       Promise.race([
-        readPage(input.url, input.allowedDomains, input.timeoutMs, input.maxChars),
+        openPage(input.url, input.allowedDomains, input.timeoutMs, input.maxChars, steps),
         new Promise<ReadResult>((resolve) =>
           setTimeout(() => resolve({ error: "timeout" }), deadline),
         ),
       ]),
     ).catch((e: unknown) => {
-      console.error("reading a page failed", e instanceof Error ? e.message : e);
+      console.error("opening a page failed", e instanceof Error ? e.message : e);
       return { error: "unreachable" } satisfies ReadResult;
     });
     if (result === "busy") return send(res, 503, { error: "busy" });

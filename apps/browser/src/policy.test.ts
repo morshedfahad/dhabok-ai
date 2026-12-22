@@ -5,6 +5,7 @@ import {
   clampText,
   hostAllowed,
   isPublicAddress,
+  parseActRequest,
   parseReadRequest,
 } from "./policy.ts";
 
@@ -63,5 +64,33 @@ describe("policy", () => {
     expect(parseReadRequest({ ...ok, timeout_ms: 10 })).toBeNull();
     expect(parseReadRequest({ ...ok, allowed_domains: "x.com" })).toBeNull();
     expect(parseReadRequest(null)).toBeNull();
+  });
+
+  it("checks action steps", () => {
+    const base = {
+      url: "https://example.com/",
+      allowed_domains: ["example.com"],
+      timeout_ms: 10000,
+      max_chars: 1000,
+    };
+    const ok = parseActRequest({
+      ...base,
+      steps: [
+        { action: "fill", target: "Email", value: "a@b.c" },
+        { action: "click", target: "Send" },
+        { action: "press", value: "Enter" },
+        { action: "wait", value: "500" },
+      ],
+    });
+    expect(ok?.steps).toHaveLength(4);
+    expect(parseActRequest({ ...base, steps: [] })).toBeNull();
+    expect(parseActRequest({ ...base, steps: [{ action: "eval", target: "x" }] })).toBeNull();
+    expect(parseActRequest({ ...base, steps: [{ action: "click" }] })).toBeNull();
+    expect(parseActRequest({ ...base, steps: [{ action: "fill", target: "Email" }] })).toBeNull();
+    expect(parseActRequest({ ...base, steps: [{ action: "press", value: "F12" }] })).toBeNull();
+    expect(parseActRequest({ ...base, steps: [{ action: "wait", value: "60000" }] })).toBeNull();
+    expect(
+      parseActRequest({ ...base, steps: Array(21).fill({ action: "click", target: "a" }) }),
+    ).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
-//! The browser tool (roadmap step 8, part C): reads a web page in a real
-//! browser, so pages built by JavaScript can be read too.
+//! The browser tools: `browser_read` reads a web page in a real browser, so
+//! pages built by JavaScript can be read too; `browser_act` also clicks,
+//! types and picks on the page (forms, buttons) before reading it.
 //!
 //! The browser runs in its own container (`apps/browser`), reachable only
 //! by the API and worker, with a shared token. This side checks the address
@@ -47,6 +48,105 @@ struct WorkerReply {
     text: String,
     #[serde(default)]
     truncated: bool,
+    #[serde(default)]
+    steps: Vec<StepReply>,
+}
+
+#[derive(Debug, Deserialize)]
+struct StepReply {
+    #[serde(default)]
+    action: String,
+    #[serde(default)]
+    target: String,
+    #[serde(default)]
+    ok: bool,
+    #[serde(default)]
+    error: Option<String>,
+}
+
+/// The actions a step may take.
+pub const ACTIONS: [&str; 7] = [
+    "click", "fill", "select", "check", "uncheck", "press", "wait",
+];
+/// Keys `press` may send.
+pub const KEYS: [&str; 7] = [
+    "Enter",
+    "Tab",
+    "Escape",
+    "ArrowDown",
+    "ArrowUp",
+    "Space",
+    "Backspace",
+];
+/// The most steps in one call.
+pub const MAX_STEPS: usize = 20;
+
+/// The JSON schema the model is given for the page actions tool.
+#[must_use]
+pub fn act_schema() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "url": { "type": "string", "description": "The full https:// address of the page to open first." },
+            "steps": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_STEPS,
+                "description": "What to do on the page, in order. Read the page first to know the labels.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "action": { "type": "string", "enum": ACTIONS },
+                        "target": { "type": "string", "description": "The field's label or placeholder, the button or link text, or css:<selector>. Not needed for wait." },
+                        "value": { "type": "string", "description": "Text to type (fill), option label (select), key (press: one of Enter, Tab, Escape, ArrowDown, ArrowUp, Space, Backspace), or milliseconds up to 5000 (wait)." }
+                    },
+                    "required": ["action"],
+                    "additionalProperties": false
+                }
+            }
+        },
+        "required": ["url", "steps"],
+        "additionalProperties": false
+    })
+}
+
+/// The steps from the model's arguments, checked like the worker does.
+///
+/// # Errors
+/// `invalid_arguments`.
+pub fn check_steps(raw_args: &str) -> Result<Vec<Value>, &'static str> {
+    let args: Value = serde_json::from_str(raw_args).map_err(|_| "invalid_arguments")?;
+    let steps = args["steps"].as_array().ok_or("invalid_arguments")?;
+    if steps.is_empty() || steps.len() > MAX_STEPS {
+        return Err("invalid_arguments");
+    }
+    steps
+        .iter()
+        .map(|s| {
+            let action = s["action"]
+                .as_str()
+                .filter(|a| ACTIONS.contains(a))
+                .ok_or("invalid_arguments")?;
+            let target = s["target"].as_str().unwrap_or("").trim();
+            let value = s["value"].as_str();
+            if target.chars().count() > 300 || value.is_some_and(|v| v.chars().count() > 2000) {
+                return Err("invalid_arguments");
+            }
+            let fine = match action {
+                "press" => value.is_some_and(|v| KEYS.contains(&v)),
+                "wait" => value
+                    .unwrap_or("1000")
+                    .parse::<u32>()
+                    .is_ok_and(|ms| ms <= 5000),
+                "fill" | "select" => !target.is_empty() && value.is_some(),
+                _ => !target.is_empty(),
+            };
+            if !fine {
+                return Err("invalid_arguments");
+            }
+            Ok(json!({ "action": action, "target": target, "value": value.unwrap_or("") }))
+        })
+        .collect()
 }
 
 fn failed(code: &'static str, started: Instant, text: &str) -> CallOutcome {
@@ -92,6 +192,35 @@ pub async fn read(
     raw_args: &str,
     limits: &CallLimits,
 ) -> CallOutcome {
+    open(http, worker, raw_args, limits, None).await
+}
+
+/// Opens a page, runs the model's steps on it (click, fill, select, check,
+/// press, wait) and returns what each step did and the page after them.
+/// Never fails: problems are described in the outcome.
+pub async fn act(
+    http: &reqwest::Client,
+    worker: Option<&BrowserWorker>,
+    raw_args: &str,
+    limits: &CallLimits,
+) -> CallOutcome {
+    match check_steps(raw_args) {
+        Ok(steps) => open(http, worker, raw_args, limits, Some(steps)).await,
+        Err(code) => failed(
+            code,
+            Instant::now(),
+            "each step needs a known action and its target or value",
+        ),
+    }
+}
+
+async fn open(
+    http: &reqwest::Client,
+    worker: Option<&BrowserWorker>,
+    raw_args: &str,
+    limits: &CallLimits,
+    steps: Option<Vec<Value>>,
+) -> CallOutcome {
     let started = Instant::now();
     let url = match check_address(raw_args, &limits.allowed_domains) {
         Ok(u) => u,
@@ -111,16 +240,23 @@ pub async fn read(
             "the browser is not available",
         );
     };
+    let mut body = json!({
+        "url": url.as_str(),
+        "allowed_domains": limits.allowed_domains,
+        "timeout_ms": u64::try_from(limits.timeout.as_millis()).unwrap_or(10_000),
+        "max_chars": limits.max_response_bytes,
+    });
+    let path = if let Some(steps) = steps {
+        body["steps"] = Value::Array(steps);
+        "act"
+    } else {
+        "read"
+    };
     let res = http
-        .post(format!("{}/read", worker.url))
+        .post(format!("{}/{path}", worker.url))
         .bearer_auth(&worker.token)
         .timeout(limits.timeout + SLACK)
-        .json(&json!({
-            "url": url.as_str(),
-            "allowed_domains": limits.allowed_domains,
-            "timeout_ms": u64::try_from(limits.timeout.as_millis()).unwrap_or(10_000),
-            "max_chars": limits.max_response_bytes,
-        }))
+        .json(&body)
         .send()
         .await;
     let res = match res {
@@ -171,14 +307,46 @@ pub async fn read(
         text.push_str("\n[The page was cut short.]");
     }
     let status = reply.status.unwrap_or(200);
-    let error = (status >= 400).then_some("http_error");
+    let mut done = String::new();
+    for (i, step) in reply.steps.iter().enumerate() {
+        let target: String = step.target.chars().take(80).collect();
+        let what = if step.ok {
+            "done".to_owned()
+        } else {
+            match step.error.as_deref() {
+                Some("not_found") => "failed: no such element on the page".to_owned(),
+                Some("domain_not_allowed") => {
+                    "failed: it led to a site that is not allowed".to_owned()
+                }
+                Some("blocked_address") => "failed: it led to a private network".to_owned(),
+                Some("timeout") => "failed: out of time".to_owned(),
+                _ => "failed".to_owned(),
+            }
+        };
+        done.push_str(&format!(
+            "Step {}: {} {target:?}: {what}\n",
+            i + 1,
+            step.action
+        ));
+    }
+    let failed_step = reply.steps.iter().any(|s| !s.ok);
+    let error = if status >= 400 {
+        Some("http_error")
+    } else if failed_step {
+        Some("step_failed")
+    } else {
+        None
+    };
+    if !done.is_empty() {
+        done.push('\n');
+    }
     let body = format!(
-        "Page: {}\nAddress: {}\n\n{text}",
+        "{done}Page: {}\nAddress: {}\n\n{text}",
         reply.title, reply.final_url
     );
     CallOutcome {
         response_bytes: u32::try_from(body.len()).unwrap_or(u32::MAX),
-        text: if error.is_some() {
+        text: if status >= 400 {
             format!("The site answered with HTTP {status}.\n{body}")
         } else {
             body
@@ -217,5 +385,27 @@ mod tests {
             check_address(r#"{"page": "x"}"#, &allowed),
             Err("invalid_arguments")
         );
+    }
+
+    #[test]
+    fn steps_are_checked() {
+        let ok = check_steps(
+            r#"{"url":"https://example.com","steps":[{"action":"fill","target":"Email","value":"a@b.c"},{"action":"click","target":"Send"},{"action":"press","value":"Enter"},{"action":"wait"}]}"#,
+        )
+        .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(ok.len(), 4);
+        assert_eq!(ok[3]["value"], "");
+        for bad in [
+            r#"{"steps":[]}"#,
+            r#"{"steps":[{"action":"eval","target":"x"}]}"#,
+            r#"{"steps":[{"action":"click"}]}"#,
+            r#"{"steps":[{"action":"fill","target":"Email"}]}"#,
+            r#"{"steps":[{"action":"press","value":"F12"}]}"#,
+            r#"{"steps":[{"action":"wait","value":"9000"}]}"#,
+            r#"{"url":"x"}"#,
+        ] {
+            assert_eq!(check_steps(bad), Err("invalid_arguments"), "{bad}");
+        }
+        assert_eq!(act_schema()["properties"]["steps"]["maxItems"], 20);
     }
 }

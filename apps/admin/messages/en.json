@@ -1194,6 +1194,7 @@
     "googleEnabled": "Organizations may connect",
     "googleEnabledHint": "Turning this off stops new connections and Google tool calls; saved connections stay.",
     "browserBadge": "Built-in browser tool: opens pages in the isolated browser. Only the allowed domains below can be opened.",
+    "browserActBadge": "Built-in browser actions: opens pages in the isolated browser and clicks, types and fills forms there. Only the allowed domains below can be opened. Agents can submit forms with it, so keep approval on for goals unless you trust every allowed site.",
     "builtinBadge": "Built-in Google tool: uses the organization's connected Google account.",
     "builtinNote": "This is a built-in tool. Its key, address and parameters are fixed; you can change its names, description, order and whether it is switched on.",
     "googleSignIn": "People may sign in with Google",
