@@ -2369,6 +2369,9 @@ async fn fake_azure() -> String {
                         "id": "call_1", "type": "function",
                         "function": { "name": tool, "arguments": if tool == "browser_read" {
                             "{\"url\": \"https://docs.example.com/start\"}"
+                        } else if tool == "browser_act" {
+                            assert_eq!(body["tools"][0]["function"]["parameters"]["properties"]["steps"]["type"], "array");
+                            "{\"url\": \"https://docs.example.com/join\", \"steps\": [{\"action\": \"fill\", \"target\": \"Email\", \"value\": \"a@example.com\"}, {\"action\": \"click\", \"target\": \"Join\"}]}"
                         } else {
                             "{\"city\": \"Dhaka\"}"
                         } }
@@ -6478,7 +6481,28 @@ async fn fake_browser() -> String {
         }))
         .into_response()
     }
-    let app = axum::Router::new().route("/read", axum::routing::post(read));
+    async fn act(
+        headers: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        if headers.get("authorization").and_then(|v| v.to_str().ok())
+            != Some("Bearer browser-token-for-tests-0001")
+        {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let steps = body["steps"].as_array().cloned().unwrap_or_default();
+        assert_eq!(steps.len(), 2, "{body}");
+        assert_eq!(steps[0]["action"], "fill");
+        axum::Json(json!({
+            "status": 200, "final_url": "https://docs.example.com/welcome", "title": "Welcome",
+            "text": "Thanks for joining", "truncated": false,
+            "steps": steps.iter().map(|s| json!({ "action": s["action"], "target": s["target"], "ok": true })).collect::<Vec<_>>(),
+        }))
+        .into_response()
+    }
+    let app = axum::Router::new()
+        .route("/read", axum::routing::post(read))
+        .route("/act", axum::routing::post(act));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .unwrap_or_else(|e| panic!("{e}"));
@@ -6620,6 +6644,49 @@ async fn agents_read_pages_in_the_browser() {
     .await
     .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(codes, vec![None, Some("domain_not_allowed".to_owned())]);
+
+    // Page actions: off at first, then an agent fills a form and clicks.
+    h.send(settings(json!(["example.com"]))).await;
+    let act_tool = tools
+        .as_array()
+        .and_then(|a| a.iter().find(|t| t["kind"] == "browser_act").cloned())
+        .unwrap_or_default();
+    assert_eq!(act_tool["enabled"], false, "{tools}");
+    assert_eq!(act_tool["requires_approval"], true, "{tools}");
+    let mut on = act_tool.clone();
+    on["enabled"] = json!(true);
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tools/{}", id(&act_tool)),
+            Some(on),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (s, _, doer) = h
+        .send(as_alice(
+            "POST",
+            &agents,
+            Some(
+                json!({ "name": "Doer", "instructions": "Be brief.", "tool_ids": [id(&act_tool)] }),
+            ),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{doer}");
+    let (_, _, text) = h
+        .send_text(as_alice(
+            "POST",
+            &format!("{agents}/{}/chat", id(&doer)),
+            Some(json!({ "message": "WEATHER join the list" })),
+        ))
+        .await;
+    let done = reply(&text);
+    let content = done["message"]["content"].as_str().unwrap_or_default();
+    assert!(content.contains("Step 1: fill \"Email\": done"), "{text}");
+    assert!(content.contains("Step 2: click"), "{text}");
+    assert!(content.contains("Thanks for joining"), "{text}");
+    assert_eq!(done["message"]["tools_used"][0]["key"], "browser_act");
+    assert_eq!(done["message"]["tools_used"][0]["status"], "ok");
 }
 
 #[tokio::test]

@@ -108,3 +108,57 @@ export function parseReadRequest(body: unknown): ReadRequest | null {
   if (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > 1024 * 1024) return null;
   return { url: b.url, allowedDomains: domains as string[], timeoutMs, maxChars };
 }
+
+/** What a step does on the page. */
+export const ACTIONS = ["click", "fill", "select", "check", "uncheck", "press", "wait"] as const;
+export type Action = (typeof ACTIONS)[number];
+
+/** One step: an action on an element found by its label, text or selector. */
+export interface Step {
+  action: Action;
+  /** Visible label, button or link text, placeholder, or `css:<selector>`. */
+  target: string;
+  value: string;
+}
+
+export interface ActRequest extends ReadRequest {
+  steps: Step[];
+}
+
+/** The most steps in one call. */
+export const MAX_STEPS = 20;
+
+/** Keys `press` may send. */
+const KEYS = new Set(["Enter", "Tab", "Escape", "ArrowDown", "ArrowUp", "Space", "Backspace"]);
+
+function parseStep(raw: unknown): Step | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const s = raw as Record<string, unknown>;
+  const action = s.action;
+  if (typeof action !== "string" || !(ACTIONS as readonly string[]).includes(action)) return null;
+  const target = typeof s.target === "string" ? s.target.trim() : "";
+  const value = typeof s.value === "string" ? s.value : "";
+  if (target.length > 300 || value.length > 2000) return null;
+  const a = action as Action;
+  if (a === "press") {
+    if (!KEYS.has(value)) return null;
+  } else if (a === "wait") {
+    const ms = Number(value || "1000");
+    if (!Number.isInteger(ms) || ms < 0 || ms > 5000) return null;
+  } else if (target === "") {
+    return null;
+  }
+  if ((a === "fill" || a === "select") && s.value === undefined) return null;
+  return { action: a, target, value };
+}
+
+/** Checks an `/act` request body. */
+export function parseActRequest(body: unknown): ActRequest | null {
+  const base = parseReadRequest(body);
+  if (!base) return null;
+  const steps = (body as Record<string, unknown>).steps;
+  if (!Array.isArray(steps) || steps.length === 0 || steps.length > MAX_STEPS) return null;
+  const parsed = steps.map(parseStep);
+  if (parsed.some((s) => s === null)) return null;
+  return { ...base, steps: parsed as Step[] };
+}

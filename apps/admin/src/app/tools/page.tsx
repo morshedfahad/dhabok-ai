@@ -132,6 +132,8 @@ export default async function ToolsPage() {
                     <p className="text-sm">{t("mcpBadge", { name: tool.mcp_tool ?? "" })}</p>
                   ) : tool.kind === "browser_read" ? (
                     <p className="text-sm">{t("browserBadge")}</p>
+                  ) : tool.kind === "browser_act" ? (
+                    <p className="text-sm">{t("browserActBadge")}</p>
                   ) : tool.kind !== "http" ? (
                     <p className="text-sm">{t("builtinBadge")}</p>
                   ) : null}

@@ -183,7 +183,11 @@ pub async fn answer_gated(
         .map(|t| ai::ToolSpec {
             name: t.def.key.clone(),
             description: t.description.clone(),
-            parameters: ai::tools::tool_schema(&t.def),
+            parameters: if t.kind == "browser_act" {
+                ai::browser::act_schema()
+            } else {
+                ai::tools::tool_schema(&t.def)
+            },
         })
         .collect();
     let mut made = 0usize;
@@ -326,6 +330,14 @@ async fn run_call(
         .await
     } else if tool.kind == "browser_read" {
         ai::browser::read(
+            ctx.http,
+            ctx.browser,
+            &call.function.arguments,
+            &tools.limits,
+        )
+        .await
+    } else if tool.kind == "browser_act" {
+        ai::browser::act(
             ctx.http,
             ctx.browser,
             &call.function.arguments,
