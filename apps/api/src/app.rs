@@ -347,6 +347,8 @@ fn admin_router() -> Router<AppState> {
             get(tools::get_settings).put(tools::update_settings),
         )
         .route("/tools/{tool_id}", put(tools::update))
+        .route("/tools/mcp/discover", post(tools::mcp_discover))
+        .route("/tools/mcp/import", post(tools::mcp_import))
         .route(
             "/connectors/google",
             get(connections::admin_get).put(connections::admin_update),

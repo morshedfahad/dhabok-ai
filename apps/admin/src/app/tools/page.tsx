@@ -6,6 +6,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 
 import { LoadFailed, NoPermission } from "@/components/list-tools";
 import { GoogleClientForm } from "@/components/tools/google-client-form";
+import { McpImportForm } from "@/components/tools/mcp-import-form";
 import { SocialAppForm } from "@/components/tools/social-app-form";
 import { ToolForm } from "@/components/tools/tool-form";
 import { ToolSettingsForm } from "@/components/tools/tool-settings-form";
@@ -123,11 +124,13 @@ export default async function ToolsPage() {
                     </span>
                   </div>
                   <p className="font-mono text-sm break-all" dir="ltr">
-                    {tool.kind === "http"
-                      ? `${tool.key} · ${tool.method} ${tool.url_template}`
+                    {tool.kind === "http" || tool.kind === "mcp"
+                      ? `${tool.key} · ${tool.kind === "mcp" ? "MCP" : tool.method} ${tool.url_template}`
                       : tool.key}
                   </p>
-                  {tool.kind === "browser_read" ? (
+                  {tool.kind === "mcp" ? (
+                    <p className="text-sm">{t("mcpBadge", { name: tool.mcp_tool ?? "" })}</p>
+                  ) : tool.kind === "browser_read" ? (
                     <p className="text-sm">{t("browserBadge")}</p>
                   ) : tool.kind !== "http" ? (
                     <p className="text-sm">{t("builtinBadge")}</p>
@@ -157,6 +160,17 @@ export default async function ToolsPage() {
           })}
         </ul>
       )}
+      {canManage ? (
+        <details>
+          <summary className="text-primary w-fit cursor-pointer font-medium underline-offset-4 hover:underline">
+            {t("mcp.title")}
+          </summary>
+          <Card className="mt-4 flex flex-col gap-4">
+            <p className="text-text-muted text-sm">{t("mcp.intro")}</p>
+            <McpImportForm />
+          </Card>
+        </details>
+      ) : null}
       {editable ? (
         <details open={tools.data.length === 0}>
           <summary className="text-primary w-fit cursor-pointer font-medium underline-offset-4 hover:underline">

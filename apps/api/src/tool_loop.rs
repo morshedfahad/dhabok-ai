@@ -183,7 +183,7 @@ pub async fn answer_gated(
         .map(|t| ai::ToolSpec {
             name: t.def.key.clone(),
             description: t.description.clone(),
-            parameters: ai::tools::schema(&t.def.params),
+            parameters: ai::tools::tool_schema(&t.def),
         })
         .collect();
     let mut made = 0usize;
@@ -308,6 +308,8 @@ async fn run_call(
     };
     let outcome = if tool.kind == "http" {
         ai::tools::call(&tool.def, &call.function.arguments, &tools.limits).await
+    } else if tool.kind == "mcp" {
+        ai::mcp::call(&tool.def, &call.function.arguments, &tools.limits).await
     } else if tool.kind == "supplier_search" || tool.kind == "supplier_add" {
         crate::dropship::agent_tool(
             crate::dropship::AgentTool {

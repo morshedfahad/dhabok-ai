@@ -3977,6 +3977,107 @@
         }
       }
     },
+    "/api/v1/admin/tools/mcp/discover": {
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "The tools an MCP server offers. The server must be on the allowed\ndomains. Needs `admin.ai.manage`.",
+        "operationId": "mcp_discover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpDiscover"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/McpFound"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tools/mcp/import": {
+      "post": {
+        "tags": [
+          "tools"
+        ],
+        "summary": "Adds the chosen tools of an MCP server, switched off. Needs\n`admin.ai.manage`.",
+        "operationId": "mcp_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpImported"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not signed in (401), not staff (403 forbidden), or two-step verification needed (403 mfa_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/tools/settings": {
       "get": {
         "tags": [
@@ -22070,6 +22171,130 @@
           }
         }
       },
+      "McpDiscover": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/McpServerInput"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "prefix": {
+                "type": "string",
+                "description": "Starts each tool's key, e.g. `github`."
+              }
+            }
+          }
+        ],
+        "description": "An MCP server to read tools from, and the key prefix to show."
+      },
+      "McpFound": {
+        "type": "object",
+        "description": "A tool a server offers.",
+        "required": [
+          "name",
+          "description",
+          "key",
+          "added"
+        ],
+        "properties": {
+          "added": {
+            "type": "boolean",
+            "description": "Already added from this server."
+          },
+          "description": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "The key it would get here (`<prefix>_<name>`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name on the server."
+          }
+        }
+      },
+      "McpImport": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/McpServerInput"
+          },
+          {
+            "type": "object",
+            "required": [
+              "prefix",
+              "tools"
+            ],
+            "properties": {
+              "prefix": {
+                "type": "string",
+                "description": "Starts each tool's key, e.g. `github`: lower case, digits and `_`."
+              },
+              "tools": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The tools' names on the server."
+              }
+            }
+          }
+        ],
+        "description": "Tools to add from a server."
+      },
+      "McpImported": {
+        "type": "object",
+        "description": "What adding tools did.",
+        "required": [
+          "added",
+          "skipped"
+        ],
+        "properties": {
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "New tools (switched off until staff turn them on)."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names skipped: already added, unknown to the server, or a key in use."
+          }
+        }
+      },
+      "McpServerInput": {
+        "type": "object",
+        "description": "An MCP server to read tools from.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "secret_header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A header to send its key in, such as `Authorization`; empty for none."
+          },
+          "secret_value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key (for example `Bearer abc…`). Never shown again."
+          },
+          "url": {
+            "type": "string",
+            "description": "The server's address: `https://…`."
+          }
+        }
+      },
       "MediaCreated": {
         "type": "object",
         "description": "A stored picture.",
@@ -27876,6 +28101,13 @@
           "kind": {
             "type": "string",
             "description": "`http`, or a built-in Google tool (`google_calendar_events`, …) whose\nkey, address and parameters are fixed."
+          },
+          "mcp_tool": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a tool on an MCP server: its name there."
           },
           "method": {
             "type": "string",

@@ -5515,6 +5515,271 @@ async fn agents_call_web_tools() {
     assert_eq!(audited, 3);
 }
 
+/// A stand-in MCP server (Streamable HTTP) at `/mcp`: key
+/// `Bearer mcp-key-1`; tools `get_weather` and `listRepos`; `tools/call`
+/// answers as an event stream, everything else as JSON.
+async fn fake_mcp() -> String {
+    async fn mcp(
+        headers: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse as _;
+        if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer mcp-key-1") {
+            return (StatusCode::UNAUTHORIZED, "no key").into_response();
+        }
+        let id = body["id"].clone();
+        let method = body["method"].as_str().unwrap_or_default();
+        if id.is_null() {
+            // A notification.
+            return StatusCode::ACCEPTED.into_response();
+        }
+        if method != "initialize"
+            && headers.get("mcp-session-id").and_then(|v| v.to_str().ok()) != Some("sess-1")
+        {
+            return (StatusCode::BAD_REQUEST, "no session").into_response();
+        }
+        let ok = |result: Value| json!({ "jsonrpc": "2.0", "id": id, "result": result });
+        match method {
+            "initialize" => (
+                [("mcp-session-id", "sess-1")],
+                axum::Json(ok(json!({ "protocolVersion": "2025-06-18", "capabilities": { "tools": {} },
+                                      "serverInfo": { "name": "fake", "version": "1" } }))),
+            )
+                .into_response(),
+            "tools/list" => axum::Json(ok(json!({ "tools": [
+                { "name": "get_weather", "description": "The weather in a city now.",
+                  "inputSchema": { "type": "object", "properties": { "city": { "type": "string" } }, "required": ["city"] } },
+                { "name": "listRepos", "description": "Repositories.", "inputSchema": { "type": "object" } }
+            ] })))
+            .into_response(),
+            "tools/call" => {
+                let city = body["params"]["arguments"]["city"].as_str().unwrap_or("?");
+                let msg = ok(json!({ "content": [{ "type": "text", "text": format!("Sunny in {city}, 30C") }] }));
+                (
+                    [(header::CONTENT_TYPE, "text/event-stream")],
+                    format!("event: message\ndata: {msg}\n\n"),
+                )
+                    .into_response()
+            }
+            _ => axum::Json(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "no" } }))
+                .into_response(),
+        }
+    }
+    let app = axum::Router::new().route("/mcp", axum::routing::post(mcp));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}/mcp", addr.port())
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn agents_call_mcp_tools() {
+    let h = Harness::new().await;
+    let endpoint = fake_azure().await;
+    let server = fake_mcp().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let (_, _, org) = h
+        .send(authed(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Shop" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    let (_, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "azure_openai", "name": "Azure", "endpoint": endpoint, "api_key": FAKE_AZURE_KEY })),
+        ))
+        .await;
+    h.send(admin(
+        "POST",
+        "/api/v1/admin/ai/models",
+        Some(json!({
+            "provider_id": id(&provider), "deployment": "gpt-5-mini", "name": "GPT-5 mini",
+            "enabled": true, "is_default": true, "input_price": "0.25", "output_price": "2",
+            "max_output_tokens": 4000,
+        })),
+    ))
+    .await;
+
+    // The server must be on the allowed domains, and its key right.
+    let server_body = |key: &str| json!({ "url": server, "secret_header": "Authorization", "secret_value": key, "prefix": "weather" });
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools/mcp/discover",
+            Some(server_body("Bearer mcp-key-1")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert!(b.to_string().contains("domain_not_allowed"), "{b}");
+    h.send(admin(
+        "PUT",
+        "/api/v1/admin/tools/settings",
+        Some(json!({ "allowed_domains": ["127.0.0.1"], "max_calls_per_answer": 5, "timeout_seconds": 10, "max_response_kb": 64 })),
+    ))
+    .await;
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools/mcp/discover",
+            Some(server_body("Bearer wrong")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    assert!(b.to_string().contains("credentials_rejected"), "{b}");
+    let (s, _, found) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools/mcp/discover",
+            Some(server_body("Bearer mcp-key-1")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{found}");
+    assert_eq!(
+        (
+            found[0]["key"].clone(),
+            found[1]["key"].clone(),
+            found[0]["added"].clone()
+        ),
+        (
+            json!("weather_get_weather"),
+            json!("weather_listrepos"),
+            json!(false)
+        ),
+        "{found}"
+    );
+
+    // Staff add one tool: it starts switched off, with the server's schema.
+    let mut import = server_body("Bearer mcp-key-1");
+    import["tools"] = json!(["get_weather", "nope"]);
+    let (s, _, done_import) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools/mcp/import",
+            Some(import.clone()),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{done_import}");
+    assert_eq!(done_import["skipped"], json!(["nope"]));
+    let tool_id = done_import["added"][0]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let (s, _, again) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools/mcp/import",
+            Some(import),
+        ))
+        .await;
+    assert_eq!(
+        (s, again["skipped"].clone()),
+        (StatusCode::CREATED, json!(["get_weather", "nope"]))
+    );
+    let (_, _, tools) = h.send(get("/api/v1/admin/tools", &staff)).await;
+    let tool = tools
+        .as_array()
+        .and_then(|t| t.iter().find(|t| t["id"] == tool_id.as_str()))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(
+        (
+            tool["kind"].clone(),
+            tool["mcp_tool"].clone(),
+            tool["enabled"].clone(),
+            tool["has_secret"].clone()
+        ),
+        (
+            json!("mcp"),
+            json!("get_weather"),
+            json!(false),
+            json!(true)
+        ),
+        "{tool}"
+    );
+    let mut on = tool.clone();
+    on["enabled"] = json!(true);
+    let (s, _, b) = h
+        .send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tools/{tool_id}"),
+            Some(on),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+
+    // An agent with the tool calls it on the server.
+    for m in ["agents", "tools"] {
+        h.send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/{m}"),
+            None,
+        ))
+        .await;
+    }
+    let agents = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents");
+    let (s, _, agent) = h
+        .send(authed(
+            "POST",
+            &agents,
+            Some(json!({ "name": "Helper", "instructions": "Be brief.", "tool_ids": [tool_id] })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{agent}");
+    let (s, _, text) = h
+        .send_text(authed(
+            "POST",
+            &format!("{agents}/{}/chat", id(&agent)),
+            Some(json!({ "message": "WEATHER in Dhaka?" })),
+            &alice,
+            Some(&alice_csrf),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert!(text.contains("Sunny in Dhaka, 30C"), "{text}");
+    assert!(text.contains("\"status\":\"ok\""), "{text}");
+    let calls: Vec<(String, String, Value)> = sqlx::query_as(
+        "SELECT status, tool_key, arguments FROM tool_calls WHERE tenant_id = $1::uuid",
+    )
+    .bind(&tenant)
+    .fetch_all(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(
+        calls,
+        vec![(
+            "ok".to_owned(),
+            "weather_get_weather".to_owned(),
+            json!({ "city": "Dhaka" })
+        )]
+    );
+}
+
 fn google_endpoints(base: &str) -> ai::google::Endpoints {
     ai::google::Endpoints {
         auth: format!("{base}/auth"),

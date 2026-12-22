@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use ai::endpoint::EndpointPolicy;
-use ai::tools::{CallLimits, ParamSpec, SetupError, ToolDef, check_setup, valid_domain};
+use ai::tools::{CallLimits, McpTool, ParamSpec, SetupError, ToolDef, check_setup, valid_domain};
 use infrastructure::crypto::SecretBox;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -65,6 +65,8 @@ pub struct ToolView {
     /// An agent working on a goal's task asks a person before each call.
     pub requires_approval: bool,
     pub sort_order: i32,
+    /// For a tool on an MCP server: its name there.
+    pub mcp_tool: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
 }
@@ -205,7 +207,7 @@ async fn check(
 const SELECT: &str =
     "SELECT id, key, kind, name, summary, description, method, url_template, parameters,
         secret_header, secret_sealed IS NOT NULL AS has_secret, enabled, requires_approval, sort_order,
-        updated_at
+        mcp_tool, updated_at
    FROM tools ";
 
 fn view(r: &PgRow) -> Result<ToolView, sqlx::Error> {
@@ -225,6 +227,7 @@ fn view(r: &PgRow) -> Result<ToolView, sqlx::Error> {
         enabled: r.try_get("enabled")?,
         requires_approval: r.try_get("requires_approval")?,
         sort_order: r.try_get("sort_order")?,
+        mcp_tool: r.try_get("mcp_tool")?,
         updated_at: r.try_get("updated_at")?,
     })
 }
@@ -594,7 +597,8 @@ pub async fn runtime(
     policy: EndpointPolicy,
     ids: &[Uuid],
 ) -> Result<RuntimeTools, AdminError> {
-    let settings = read_settings(conn).await?;
+    let limits = call_limits(conn, policy).await?;
+    let max_calls = usize::try_from(read_settings(conn).await?.max_calls_per_answer).unwrap_or(5);
     type Row = (
         Uuid,
         String,
@@ -607,13 +611,15 @@ pub async fn runtime(
         Option<String>,
         Option<Vec<u8>>,
         bool,
+        Option<String>,
+        Option<serde_json::Value>,
     );
     let rows: Vec<Row> = if ids.is_empty() {
         Vec::new()
     } else {
         sqlx::query_as(
             "SELECT id, key, kind, name, description, method, url_template, parameters, secret_header,
-                    secret_sealed, requires_approval
+                    secret_sealed, requires_approval, mcp_tool, input_schema
                FROM tools WHERE enabled AND id = ANY($1) ORDER BY sort_order, key",
         )
         .bind(ids)
@@ -635,6 +641,8 @@ pub async fn runtime(
                 header,
                 sealed,
                 requires_approval,
+                mcp_tool,
+                input_schema,
             )| {
                 let secret = match (header, sealed) {
                     (Some(h), Some(s)) => {
@@ -655,6 +663,13 @@ pub async fn runtime(
                         url_template,
                         params: params.0,
                         secret,
+                        mcp: mcp_tool
+                            .zip(input_schema)
+                            .map(|(name, input_schema)| McpTool {
+                                name,
+                                description: String::new(),
+                                input_schema,
+                            }),
                     },
                 })
             },
@@ -662,14 +677,268 @@ pub async fn runtime(
         .collect();
     Ok(RuntimeTools {
         tools,
-        limits: CallLimits {
-            allowed_domains: settings.allowed_domains,
-            timeout: Duration::from_secs(u64::try_from(settings.timeout_seconds).unwrap_or(10)),
-            max_response_bytes: usize::try_from(settings.max_response_kb).unwrap_or(64) * 1024,
-            policy,
-        },
-        max_calls: usize::try_from(settings.max_calls_per_answer).unwrap_or(5),
+        limits,
+        max_calls,
     })
+}
+
+/// The limits every tool call (and MCP request) is held to.
+///
+/// # Errors
+/// Database errors.
+pub async fn call_limits(
+    conn: &mut PgConnection,
+    policy: EndpointPolicy,
+) -> Result<CallLimits, AdminError> {
+    let settings = read_settings(conn).await?;
+    Ok(CallLimits {
+        allowed_domains: settings.allowed_domains,
+        timeout: Duration::from_secs(u64::try_from(settings.timeout_seconds).unwrap_or(10)),
+        max_response_bytes: usize::try_from(settings.max_response_kb).unwrap_or(64) * 1024,
+        policy,
+    })
+}
+
+// ---------- tools on MCP servers ----------
+
+/// An MCP server to read tools from.
+#[derive(Clone, Debug, Default, Deserialize, ToSchema)]
+pub struct McpServerInput {
+    /// The server's address: `https://…`.
+    pub url: String,
+    /// A header to send its key in, such as `Authorization`; empty for none.
+    #[serde(default)]
+    pub secret_header: Option<String>,
+    /// The key (for example `Bearer abc…`). Never shown again.
+    #[serde(default)]
+    pub secret_value: Option<String>,
+}
+
+/// A tool a server offers.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct McpFound {
+    /// Its name on the server.
+    pub name: String,
+    pub description: String,
+    /// The key it would get here (`<prefix>_<name>`).
+    pub key: String,
+    /// Already added from this server.
+    pub added: bool,
+}
+
+/// Tools to add from a server.
+#[derive(Clone, Debug, Default, Deserialize, ToSchema)]
+pub struct McpImport {
+    #[serde(flatten)]
+    pub server: McpServerInput,
+    /// Starts each tool's key, e.g. `github`: lower case, digits and `_`.
+    pub prefix: String,
+    /// The tools' names on the server.
+    pub tools: Vec<String>,
+}
+
+/// What adding tools did.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct McpImported {
+    /// New tools (switched off until staff turn them on).
+    pub added: Vec<Uuid>,
+    /// Names skipped: already added, unknown to the server, or a key in use.
+    pub skipped: Vec<String>,
+}
+
+fn mcp_url(url: &str, policy: EndpointPolicy) -> Result<String, AdminError> {
+    let url = url.trim();
+    let parsed = url::Url::parse(url).map_err(|_| invalid("url"))?;
+    let local = policy == EndpointPolicy::AllowLocalForTests
+        && parsed.scheme() == "http"
+        && parsed.host_str() == Some("127.0.0.1");
+    if url.len() > 2000
+        || !(parsed.scheme() == "https" || local)
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(invalid("url"));
+    }
+    Ok(url.to_owned())
+}
+
+fn mcp_secret(input: &McpServerInput) -> Result<Option<(String, String)>, AdminError> {
+    let header = check_header(input.secret_header.as_deref())?;
+    let value = input
+        .secret_value
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    match (header, value) {
+        (None, None) => Ok(None),
+        (Some(h), Some(v)) if v.len() <= 4096 && !v.chars().any(char::is_control) => {
+            Ok(Some((h, v.to_owned())))
+        }
+        _ => Err(invalid("secret_value")),
+    }
+}
+
+/// The key a server's tool gets here.
+#[must_use]
+pub fn mcp_key(prefix: &str, name: &str) -> String {
+    let clean = |s: &str| {
+        let mut out = String::new();
+        for c in s.chars() {
+            let c = c.to_ascii_lowercase();
+            if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                out.push(c);
+            } else if !out.ends_with('_') {
+                out.push('_');
+            }
+        }
+        out.trim_matches('_').to_owned()
+    };
+    let key = format!("{}_{}", clean(prefix), clean(name));
+    key.chars()
+        .take(48)
+        .collect::<String>()
+        .trim_end_matches('_')
+        .to_owned()
+}
+
+/// Reads the tools an MCP server offers. Needs `admin.ai.manage`.
+///
+/// # Errors
+/// `Forbidden`; `Validation` on `url` (also with the server's failure as
+/// the code: `domain_not_allowed`, `unreachable`, `credentials_rejected`,
+/// …), `secret_header`, `secret_value`; database errors.
+pub async fn mcp_discover(
+    conn: &mut PgConnection,
+    access: &PlatformAccess,
+    policy: EndpointPolicy,
+    input: &McpServerInput,
+    prefix: &str,
+) -> Result<Vec<(McpTool, McpFound)>, AdminError> {
+    access.require(AdminPermission::AiManage)?;
+    let url = mcp_url(&input.url, policy)?;
+    let secret = mcp_secret(input)?;
+    let limits = call_limits(conn, policy).await?;
+    let tools = ai::mcp::list_tools(&url, secret.as_ref(), &limits)
+        .await
+        .map_err(|(code, _)| AdminError::Validation { field: "url", code })?;
+    let added: Vec<String> =
+        sqlx::query_scalar("SELECT mcp_tool FROM tools WHERE kind = 'mcp' AND url_template = $1")
+            .bind(&url)
+            .fetch_all(&mut *conn)
+            .await?;
+    let prefix = if prefix.trim().is_empty() {
+        "mcp"
+    } else {
+        prefix
+    };
+    Ok(tools
+        .into_iter()
+        .map(|t| {
+            let found = McpFound {
+                key: mcp_key(prefix, &t.name),
+                added: added.contains(&t.name),
+                name: t.name.clone(),
+                description: t.description.clone(),
+            };
+            (t, found)
+        })
+        .collect())
+}
+
+/// Adds the chosen tools of a server (read with [`mcp_discover`]), switched
+/// off. Each keeps its own sealed copy of the key. Needs `admin.ai.manage`.
+///
+/// # Errors
+/// `Forbidden`; `Validation` (`prefix`, `tools`, `secret_value`); database
+/// errors.
+pub async fn mcp_import(
+    tx: &mut Transaction<'_, Postgres>,
+    access: &PlatformAccess,
+    secrets: &SecretBox,
+    policy: EndpointPolicy,
+    input: &McpImport,
+    found: &[(McpTool, McpFound)],
+    meta: &RequestMeta,
+) -> Result<McpImported, AdminError> {
+    access.require(AdminPermission::AiManage)?;
+    let prefix = input.prefix.trim();
+    if check_key(prefix).is_err() || prefix.len() > 20 {
+        return Err(invalid("prefix"));
+    }
+    if input.tools.is_empty() || input.tools.len() > ai::mcp::MAX_TOOLS {
+        return Err(invalid("tools"));
+    }
+    let url = mcp_url(&input.server.url, policy)?;
+    let secret = mcp_secret(&input.server)?;
+    let mut out = McpImported {
+        added: Vec::new(),
+        skipped: Vec::new(),
+    };
+    for name in &input.tools {
+        let Some((tool, f)) = found.iter().find(|(t, f)| &t.name == name && !f.added) else {
+            out.skipped.push(name.clone());
+            continue;
+        };
+        let key = mcp_key(prefix, &tool.name);
+        if check_key(&key).is_err() {
+            out.skipped.push(name.clone());
+            continue;
+        }
+        let id = Uuid::now_v7();
+        let (header, sealed) = match &secret {
+            Some((h, v)) => (
+                Some(h.clone()),
+                Some(
+                    secrets
+                        .seal(v.as_bytes(), &secret_context(id))
+                        .map_err(|_| invalid("secret_value"))?,
+                ),
+            ),
+            None => (None, None),
+        };
+        let description = if tool.description.is_empty() {
+            format!("The {} tool of an MCP server.", tool.name)
+        } else {
+            tool.description.clone()
+        };
+        let inserted = sqlx::query(
+            "INSERT INTO tools (id, key, kind, name, summary, description, method, url_template,
+                                parameters, secret_header, secret_sealed, enabled, updated_by,
+                                requires_approval, mcp_tool, input_schema)
+             VALUES ($1, $2, 'mcp', $3, '{}', $4, 'POST', $5, '[]', $6, $7, false, $8, false, $9, $10)
+             ON CONFLICT (key) DO NOTHING",
+        )
+        .bind(id)
+        .bind(&key)
+        .bind(json!({ "en": tool.name.chars().take(80).collect::<String>() }))
+        .bind(&description)
+        .bind(&url)
+        .bind(&header)
+        .bind(sealed)
+        .bind(access.user_id)
+        .bind(&tool.name)
+        .bind(&tool.input_schema)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+        if inserted == 0 {
+            out.skipped.push(f.name.clone());
+            continue;
+        }
+        out.added.push(id);
+    }
+    audit::record(
+        tx,
+        Actor::Staff(access.user_id),
+        "tool.mcp_imported",
+        ("tool", &url),
+        json!({ "url": url, "prefix": prefix, "added": out.added.len(),
+                "skipped": out.skipped, "secret": secret.is_some() }),
+        meta,
+    )
+    .await?;
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -686,6 +955,12 @@ mod tests {
             Some(Some("X-Api-Key".to_owned()))
         );
         assert_eq!(check_header(Some("")).ok(), Some(None));
+        assert_eq!(mcp_key("github", "createIssue"), "github_createissue");
+        assert_eq!(
+            mcp_key("Git Hub", "search-repos.v2"),
+            "git_hub_search_repos_v2"
+        );
+        assert!(mcp_key("x", &"a".repeat(80)).len() <= 48);
         assert!(check_header(Some("Host")).is_err());
         assert!(check_header(Some("X Key")).is_err());
         let ok = check_settings(&ToolSettings {
