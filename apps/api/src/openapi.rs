@@ -248,6 +248,8 @@ use crate::routes::{
         tools::update,
         tools::get_settings,
         tools::update_settings,
+        tools::mcp_discover,
+        tools::mcp_import,
         connections::list,
         connections::start,
         connections::callback,

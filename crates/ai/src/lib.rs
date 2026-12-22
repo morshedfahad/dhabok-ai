@@ -12,6 +12,7 @@ pub mod azure;
 pub mod browser;
 pub mod endpoint;
 pub mod google;
+pub mod mcp;
 pub mod media;
 pub mod realtime;
 pub mod speech;

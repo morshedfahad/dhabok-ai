@@ -54,6 +54,19 @@ pub struct ToolDef {
     pub params: Vec<ParamSpec>,
     /// Header name and its (opened) secret value.
     pub secret: Option<(String, String)>,
+    /// For a tool on an MCP server: its name there and its input schema.
+    pub mcp: Option<McpTool>,
+}
+
+/// A tool an MCP server offers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McpTool {
+    /// Its name on the server.
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// The JSON schema of its arguments, given to the model as is.
+    pub input_schema: Value,
 }
 
 /// The platform's limits for calls.
@@ -186,6 +199,15 @@ pub fn check_setup(
         return Err(SetupError::Url);
     }
     Ok(())
+}
+
+/// The JSON schema the model is given for a tool: an MCP tool's own, else
+/// one made from its parameters.
+#[must_use]
+pub fn tool_schema(def: &ToolDef) -> Value {
+    def.mcp
+        .as_ref()
+        .map_or_else(|| schema(&def.params), |m| m.input_schema.clone())
 }
 
 /// The JSON schema the model is given for a tool's parameters.
@@ -322,7 +344,7 @@ fn public_v4(ip: Ipv4Addr) -> bool {
         || o[0] >= 240)
 }
 
-fn failed(code: &'static str, started: Instant, text: &str) -> CallOutcome {
+pub(crate) fn failed(code: &'static str, started: Instant, text: &str) -> CallOutcome {
     CallOutcome {
         text: format!("The tool failed: {text}."),
         error: Some(code),
@@ -332,8 +354,58 @@ fn failed(code: &'static str, started: Instant, text: &str) -> CallOutcome {
     }
 }
 
-fn millis(started: Instant) -> u32 {
+pub(crate) fn millis(started: Instant) -> u32 {
     u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX)
+}
+
+/// A client that connects only to the checked public addresses of `url`'s
+/// host: HTTPS (or `http://127.0.0.1` in tests), an allowed domain, no
+/// redirects, the platform's wait.
+///
+/// # Errors
+/// A short code and what to tell the model.
+pub async fn pinned_client(
+    url: &Url,
+    limits: &CallLimits,
+) -> Result<reqwest::Client, (&'static str, &'static str)> {
+    let Some(host) = url.host_str().map(str::to_owned) else {
+        return Err(("invalid_address", "the address is not valid"));
+    };
+    let local_test = limits.policy == EndpointPolicy::AllowLocalForTests;
+    let scheme_ok = match url.scheme() {
+        "https" => true,
+        "http" => local_test && host == "127.0.0.1",
+        _ => false,
+    };
+    if !scheme_ok || !url.username().is_empty() || url.password().is_some() {
+        return Err(("invalid_address", "the address is not allowed"));
+    }
+    if !host_allowed(&host, &limits.allowed_domains) {
+        return Err(("domain_not_allowed", "this site is not on the allowed list"));
+    }
+    let port = url.port_or_known_default().unwrap_or(443);
+    let addrs: Vec<SocketAddr> = match tokio::time::timeout(
+        limits.timeout,
+        tokio::net::lookup_host((host.as_str(), port)),
+    )
+    .await
+    {
+        Ok(Ok(a)) => a.collect(),
+        _ => return Err(("unreachable", "the site could not be found")),
+    };
+    let allowed_ip = |ip: IpAddr| is_public(ip) || (local_test && ip.is_loopback());
+    if addrs.is_empty() || addrs.iter().any(|a| !allowed_ip(a.ip())) {
+        return Err(("blocked_address", "the site points to a private network"));
+    }
+    // Connect only to the addresses that were checked.
+    reqwest::Client::builder()
+        .resolve_to_addrs(&host, &addrs)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(limits.timeout)
+        .https_only(!local_test)
+        .user_agent("DhabokAI-Tools/1.0")
+        .build()
+        .map_err(|_| ("unreachable", "the request could not be prepared"))
 }
 
 /// Makes one call for the model. Never fails: problems are described in the
@@ -344,54 +416,9 @@ pub async fn call(def: &ToolDef, raw_args: &str, limits: &CallLimits) -> CallOut
         Ok(r) => r,
         Err(code) => return failed(code, started, "the arguments don't fit the tool"),
     };
-    let Some(host) = url.host_str().map(str::to_owned) else {
-        return failed("invalid_address", started, "the address is not valid");
-    };
-    let local_test = limits.policy == EndpointPolicy::AllowLocalForTests;
-    let scheme_ok = match url.scheme() {
-        "https" => true,
-        "http" => local_test && host == "127.0.0.1",
-        _ => false,
-    };
-    if !scheme_ok || !url.username().is_empty() || url.password().is_some() {
-        return failed("invalid_address", started, "the address is not allowed");
-    }
-    if !host_allowed(&host, &limits.allowed_domains) {
-        return failed(
-            "domain_not_allowed",
-            started,
-            "this site is not on the allowed list",
-        );
-    }
-    let port = url.port_or_known_default().unwrap_or(443);
-    let addrs: Vec<SocketAddr> = match tokio::time::timeout(
-        limits.timeout,
-        tokio::net::lookup_host((host.as_str(), port)),
-    )
-    .await
-    {
-        Ok(Ok(a)) => a.collect(),
-        _ => return failed("unreachable", started, "the site could not be found"),
-    };
-    let allowed_ip = |ip: IpAddr| is_public(ip) || (local_test && ip.is_loopback());
-    if addrs.is_empty() || addrs.iter().any(|a| !allowed_ip(a.ip())) {
-        return failed(
-            "blocked_address",
-            started,
-            "the site points to a private network",
-        );
-    }
-    // Connect only to the addresses that were checked.
-    let client = match reqwest::Client::builder()
-        .resolve_to_addrs(&host, &addrs)
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(limits.timeout)
-        .https_only(!local_test)
-        .user_agent("DhabokAI-Tools/1.0")
-        .build()
-    {
+    let client = match pinned_client(&url, limits).await {
         Ok(c) => c,
-        Err(_) => return failed("unreachable", started, "the request could not be prepared"),
+        Err((code, text)) => return failed(code, started, text),
     };
     let mut req = if def.method == "POST" {
         client.post(url).json(&body.unwrap_or_else(|| json!({})))
@@ -466,6 +493,7 @@ mod tests {
             url_template: template.into(),
             params,
             secret: None,
+            mcp: None,
         }
     }
 

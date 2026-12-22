@@ -395,7 +395,18 @@ export interface ToolView {
   /** A goal's task asks a person before each call. */
   requires_approval: boolean;
   sort_order: number;
+  /** For a tool on an MCP server: its name there. */
+  mcp_tool?: string | null;
   updated_at: string;
+}
+
+/** A tool an MCP server offers. */
+export interface McpFound {
+  name: string;
+  description: string;
+  /** The key it gets here. */
+  key: string;
+  added: boolean;
 }
 
 export interface CapabilityView {
