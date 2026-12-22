@@ -43,6 +43,20 @@ const LIVE_VOICES = [
 ] as const;
 
 /** Add a provider's deployment as a model, or change a model's settings. */
+/** The model kinds each provider kind serves (as the API checks). */
+export function providerFits(provider: ProviderView["kind"], model: string): boolean {
+  switch (provider) {
+    case "azure_openai":
+      return true;
+    case "azure_speech":
+      return model === "speech_to_text" || model === "text_to_speech";
+    case "openai":
+      return model === "chat" || model === "embedding";
+    case "anthropic":
+      return model === "chat";
+  }
+}
+
 export function ModelForm({
   model,
   providers,
@@ -68,8 +82,7 @@ export function ModelForm({
   const chat = !embedding && !speech && !picture && !live;
   const p = model ? `model-${model.id}` : "model-new";
   const fallbacks = models.filter((m) => m.kind === "chat" && m.id !== model?.id);
-  // Listening and speaking work on either kind of resource; the rest on Azure OpenAI.
-  const fitting = providers.filter((pr) => speech || pr.kind === "azure_openai");
+  const fitting = providers.filter((pr) => providerFits(pr.kind, kind));
   const [providerId, setProviderId] = useState(model?.provider_id ?? fitting[0]?.id ?? "");
   const providerKind =
     providers.find((pr) => pr.id === (model?.provider_id ?? providerId))?.kind ??

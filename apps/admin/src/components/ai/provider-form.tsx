@@ -13,8 +13,16 @@ import { type FormEvent, useState } from "react";
 import { adminFieldCodes } from "@/lib/field-codes";
 import type { ProviderView } from "@/lib/types";
 
+/** The catalogue key naming each provider kind. */
+export const PROVIDER_LABEL = {
+  azure_openai: "azure",
+  azure_speech: "azureSpeech",
+  openai: "openai",
+  anthropic: "anthropic",
+} as const;
+
 /**
- * Connect an Azure OpenAI or Azure Speech resource, or change one. The saved key is never
+ * Connect an Azure OpenAI or Azure Speech resource, OpenAI or Anthropic, or change one. The saved key is never
  * shown: leave the field empty to keep it.
  */
 export function ProviderForm({ provider }: { provider?: ProviderView }) {
@@ -25,6 +33,8 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
   const p = provider ? `provider-${provider.id}` : "provider-new";
   const [kind, setKind] = useState<ProviderView["kind"]>(provider?.kind ?? "azure_openai");
   const speech = kind === "azure_speech";
+  // OpenAI and Anthropic have one address and no API version.
+  const direct = kind === "openai" || kind === "anthropic";
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,7 +45,7 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
     const common = {
       name: formString(data, `${p}-name`),
       endpoint: formString(data, `${p}-endpoint`),
-      api_version: speech ? null : formString(data, `${p}-version`) || null,
+      api_version: speech || direct ? null : formString(data, `${p}-version`) || null,
     };
     const ok = await form.submit(() =>
       provider
@@ -68,6 +78,8 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
         >
           <option value="azure_openai">{t("azure")}</option>
           <option value="azure_speech">{t("azureSpeech")}</option>
+          <option value="openai">{t("openai")}</option>
+          <option value="anthropic">{t("anthropic")}</option>
         </SelectField>
       )}
       <TextField
@@ -75,7 +87,7 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
         id={`${p}-name`}
         label={t("providerName")}
         hint={t("providerNameHint")}
-        defaultValue={provider?.name ?? (speech ? "Azure Speech" : "Azure OpenAI")}
+        defaultValue={provider?.name ?? t(PROVIDER_LABEL[kind])}
         maxLength={80}
         required
         error={form.fieldError("name")}
@@ -84,19 +96,26 @@ export function ProviderForm({ provider }: { provider?: ProviderView }) {
         id={`${p}-endpoint`}
         type="url"
         label={t("endpoint")}
-        hint={speech ? t("endpointHintSpeech") : t("endpointHint")}
+        key={`endpoint-${kind}`}
+        hint={
+          speech ? t("endpointHintSpeech") : direct ? t("endpointHintDirect") : t("endpointHint")
+        }
         defaultValue={provider?.endpoint ?? ""}
         placeholder={
           speech
             ? "https://southeastasia.api.cognitive.microsoft.com"
-            : "https://your-resource.openai.azure.com"
+            : kind === "openai"
+              ? "https://api.openai.com"
+              : kind === "anthropic"
+                ? "https://api.anthropic.com"
+                : "https://your-resource.openai.azure.com"
         }
         autoComplete="off"
         spellCheck={false}
-        required
+        required={!direct}
         error={form.fieldError("endpoint")}
       />
-      {speech ? null : (
+      {speech || direct ? null : (
         <TextField
           id={`${p}-version`}
           label={t("apiVersion")}

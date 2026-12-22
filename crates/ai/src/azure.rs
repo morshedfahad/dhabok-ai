@@ -21,12 +21,37 @@ use serde_json::json;
 
 use crate::{AiError, ChatRequest, Completion, TokenUsage};
 
+/// Which API a connection speaks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Flavor {
+    /// Azure OpenAI (`api-key` header, Azure paths).
+    #[default]
+    Azure,
+    /// OpenAI itself: `{endpoint}/v1/…`, `Authorization: Bearer`.
+    OpenAi,
+    /// Anthropic's Messages API (see [`crate::anthropic`]).
+    Anthropic,
+}
+
+impl Flavor {
+    /// The flavor for a provider kind (`azure_openai`, `openai`, `anthropic`).
+    #[must_use]
+    pub fn of(kind: &str) -> Self {
+        match kind {
+            "openai" => Self::OpenAi,
+            "anthropic" => Self::Anthropic,
+            _ => Self::Azure,
+        }
+    }
+}
+
 /// A provider connection: endpoint (already checked), key and API version.
 #[derive(Clone)]
 pub struct AzureOpenAi {
     pub endpoint: String,
     pub api_key: String,
     pub api_version: Option<String>,
+    pub flavor: Flavor,
 }
 
 impl std::fmt::Debug for AzureOpenAi {
@@ -34,6 +59,7 @@ impl std::fmt::Debug for AzureOpenAi {
         f.debug_struct("AzureOpenAi")
             .field("endpoint", &self.endpoint)
             .field("api_version", &self.api_version)
+            .field("flavor", &self.flavor)
             .finish_non_exhaustive()
     }
 }
@@ -93,9 +119,20 @@ struct ApiErrorDetail {
 }
 
 impl AzureOpenAi {
+    /// The header the key goes in, and its value.
+    fn auth(&self) -> (&'static str, String) {
+        match self.flavor {
+            Flavor::OpenAi => ("authorization", format!("Bearer {}", self.api_key)),
+            _ => ("api-key", self.api_key.clone()),
+        }
+    }
+
     /// The request address for a deployment.
     #[must_use]
     pub fn url(&self, deployment: &str) -> String {
+        if self.flavor != Flavor::Azure {
+            return format!("{}/v1/chat/completions", self.endpoint);
+        }
         match &self.api_version {
             None => format!("{}/openai/v1/chat/completions", self.endpoint),
             Some(v) => format!(
@@ -125,7 +162,7 @@ impl AzureOpenAi {
             "messages": messages,
             "max_completion_tokens": req.max_output_tokens,
         });
-        if self.api_version.is_none() {
+        if self.api_version.is_none() || self.flavor != Flavor::Azure {
             body["model"] = json!(deployment);
         }
         if !req.tools.is_empty() {
@@ -148,9 +185,12 @@ impl AzureOpenAi {
         deployment: &str,
         req: &ChatRequest,
     ) -> Result<Completion, AiError> {
+        if self.flavor == Flavor::Anthropic {
+            return crate::anthropic::complete(self, http, deployment, req).await;
+        }
         let res = http
             .post(self.url(deployment))
-            .header("api-key", &self.api_key)
+            .header(self.auth().0, self.auth().1)
             .json(&self.body(deployment, req))
             .send()
             .await
@@ -183,6 +223,7 @@ impl AzureOpenAi {
             usage,
             finish_reason: choice.finish_reason,
             tool_calls: choice.message.tool_calls,
+            raw: None,
         })
     }
 }
@@ -286,12 +327,15 @@ impl AzureOpenAi {
         req: &ChatRequest,
         mut on_text: impl FnMut(&str),
     ) -> Result<Completion, AiError> {
+        if self.flavor == Flavor::Anthropic {
+            return crate::anthropic::stream(self, http, deployment, req, on_text).await;
+        }
         let mut body = self.body(deployment, req);
         body["stream"] = json!(true);
         body["stream_options"] = json!({ "include_usage": true });
         let res = http
             .post(self.url(deployment))
-            .header("api-key", &self.api_key)
+            .header(self.auth().0, self.auth().1)
             .json(&body)
             .send()
             .await
@@ -329,6 +373,7 @@ impl AzureOpenAi {
             usage: reader.usage,
             finish_reason: reader.finish_reason,
             tool_calls: Vec::new(),
+            raw: None,
         })
     }
 }
@@ -366,6 +411,9 @@ impl AzureOpenAi {
     /// The embeddings address for a deployment.
     #[must_use]
     pub fn embeddings_url(&self, deployment: &str) -> String {
+        if self.flavor != Flavor::Azure {
+            return format!("{}/v1/embeddings", self.endpoint);
+        }
         match &self.api_version {
             None => format!("{}/openai/v1/embeddings", self.endpoint),
             Some(v) => format!(
@@ -386,12 +434,12 @@ impl AzureOpenAi {
         if ask_dimensions {
             body["dimensions"] = json!(EMBEDDING_DIMENSIONS);
         }
-        if self.api_version.is_none() {
+        if self.api_version.is_none() || self.flavor != Flavor::Azure {
             body["model"] = json!(deployment);
         }
         let res = http
             .post(self.embeddings_url(deployment))
-            .header("api-key", &self.api_key)
+            .header(self.auth().0, self.auth().1)
             .json(&body)
             .send()
             .await
@@ -503,6 +551,7 @@ mod tests {
             endpoint: "https://acme.openai.azure.com".into(),
             api_key: "secret".into(),
             api_version: version.map(Into::into),
+            flavor: Flavor::default(),
         }
     }
 

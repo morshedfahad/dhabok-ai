@@ -4,7 +4,7 @@ import { getTranslations } from "next-intl/server";
 
 import { ModelForm } from "@/components/ai/model-form";
 import { ModelTest } from "@/components/ai/model-test";
-import { ProviderForm } from "@/components/ai/provider-form";
+import { PROVIDER_LABEL, ProviderForm } from "@/components/ai/provider-form";
 import { LoadFailed, NoPermission } from "@/components/list-tools";
 import { can, P } from "@/lib/permissions";
 import { apiGet, requireStaff } from "@/lib/server-api";
@@ -67,9 +67,7 @@ export default async function AiPage() {
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="font-semibold">{pr.name}</h3>
                     <span className="flex flex-wrap gap-2">
-                      <Badge tone="plain">
-                        {pr.kind === "azure_speech" ? t("azureSpeech") : t("azure")}
-                      </Badge>
+                      <Badge tone="plain">{t(PROVIDER_LABEL[pr.kind])}</Badge>
                       <Badge tone={pr.enabled ? "ok" : "off"}>
                         {pr.enabled ? t("on") : t("off")}
                       </Badge>
@@ -80,7 +78,7 @@ export default async function AiPage() {
                     <dd className="font-mono break-all" translate="no">
                       {pr.endpoint}
                     </dd>
-                    {pr.kind === "azure_speech" ? null : (
+                    {pr.kind !== "azure_openai" ? null : (
                       <>
                         <dt className="text-text-muted">{t("apiVersion")}</dt>
                         <dd className="font-mono" translate="no">

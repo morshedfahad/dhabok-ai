@@ -76,6 +76,16 @@ fn check_endpoint(
             ai::endpoint::check_azure(endpoint, policy).map_err(|()| invalid("endpoint"))?,
             check_api_version(api_version)?,
         )),
+        "openai" | "anthropic" => {
+            if api_version.is_some_and(|v| !v.trim().is_empty()) {
+                return Err(invalid("api_version"));
+            }
+            Ok((
+                ai::endpoint::check_direct(kind, endpoint, policy)
+                    .map_err(|()| invalid("endpoint"))?,
+                None,
+            ))
+        }
         "azure_speech" => {
             if api_version.is_some_and(|v| !v.trim().is_empty()) {
                 return Err(invalid("api_version"));
@@ -98,6 +108,8 @@ fn kind_fits(provider_kind: &str, model_kind: &str) -> bool {
             "azure_openai",
             "chat" | "embedding" | "speech_to_text" | "text_to_speech" | "image" | "realtime"
         ) | ("azure_speech", "speech_to_text" | "text_to_speech")
+            | ("openai", "chat" | "embedding")
+            | ("anthropic", "chat")
     )
 }
 
@@ -115,8 +127,10 @@ fn check_key(key: &str) -> Result<String, AdminError> {
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct ProviderView {
     pub id: Uuid,
-    /// `azure_openai` (chat and embedding models) or `azure_speech`
-    /// (listening and speaking models; no API version).
+    /// `azure_openai` (chat, embedding and other models), `azure_speech`
+    /// (listening and speaking), `openai` (chat and embedding) or
+    /// `anthropic` (chat). Only Azure OpenAI takes an API version; OpenAI and
+    /// Anthropic use their own address (empty endpoint).
     pub kind: String,
     pub name: String,
     pub endpoint: String,
@@ -133,8 +147,10 @@ pub struct ProviderView {
 /// A new provider.
 #[derive(Clone, Debug, Deserialize, ToSchema)]
 pub struct ProviderInput {
-    /// `azure_openai` (chat and embedding models) or `azure_speech`
-    /// (listening and speaking models; no API version).
+    /// `azure_openai` (chat, embedding and other models), `azure_speech`
+    /// (listening and speaking), `openai` (chat and embedding) or
+    /// `anthropic` (chat). Only Azure OpenAI takes an API version; OpenAI and
+    /// Anthropic use their own address (empty endpoint).
     pub kind: String,
     pub name: String,
     /// Like `https://my-resource.openai.azure.com`.
@@ -839,7 +855,15 @@ pub struct ModelTarget {
     pub kind: String,
 }
 
-type TargetRow = (Uuid, String, String, Option<String>, Vec<u8>, String);
+type TargetRow = (
+    Uuid,
+    String,
+    String,
+    Option<String>,
+    Vec<u8>,
+    String,
+    String,
+);
 
 type RuntimeRow = (
     Uuid,
@@ -850,6 +874,7 @@ type RuntimeRow = (
     String,
     Option<String>,
     Vec<u8>,
+    String,
 );
 
 /// A switched-on model, with its provider opened, for an agent's reply.
@@ -875,7 +900,7 @@ pub async fn runtime_target(
 ) -> Result<Option<RuntimeTarget>, AdminError> {
     let row: Option<RuntimeRow> = sqlx::query_as(
         "SELECT m.id, p.id, m.deployment, m.name, m.max_output_tokens,
-                    p.endpoint, p.api_version, p.key_sealed
+                    p.endpoint, p.api_version, p.key_sealed, p.kind
                FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
               WHERE m.enabled AND p.enabled AND m.kind = 'chat'
                 AND (m.id = $1 OR ($1 IS NULL AND m.is_default))",
@@ -898,7 +923,7 @@ pub async fn fallback_target(
 ) -> Result<Option<RuntimeTarget>, AdminError> {
     let row: Option<RuntimeRow> = sqlx::query_as(
         "SELECT f.id, p.id, f.deployment, f.name, f.max_output_tokens,
-                p.endpoint, p.api_version, p.key_sealed
+                p.endpoint, p.api_version, p.key_sealed, p.kind
            FROM ai_models m
            JOIN ai_models f ON f.id = m.fallback_model_id
            JOIN ai_providers p ON p.id = f.provider_id
@@ -914,7 +939,8 @@ fn open_runtime(
     row: Option<RuntimeRow>,
     secrets: &SecretBox,
 ) -> Result<Option<RuntimeTarget>, AdminError> {
-    let Some((model_id, provider_id, deployment, name, max, endpoint, api_version, sealed)) = row
+    let Some((model_id, provider_id, deployment, name, max, endpoint, api_version, sealed, pkind)) =
+        row
     else {
         return Ok(None);
     };
@@ -931,6 +957,7 @@ fn open_runtime(
                 endpoint,
                 api_key: key,
                 api_version,
+                flavor: ai::azure::Flavor::of(&pkind),
             },
             kind: "chat".to_owned(),
         },
@@ -953,14 +980,14 @@ pub async fn target_for_test(
 ) -> Result<ModelTarget, AdminError> {
     access.require(AdminPermission::AiManage)?;
     let row: Option<TargetRow> = sqlx::query_as(
-        "SELECT p.id, m.deployment, p.endpoint, p.api_version, p.key_sealed, m.kind
+        "SELECT p.id, m.deployment, p.endpoint, p.api_version, p.key_sealed, m.kind, p.kind
            FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
           WHERE m.id = $1",
     )
     .bind(model_id)
     .fetch_optional(conn)
     .await?;
-    let (provider_id, deployment, endpoint, api_version, sealed, kind) =
+    let (provider_id, deployment, endpoint, api_version, sealed, kind, pkind) =
         row.ok_or(AdminError::NotFound)?;
     let key = secrets
         .open(&sealed, &key_context(provider_id))
@@ -974,6 +1001,7 @@ pub async fn target_for_test(
             endpoint,
             api_key: key,
             api_version,
+            flavor: ai::azure::Flavor::of(&pkind),
         },
         kind,
     })
@@ -990,13 +1018,14 @@ pub async fn embedding_target(
     secrets: &SecretBox,
 ) -> Result<Option<ModelTarget>, AdminError> {
     let row: Option<TargetRow> = sqlx::query_as(
-        "SELECT p.id, m.deployment, p.endpoint, p.api_version, p.key_sealed, m.id::text
+        "SELECT p.id, m.deployment, p.endpoint, p.api_version, p.key_sealed, m.id::text, p.kind
            FROM ai_models m JOIN ai_providers p ON p.id = m.provider_id
           WHERE m.kind = 'embedding' AND m.is_default AND m.enabled AND p.enabled",
     )
     .fetch_optional(conn)
     .await?;
-    let Some((provider_id, deployment, endpoint, api_version, sealed, model_id)) = row else {
+    let Some((provider_id, deployment, endpoint, api_version, sealed, model_id, pkind)) = row
+    else {
         return Ok(None);
     };
     let model_id = Uuid::parse_str(&model_id).map_err(|_| AdminError::NotFound)?;
@@ -1012,6 +1041,7 @@ pub async fn embedding_target(
             endpoint,
             api_key: key,
             api_version,
+            flavor: ai::azure::Flavor::of(&pkind),
         },
         kind: "embedding".to_owned(),
     }))
@@ -1128,6 +1158,7 @@ fn open_media(row: MediaRow, secrets: &SecretBox) -> Result<MediaTarget, AdminEr
             endpoint,
             api_key: key,
             api_version,
+            flavor: ai::azure::Flavor::Azure,
         })
     };
     Ok(MediaTarget {
@@ -1265,6 +1296,7 @@ pub async fn realtime_target(
             endpoint,
             api_key: key,
             api_version,
+            flavor: ai::azure::Flavor::Azure,
         },
         transcribe_deployment: transcribe,
     }))

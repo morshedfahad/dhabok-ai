@@ -242,9 +242,7 @@ pub async fn answer_gated(
                 }
             }
         }
-        request
-            .messages
-            .push(ai::Message::assistant_calls(c.text, c.tool_calls.clone()));
+        request.messages.push(ai::Message::from_reply(&c));
         for call in &c.tool_calls {
             let declined = gate.as_deref().is_some_and(|g| {
                 let arguments = arguments_of(call);

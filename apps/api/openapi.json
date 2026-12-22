@@ -24659,7 +24659,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`azure_openai` (chat and embedding models) or `azure_speech`\n(listening and speaking models; no API version)."
+            "description": "`azure_openai` (chat, embedding and other models), `azure_speech`\n(listening and speaking), `openai` (chat and embedding) or\n`anthropic` (chat). Only Azure OpenAI takes an API version; OpenAI and\nAnthropic use their own address (empty endpoint)."
           },
           "name": {
             "type": "string"
@@ -24735,7 +24735,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`azure_openai` (chat and embedding models) or `azure_speech`\n(listening and speaking models; no API version)."
+            "description": "`azure_openai` (chat, embedding and other models), `azure_speech`\n(listening and speaking), `openai` (chat and embedding) or\n`anthropic` (chat). Only Azure OpenAI takes an API version; OpenAI and\nAnthropic use their own address (empty endpoint)."
           },
           "model_count": {
             "type": "integer",

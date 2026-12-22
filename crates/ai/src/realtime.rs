@@ -510,6 +510,7 @@ mod tests {
             endpoint: "https://acme.openai.azure.com".into(),
             api_key: "k".into(),
             api_version: version.map(str::to_owned),
+            flavor: crate::azure::Flavor::Azure,
         }
     }
 

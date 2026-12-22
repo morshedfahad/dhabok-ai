@@ -786,10 +786,7 @@ pub async fn reply(
             out.reply = completion.text.trim().to_owned();
             break;
         }
-        messages.push(ai::Message::assistant_calls(
-            completion.text.clone(),
-            completion.tool_calls.clone(),
-        ));
+        messages.push(ai::Message::from_reply(&completion));
         for call in &completion.tool_calls {
             let args: Value = serde_json::from_str(&call.function.arguments).unwrap_or(Value::Null);
             let result = run_action(asker, &call.function.name, &args, &mut out.actions).await;
