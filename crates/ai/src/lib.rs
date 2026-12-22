@@ -5,9 +5,10 @@
 //! crate talks to the provider and records every call's tokens and provider
 //! cost. Customer credits are separate (billing, step 5).
 //!
-//! Providers: Azure OpenAI. The request and response types are the provider's
-//! chat-completions shape, so other OpenAI-compatible providers can follow.
+//! Providers: Azure OpenAI, OpenAI and Anthropic. The request and response
+//! types are the chat-completions shape; [`anthropic`] translates.
 
+pub mod anthropic;
 pub mod azure;
 pub mod browser;
 pub mod endpoint;
@@ -50,6 +51,10 @@ pub struct Message {
     /// URLs; sent next to the text.
     #[serde(skip)]
     pub images: Vec<String>,
+    /// The provider's own record of an assistant turn, sent back as is
+    /// (Anthropic: its content blocks, thinking included).
+    #[serde(skip)]
+    pub raw: Option<serde_json::Value>,
 }
 
 impl Message {
@@ -62,6 +67,7 @@ impl Message {
             tool_calls: Vec::new(),
             tool_call_id: None,
             images: Vec::new(),
+            raw: None,
         }
     }
 
@@ -83,6 +89,16 @@ impl Message {
             tool_calls: calls,
             tool_call_id: None,
             images: Vec::new(),
+            raw: None,
+        }
+    }
+
+    /// The model's turn that asked for tools, as the provider wrote it.
+    #[must_use]
+    pub fn from_reply(c: &Completion) -> Self {
+        Self {
+            raw: c.raw.clone(),
+            ..Self::assistant_calls(c.text.clone(), c.tool_calls.clone())
         }
     }
 
@@ -95,6 +111,7 @@ impl Message {
             tool_calls: Vec::new(),
             tool_call_id: Some(id.into()),
             images: Vec::new(),
+            raw: None,
         }
     }
 }
@@ -134,7 +151,7 @@ pub struct ChatRequest {
     pub messages: Vec<Message>,
     /// Upper bound for the reply, including any reasoning tokens.
     pub max_output_tokens: u32,
-    /// Tools the model may call (only with [`azure::AzureOpenAi::complete`]).
+    /// Tools the model may call (not when streaming).
     pub tools: Vec<ToolSpec>,
 }
 
@@ -154,6 +171,9 @@ pub struct Completion {
     pub finish_reason: Option<String>,
     /// Tools the model wants called before it answers.
     pub tool_calls: Vec<ToolCall>,
+    /// The provider's own record of the turn, when it must be sent back as
+    /// is (see [`Message::raw`]).
+    pub raw: Option<serde_json::Value>,
 }
 
 /// Why a call failed. The codes are shown to staff and stored with usage.

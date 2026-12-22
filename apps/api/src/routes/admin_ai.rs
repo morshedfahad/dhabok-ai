@@ -250,6 +250,7 @@ pub async fn test_model(
         },
         finish_reason: None,
         tool_calls: Vec::new(),
+        raw: None,
     };
     let outcome = if let Some(media) = media.as_ref().filter(|_| target.kind == "text_to_speech") {
         // Speaking: read a short line aloud; usage counts characters.
@@ -316,6 +317,7 @@ pub async fn test_model(
             },
             finish_reason: None,
             tool_calls: Vec::new(),
+            raw: None,
         })
     } else if target.kind == "embedding" {
         // An embedding model makes vectors, not replies.
@@ -339,6 +341,7 @@ pub async fn test_model(
                 },
                 finish_reason: None,
                 tool_calls: Vec::new(),
+                raw: None,
             })
     } else {
         target

@@ -206,7 +206,7 @@ export interface TenantModulesView {
 
 export interface ProviderView {
   id: string;
-  kind: "azure_openai" | "azure_speech";
+  kind: "azure_openai" | "azure_speech" | "openai" | "anthropic";
   name: string;
   endpoint: string;
   api_version: string | null;

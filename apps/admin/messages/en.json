@@ -350,7 +350,7 @@
     "fallbackNone": "None",
     "azureSpeech": "Azure Speech",
     "providerKind": "Kind",
-    "providerKindHint": "Azure OpenAI writes and searches; Azure Speech listens and speaks.",
+    "providerKindHint": "Azure OpenAI writes and searches; Azure Speech listens and speaks; OpenAI writes and searches; Anthropic (Claude) writes.",
     "endpointHintSpeech": "Your Speech resource's region address from Azure → Keys and Endpoint, e.g. https://southeastasia.api.cognitive.microsoft.com.",
     "kindListen": "Listening (speech to text)",
     "kindSpeak": "Speaking (text to speech)",
@@ -381,7 +381,10 @@
     "audioInputPrice": "Audio input price",
     "audioOutputPrice": "Audio output price",
     "audioPriceHint": "US dollars per million audio tokens (gpt-realtime: 32 in, 64 out; gpt-realtime-mini: 10 in, 20 out). The text prices above are for instructions, actions and pictures.",
-    "priceLineLive": "Text ${input} in / ${output} out · audio ${audioIn} in / ${audioOut} out per million tokens"
+    "priceLineLive": "Text ${input} in / ${output} out · audio ${audioIn} in / ${audioOut} out per million tokens",
+    "openai": "OpenAI",
+    "anthropic": "Anthropic (Claude)",
+    "endpointHintDirect": "Leave empty to use the provider's own address (api.openai.com or api.anthropic.com)."
   },
   "agentTemplates": {
     "title": "Agent templates",

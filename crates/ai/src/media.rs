@@ -223,10 +223,12 @@ mod tests {
     use super::*;
 
     fn client(version: Option<&str>) -> AzureOpenAi {
+        use crate::azure::Flavor;
         AzureOpenAi {
             endpoint: "https://acme.openai.azure.com".into(),
             api_key: "secret".into(),
             api_version: version.map(Into::into),
+            flavor: Flavor::default(),
         }
     }
 

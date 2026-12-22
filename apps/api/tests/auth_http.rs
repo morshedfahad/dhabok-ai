@@ -5780,6 +5780,287 @@ async fn agents_call_mcp_tools() {
     );
 }
 
+/// A stand-in for Anthropic's Messages API at `/v1/messages`, key
+/// `sk-ant-test-1`. With tools and "WEATHER", it asks for the first tool
+/// (after a thinking block); a tool result is answered with "Claude said:
+/// …" only when that thinking block came back unchanged. Plain messages
+/// are echoed in capitals, streamed when asked.
+async fn fake_anthropic() -> String {
+    async fn messages(
+        headers: HeaderMap,
+        axum::Json(body): axum::Json<Value>,
+    ) -> axum::response::Response {
+        use axum::response::IntoResponse as _;
+        if headers.get("x-api-key").and_then(|v| v.to_str().ok()) != Some("sk-ant-test-1") {
+            return (
+                StatusCode::UNAUTHORIZED,
+                axum::Json(json!({ "type": "error", "error": { "type": "authentication_error", "message": "no" } })),
+            )
+                .into_response();
+        }
+        assert_eq!(
+            headers
+                .get("anthropic-version")
+                .and_then(|v| v.to_str().ok()),
+            Some("2023-06-01")
+        );
+        assert!(body["max_tokens"].as_u64().is_some_and(|n| n > 0), "{body}");
+        let msgs = body["messages"].as_array().cloned().unwrap_or_default();
+        let last = msgs.last().cloned().unwrap_or_default();
+        let usage = json!({ "input_tokens": 40, "output_tokens": 8 });
+        let reply = |content: Value, stop: &str| {
+            axum::Json(json!({ "type": "message", "role": "assistant", "content": content, "stop_reason": stop, "usage": usage }))
+                .into_response()
+        };
+        if last["content"][0]["type"] == "tool_result" {
+            let before = &msgs[msgs.len() - 2];
+            if before["content"][0]
+                != json!({ "type": "thinking", "thinking": "", "signature": "sig-1" })
+            {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(
+                        json!({ "type": "error", "error": { "type": "invalid_request_error" } }),
+                    ),
+                )
+                    .into_response();
+            }
+            let text = format!(
+                "Claude said: {}",
+                last["content"][0]["content"].as_str().unwrap_or_default()
+            );
+            return reply(json!([{ "type": "text", "text": text }]), "end_turn");
+        }
+        let said = last["content"]
+            .as_array()
+            .and_then(|c| c.iter().find(|b| b["type"] == "text"))
+            .and_then(|b| b["text"].as_str())
+            .unwrap_or_default()
+            .to_owned();
+        if let Some(tool) = body["tools"][0]["name"].as_str()
+            && said.contains("WEATHER")
+        {
+            assert!(body["system"].is_string(), "{body}");
+            return reply(
+                json!([
+                    { "type": "thinking", "thinking": "", "signature": "sig-1" },
+                    { "type": "tool_use", "id": "toolu_1", "name": tool, "input": { "city": "Dhaka" } }
+                ]),
+                "tool_use",
+            );
+        }
+        let text = format!("<{}>", said.to_uppercase());
+        if body["stream"] == true {
+            let ev = |v: Value| {
+                format!(
+                    "event: {}\ndata: {v}\n\n",
+                    v["type"].as_str().unwrap_or_default()
+                )
+            };
+            let half = text.len() / 2;
+            let events = [
+                ev(
+                    json!({ "type": "message_start", "message": { "usage": { "input_tokens": 40, "output_tokens": 1 } } }),
+                ),
+                ev(
+                    json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "text", "text": "" } }),
+                ),
+                ev(
+                    json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": &text[..half] } }),
+                ),
+                ev(
+                    json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": &text[half..] } }),
+                ),
+                ev(
+                    json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn" }, "usage": { "output_tokens": 8 } }),
+                ),
+                ev(json!({ "type": "message_stop" })),
+            ];
+            return (
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                events.concat(),
+            )
+                .into_response();
+        }
+        reply(json!([{ "type": "text", "text": text }]), "end_turn")
+    }
+    let app = axum::Router::new().route("/v1/messages", axum::routing::post(messages));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://127.0.0.1:{}", addr.port())
+}
+
+#[tokio::test]
+#[ignore = "needs PostgreSQL (pnpm infra:up)"]
+async fn agents_answer_with_claude() {
+    let h = Harness::new().await;
+    let endpoint = fake_anthropic().await;
+    let server = fake_mcp().await;
+    let (staff, staff_csrf) = h.signed_in("owner@example.com").await;
+    admin::bootstrap::grant_platform_owner(&h.owner, "owner@example.com")
+        .await
+        .unwrap_or_else(|e| panic!("{e}"));
+    h.enroll(&staff, &staff_csrf).await;
+    let admin = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &staff, Some(&staff_csrf))
+    };
+    let id = |v: &Value| v["id"].as_str().unwrap_or_default().to_owned();
+
+    // Only Anthropic's own address (or a test stand-in), and chat models only.
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "anthropic", "name": "Claude", "endpoint": "https://evil.example", "api_key": "sk-ant-test-1" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, provider) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/providers",
+            Some(json!({ "kind": "anthropic", "name": "Claude", "endpoint": endpoint, "api_key": "sk-ant-test-1" })),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{provider}");
+    let model = |kind: &str| {
+        json!({
+            "provider_id": id(&provider), "deployment": "claude-opus-5-5", "name": "Claude Opus 5.5", "kind": kind,
+            "enabled": true, "is_default": true, "input_price": "4", "output_price": "20",
+            "max_output_tokens": 16000,
+        })
+    };
+    let (s, _, b) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("embedding")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    let (s, _, m) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/ai/models",
+            Some(model("chat")),
+        ))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{m}");
+    let (s, _, tested) = h
+        .send(admin(
+            "POST",
+            &format!("/api/v1/admin/ai/models/{}/test", id(&m)),
+            None,
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{tested}");
+    assert!(tested.to_string().contains('<'), "{tested}");
+
+    // An MCP tool for the agent.
+    h.send(admin(
+        "PUT",
+        "/api/v1/admin/tools/settings",
+        Some(json!({ "allowed_domains": ["127.0.0.1"], "max_calls_per_answer": 5, "timeout_seconds": 10, "max_response_kb": 64 })),
+    ))
+    .await;
+    let (_, _, done_import) = h
+        .send(admin(
+            "POST",
+            "/api/v1/admin/tools/mcp/import",
+            Some(json!({ "url": server, "secret_header": "Authorization", "secret_value": "Bearer mcp-key-1",
+                         "prefix": "weather", "tools": ["get_weather"] })),
+        ))
+        .await;
+    let tool_id = done_import["added"][0]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let (_, _, tools) = h.send(get("/api/v1/admin/tools", &staff)).await;
+    let mut on = tools
+        .as_array()
+        .and_then(|t| t.iter().find(|t| t["id"] == tool_id.as_str()))
+        .cloned()
+        .unwrap_or_default();
+    on["enabled"] = json!(true);
+    h.send(admin(
+        "PUT",
+        &format!("/api/v1/admin/tools/{tool_id}"),
+        Some(on),
+    ))
+    .await;
+
+    let (alice, alice_csrf) = h.signed_in("alice@example.com").await;
+    let as_alice = |method: &'static str, path: &str, body: Option<Value>| {
+        authed(method, path, body, &alice, Some(&alice_csrf))
+    };
+    let (_, _, org) = h
+        .send(as_alice(
+            "POST",
+            "/api/v1/tenants",
+            Some(json!({ "name": "Shop" })),
+        ))
+        .await;
+    let tenant = id(&org);
+    let (_, _, workspaces) = h
+        .send(get(&format!("/api/v1/tenants/{tenant}/workspaces"), &alice))
+        .await;
+    let ws = id(&workspaces[0]);
+    for m in ["agents", "tools"] {
+        h.send(admin(
+            "PUT",
+            &format!("/api/v1/admin/tenants/{tenant}/modules/{m}"),
+            None,
+        ))
+        .await;
+    }
+    let agents = format!("/api/v1/tenants/{tenant}/workspaces/{ws}/agents");
+    let (_, _, plain) = h
+        .send(as_alice(
+            "POST",
+            &agents,
+            Some(json!({ "name": "Plain", "instructions": "Be brief." })),
+        ))
+        .await;
+    let (_, _, helper) = h
+        .send(as_alice(
+            "POST",
+            &agents,
+            Some(json!({ "name": "Helper", "instructions": "Be brief.", "tool_ids": [tool_id] })),
+        ))
+        .await;
+    let chat = |agent: &Value, message: &str| {
+        as_alice(
+            "POST",
+            &format!("{agents}/{}/chat", id(agent)),
+            Some(json!({ "message": message })),
+        )
+    };
+
+    // Streamed reply, in pieces.
+    let (s, _, text) = h.send_text(chat(&plain, "hello")).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert!(text.contains("event: delta"), "{text}");
+    assert!(text.contains("<HELLO>"), "{text}");
+    // Tool round: the thinking block goes back as written.
+    let (s, _, text) = h.send_text(chat(&helper, "WEATHER in Dhaka?")).await;
+    assert_eq!(s, StatusCode::OK, "{text}");
+    assert!(text.contains("Claude said:"), "{text}");
+    assert!(text.contains("Sunny in Dhaka, 30C"), "{text}");
+    let usage: Vec<(i32, i32)> = sqlx::query_as(
+        "SELECT input_tokens, output_tokens FROM ai_usage WHERE tenant_id = $1::uuid ORDER BY created_at",
+    )
+    .bind(&tenant)
+    .fetch_all(&h.owner)
+    .await
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(usage, vec![(40, 8), (80, 16)]);
+}
+
 fn google_endpoints(base: &str) -> ai::google::Endpoints {
     ai::google::Endpoints {
         auth: format!("{base}/auth"),

@@ -350,7 +350,7 @@
     "fallbackNone": "নেই",
     "azureSpeech": "Azure Speech",
     "providerKind": "ধরন",
-    "providerKindHint": "Azure OpenAI লেখে ও খোঁজে; Azure Speech শোনে ও কথা বলে।",
+    "providerKindHint": "Azure OpenAI লেখে ও খোঁজে; Azure Speech শোনে ও বলে; OpenAI লেখে ও খোঁজে; Anthropic (Claude) লেখে।",
     "endpointHintSpeech": "Azure → Keys and Endpoint থেকে আপনার Speech রিসোর্সের অঞ্চলের ঠিকানা, যেমন https://southeastasia.api.cognitive.microsoft.com।",
     "kindListen": "শোনা (কথা থেকে লেখা)",
     "kindSpeak": "বলা (লেখা থেকে কথা)",
@@ -381,7 +381,10 @@
     "audioInputPrice": "অডিও ইনপুটের দাম",
     "audioOutputPrice": "অডিও আউটপুটের দাম",
     "audioPriceHint": "প্রতি মিলিয়ন অডিও টোকেনে মার্কিন ডলার (gpt-realtime: ইনপুট ৩২, আউটপুট ৬৪; gpt-realtime-mini: ইনপুট ১০, আউটপুট ২০)। ওপরের টেক্সটের দাম নির্দেশনা, কাজ আর ছবির জন্য।",
-    "priceLineLive": "টেক্সট ${input} ইনপুট / ${output} আউটপুট · অডিও ${audioIn} ইনপুট / ${audioOut} আউটপুট, প্রতি মিলিয়ন টোকেন"
+    "priceLineLive": "টেক্সট ${input} ইনপুট / ${output} আউটপুট · অডিও ${audioIn} ইনপুট / ${audioOut} আউটপুট, প্রতি মিলিয়ন টোকেন",
+    "openai": "OpenAI",
+    "anthropic": "Anthropic (Claude)",
+    "endpointHintDirect": "প্রোভাইডারের নিজের ঠিকানা (api.openai.com বা api.anthropic.com) ব্যবহার করতে খালি রাখুন।"
   },
   "agentTemplates": {
     "title": "এজেন্ট টেমপ্লেট",

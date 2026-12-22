@@ -54,6 +54,38 @@ pub fn check_azure(value: &str, policy: EndpointPolicy) -> Result<String, ()> {
     })
 }
 
+/// Checks the endpoint of a provider with one public address (`openai`:
+/// `https://api.openai.com`, `anthropic`: `https://api.anthropic.com`) and
+/// returns it normalized. Empty means that address.
+///
+/// # Errors
+/// `Err(())` when it isn't that address (or, in tests, `http://127.0.0.1`).
+#[allow(clippy::result_unit_err)]
+pub fn check_direct(kind: &str, value: &str, policy: EndpointPolicy) -> Result<String, ()> {
+    let host = match kind {
+        "openai" => "api.openai.com",
+        "anthropic" => "api.anthropic.com",
+        _ => return Err(()),
+    };
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(format!("https://{host}"));
+    }
+    let url = Url::parse(value).map_err(|_| ())?;
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() {
+        return Err(());
+    }
+    let path_ok = matches!(url.path().trim_end_matches('/'), "" | "/v1");
+    let got = url.host_str().ok_or(())?.to_ascii_lowercase();
+    match url.scheme() {
+        "https" if got == host && url.port().is_none() && path_ok => Ok(format!("https://{host}")),
+        "http" if policy == EndpointPolicy::AllowLocalForTests && got == "127.0.0.1" && path_ok => {
+            Ok(format!("http://127.0.0.1:{}", url.port().ok_or(())?))
+        }
+        _ => Err(()),
+    }
+}
+
 /// Host suffix of Azure Speech regional endpoints, and the hosts the server
 /// actually calls for listening and speaking.
 const SPEECH_SUFFIX: &str = ".api.cognitive.microsoft.com";
@@ -207,5 +239,28 @@ mod tests {
         );
         assert!(check_azure("http://localhost:4010", EndpointPolicy::AllowLocalForTests).is_err());
         assert!(check_azure("http://10.0.0.5:80", EndpointPolicy::AllowLocalForTests).is_err());
+    }
+
+    #[test]
+    fn direct_providers_have_one_address() {
+        let s = EndpointPolicy::Strict;
+        assert_eq!(
+            check_direct("anthropic", "", s),
+            Ok("https://api.anthropic.com".into())
+        );
+        assert_eq!(
+            check_direct("openai", "https://api.openai.com/v1/", s),
+            Ok("https://api.openai.com".into())
+        );
+        assert!(check_direct("openai", "https://evil.example/v1", s).is_err());
+        assert!(check_direct("anthropic", "http://127.0.0.1:9", s).is_err());
+        assert!(
+            check_direct(
+                "anthropic",
+                "http://127.0.0.1:9",
+                EndpointPolicy::AllowLocalForTests
+            )
+            .is_ok()
+        );
     }
 }
