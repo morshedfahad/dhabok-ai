@@ -312,7 +312,13 @@ export async function Landing() {
         <h2 id="compare" className="text-3xl font-semibold tracking-tight">
           {t("compareTitle")}
         </h2>
-        <div className="rounded-ui border-border overflow-x-auto border">
+        {/* Scrolls sideways on small screens: focusable so the keyboard can scroll it. */}
+        <div
+          role="region"
+          aria-labelledby="compare"
+          tabIndex={0}
+          className="rounded-ui border-border focus-visible:outline-primary overflow-x-auto border focus-visible:outline-2 focus-visible:outline-offset-2"
+        >
           <table className="w-full min-w-[32rem] text-start text-sm">
             <thead className="bg-surface-muted">
               <tr>
