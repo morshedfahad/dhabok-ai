@@ -1512,18 +1512,74 @@
     "failed": "Couldn't save. Try again."
   },
   "landing": {
+    "eyebrow": "AI agents for growing businesses",
     "title": "An AI team for your business",
-    "lede": "Tell Dhabok what you want done, in English or Bangla. The AI CEO makes a plan, its team does the work, and nothing important happens without your OK.",
+    "lede": "Dhabok's agents work in the cloud for you. They plan, write, sell, answer customers and report back, day and night. Talk to them in Bangla or English, by text or by voice.",
     "start": "Create an account",
     "signIn": "Sign in",
-    "exampleLabel": "For example, a coaching centre asks:",
-    "exampleAsk": "Write a Facebook post for our new IELTS batch starting on the 15th",
-    "exampleResult": "A ready-to-post draft in a few minutes, checked by a fact checker, waiting for your approval.",
+    "noCard": "Free to start. No card needed.",
+    "feed": {
+      "title": "Your team today",
+      "live": "Working now",
+      "hunter": {
+        "initials": "PH",
+        "who": "Product Hunter",
+        "did": "Found 8 trending products with a healthy margin"
+      },
+      "writer": {
+        "initials": "LW",
+        "who": "Listing Writer",
+        "did": "Wrote Bangla and English pages for 3 products"
+      },
+      "support": {
+        "initials": "SA",
+        "who": "Support Agent",
+        "did": "Answering 2 customers on your website chat"
+      },
+      "promoter": {
+        "initials": "PR",
+        "who": "Promoter",
+        "did": "Drafted a Facebook post for the new arrivals"
+      },
+      "state": {
+        "done": "Done",
+        "working": "Working",
+        "approval": "Needs your OK"
+      }
+    },
+    "channelsTitle": "Reach your team wherever you are",
+    "channels": {
+      "web": "Web app",
+      "phone": "Your phone",
+      "voice": "Voice with Kotha ko",
+      "chat": "Your website chat",
+      "inbox": "Social inbox"
+    },
+    "pillarsTitle": "Not a chatbot. A team that does the work.",
+    "pillarsLede": "Each agent has a role, tools and a memory. Give the team a goal and it gets on with it.",
+    "pillars": {
+      "where": {
+        "title": "Works where you already are",
+        "body": "Ask from the web app or your phone, or just speak to Kotha ko. Customers reach your agents on your website chat and social inbox."
+      },
+      "alone": {
+        "title": "Keeps going without you",
+        "body": "Schedules and routines run every hour, day or week. Your shop, posts and replies keep moving while you sleep."
+      },
+      "together": {
+        "title": "Agents work together",
+        "body": "The AI CEO splits a goal into steps, hands them to the right members, and has a checker review the work."
+      },
+      "charge": {
+        "title": "You stay in charge",
+        "body": "Approve plans and anything that goes out. Set monthly limits for each member, and pause or replace anyone."
+      }
+    },
     "howTitle": "How it works",
     "how": {
       "ask": {
-        "title": "Ask",
-        "body": "Write what you want done in your own words."
+        "title": "Give a goal",
+        "body": "Write or say what you want done, in your own words."
       },
       "plan": {
         "title": "Check the plan",
@@ -1531,53 +1587,155 @@
       },
       "done": {
         "title": "Get results",
-        "body": "Watch the work, approve anything that goes out, and keep every result."
+        "body": "Watch the work live, approve anything that goes out, and keep every result."
       }
     },
-    "whoTitle": "Made for small businesses",
-    "who": {
-      "coaching": {
-        "title": "Coaching centres and schools",
-        "body": "Batch posts, course outlines, answers to student questions, class schedules."
+    "exampleLabel": "For example, a coaching centre asks:",
+    "exampleAsk": "Write a Facebook post for our new IELTS batch starting on the 15th",
+    "exampleResult": "A ready-to-post draft in a few minutes, checked by a fact checker, waiting for your approval.",
+    "teamsTitle": "Start with a ready-made team",
+    "teamsLede": "Pick a team and change it any way you like. Add members, give them your documents, set their limits.",
+    "teams": {
+      "marketing": {
+        "title": "Marketing",
+        "roles": "Marketing Manager, Content Writer, Market Researcher"
       },
+      "support": {
+        "title": "Customer service",
+        "roles": "Support Lead, Support Agent"
+      },
+      "dropshipping": {
+        "title": "Dropshipping",
+        "roles": "Store Manager, Product Hunter, Listing Writer, Promoter"
+      },
+      "education": {
+        "title": "Education",
+        "roles": "Head of Education, Course Designer, Student Tutor"
+      },
+      "sales": {
+        "title": "Sales",
+        "roles": "Sales Manager, Sales Writer"
+      },
+      "voice": {
+        "title": "Voice AI",
+        "roles": "Voice Lead, Voice Script Writer"
+      }
+    },
+    "whoTitle": "Made for businesses like yours",
+    "who": {
+      "more": "See how",
       "shop": {
         "title": "Online shops",
-        "body": "Product descriptions, replies to customer questions, offers and follow-ups."
+        "body": "Product pages, replies to buyers, offers and follow-ups."
+      },
+      "coaching": {
+        "title": "Coaching centres and schools",
+        "body": "Batch posts, course outlines, answers to students, class schedules."
       },
       "clinic": {
         "title": "Clinics",
-        "body": "Appointment reminders, patient leaflets and monthly reports, all approved by you."
+        "body": "Appointment reminders, patient leaflets and monthly reports."
       },
-      "other": {
-        "title": "Any small business",
-        "body": "Marketing plans, emails, documents and research, done by a team you control."
+      "dropshipping": {
+        "title": "Dropshipping",
+        "body": "Find products, list them, sell them and ship, without holding stock."
       }
     },
-    "whatTitle": "What you get",
-    "what": {
+    "compareTitle": "A chatbot answers. Dhabok gets it done.",
+    "compare": {
+      "topic": "Topic",
+      "chatbot": "A chatbot",
+      "dhabok": "Dhabok agents",
+      "work": {
+        "topic": "The work",
+        "chatbot": "Tells you how to do it",
+        "dhabok": "Does it, then shows you the result"
+      },
+      "time": {
+        "topic": "When",
+        "chatbot": "Only while you are typing",
+        "dhabok": "Around the clock, on a schedule"
+      },
+      "tools": {
+        "topic": "Tools",
+        "chatbot": "Text only",
+        "dhabok": "Web, Google, your shop, social media, payments"
+      },
       "team": {
-        "title": "A ready-made AI team",
-        "body": "Departments with members like a copywriter or fact checker, each with a monthly limit you set."
+        "topic": "Who",
+        "chatbot": "One assistant",
+        "dhabok": "A team with roles that checks its own work"
+      },
+      "memory": {
+        "topic": "Memory",
+        "chatbot": "Forgets between chats",
+        "dhabok": "Remembers your business and past work"
+      }
+    },
+    "trustTitle": "Safe by design",
+    "trustLede": "Your agents can only do what you allow, and every step is recorded.",
+    "trust": {
+      "private": {
+        "title": "Your data stays yours",
+        "body": "Each organization's data is kept apart from every other."
       },
       "approve": {
-        "title": "You stay in charge",
-        "body": "Approve plans and anything that is sent out. Pause, stop or replace any member."
+        "title": "Approval before anything goes out",
+        "body": "Posts, messages and risky steps wait for a person."
+      },
+      "audit": {
+        "title": "Every action recorded",
+        "body": "See who or which agent did what, and when."
+      },
+      "signin": {
+        "title": "Two-step sign-in",
+        "body": "Protect your account with a code from your phone."
       },
       "documents": {
         "title": "Answers from your documents",
-        "body": "Add price lists, course details or FAQs; your data stays private to your organization."
-      },
-      "chat": {
-        "title": "A chat box for your website",
-        "body": "Visitors get answers day and night; you take over when needed."
+        "body": "Price lists, course details and FAQs stay private to you."
       },
       "bangla": {
         "title": "Bangla and English",
-        "body": "Use Dhabok in either language, on your phone or laptop."
+        "body": "Every screen, answer and report in either language."
       }
     },
     "costTitle": "Pay only for the work done",
     "costBody": "Dhabok uses credits: each answer or step uses a little. Buy credits when you need them, in taka or dollars, and see every credit spent.",
+    "cost": {
+      "one": "Free to start",
+      "two": "Monthly limits for each member",
+      "three": "Pay with bKash, card or bank"
+    },
+    "faqTitle": "Questions",
+    "faq": {
+      "what": {
+        "q": "What is an AI agent?",
+        "a": "A helper with a role, tools and a memory. Unlike a chatbot it does the work itself, such as writing a post, answering a customer or adding products to your shop, and shows you the result."
+      },
+      "bangla": {
+        "q": "Does it work in Bangla?",
+        "a": "Yes. You can write or speak in Bangla or English, and your agents answer customers in their language."
+      },
+      "safe": {
+        "q": "Can an agent do something I don't want?",
+        "a": "Agents only use the tools you give them. Anything that goes out, spends money or is risky waits for your approval, unless you choose otherwise, and every step is recorded."
+      },
+      "cost": {
+        "q": "How much does it cost?",
+        "a": "You start free. Work uses credits, and you set a monthly limit for each member so you never spend more than you plan."
+      },
+      "skills": {
+        "q": "Do I need technical skills?",
+        "a": "No. Write what you want in your own words, or pick a ready-made team. Dhabok handles the rest."
+      },
+      "start": {
+        "q": "How do I start?",
+        "a": "Create an account, name your organization and pick a team. Your first goal can be running in a few minutes."
+      }
+    },
+    "goTitle": "Put your AI team to work today",
+    "goBody": "Create an account, pick a team and give it its first goal.",
     "questions": "Questions? See Help"
   },
   "voice": {
@@ -2341,5 +2499,173 @@
     "tracking": "Tracking",
     "city": "City",
     "zip": "Postcode"
+  },
+  "solutions": {
+    "back": "All of Dhabok",
+    "start": "Create an account",
+    "questions": "Questions? See Help",
+    "tasksTitle": "What your agents do",
+    "teamTitle": "Your team",
+    "exampleLabel": "For example, you ask:",
+    "shop": {
+      "eyebrow": "For online shops",
+      "title": "Your shop, run by an AI team",
+      "lede": "Agents write your product pages, answer buyers day and night, plan offers and follow up, while you focus on the business.",
+      "tasks": {
+        "one": {
+          "title": "Product pages",
+          "body": "Clear Bangla and English names and descriptions for every product."
+        },
+        "two": {
+          "title": "Answers for buyers",
+          "body": "Price, delivery and stock questions answered on your website chat and social inbox."
+        },
+        "three": {
+          "title": "Offers and posts",
+          "body": "Plans and writes posts for new arrivals and sales, ready for your OK."
+        },
+        "four": {
+          "title": "Orders and reports",
+          "body": "Keeps an eye on orders and writes you short reports."
+        }
+      },
+      "roles": {
+        "one": {
+          "name": "Store Manager",
+          "does": "Plans what to sell and keeps the shop up to date."
+        },
+        "two": {
+          "name": "Support Agent",
+          "does": "Answers buyers from your price list and policies."
+        },
+        "three": {
+          "name": "Promoter",
+          "does": "Writes posts that bring buyers to the shop."
+        }
+      },
+      "ask": "Write posts for our Eid collection and answer buyers who ask about delivery",
+      "result": "Three posts waiting for your approval, and buyers answered with your delivery rates.",
+      "goTitle": "Give your shop a team that never sleeps"
+    },
+    "coaching": {
+      "eyebrow": "For coaching centres and schools",
+      "title": "More students, less paperwork",
+      "lede": "Agents write batch posts and course outlines, answer students and parents, and keep schedules up to date.",
+      "tasks": {
+        "one": {
+          "title": "Batch posts",
+          "body": "Posts and leaflets for new batches, in Bangla and English."
+        },
+        "two": {
+          "title": "Course outlines",
+          "body": "Lesson plans, practice sets and answer keys."
+        },
+        "three": {
+          "title": "Answers for students",
+          "body": "Fees, timings and admission questions answered any time."
+        },
+        "four": {
+          "title": "Schedules and reminders",
+          "body": "Class schedules and reminders, sent after your OK."
+        }
+      },
+      "roles": {
+        "one": {
+          "name": "Head of Education",
+          "does": "Plans courses that help students reach their goals."
+        },
+        "two": {
+          "name": "Course Designer",
+          "does": "Turns topics into clear lessons and practice sets."
+        },
+        "three": {
+          "name": "Student Tutor",
+          "does": "Explains topics and gives feedback on students' work."
+        }
+      },
+      "ask": "Plan a 6-week IELTS course and write the post for the new batch",
+      "result": "A week-by-week outline and a post, checked and ready for your approval.",
+      "goTitle": "Give your teachers an AI team"
+    },
+    "clinic": {
+      "eyebrow": "For clinics",
+      "title": "Care for patients, not paperwork",
+      "lede": "Agents draft appointment reminders, patient leaflets and monthly reports, and answer common questions, all approved by you.",
+      "tasks": {
+        "one": {
+          "title": "Appointment reminders",
+          "body": "Friendly reminders in the patient's language."
+        },
+        "two": {
+          "title": "Patient leaflets",
+          "body": "Clear, simple leaflets, checked before they go out."
+        },
+        "three": {
+          "title": "Common questions",
+          "body": "Timings, doctors and fees answered on your website chat."
+        },
+        "four": {
+          "title": "Monthly reports",
+          "body": "Short reports that explain your numbers."
+        }
+      },
+      "roles": {
+        "one": {
+          "name": "Support Agent",
+          "does": "Answers patients from your clinic's information."
+        },
+        "two": {
+          "name": "Content Writer",
+          "does": "Writes leaflets and notices in plain words."
+        },
+        "three": {
+          "name": "Operations Assistant",
+          "does": "Writes checklists, schedules and reports."
+        }
+      },
+      "ask": "Write a leaflet about dengue prevention and a reminder for next week's appointments",
+      "result": "A leaflet and a reminder in Bangla and English, waiting for your doctor's approval.",
+      "goTitle": "Give your clinic more time for patients"
+    },
+    "dropshipping": {
+      "eyebrow": "For dropshipping",
+      "title": "Sell without holding stock",
+      "lede": "Agents find products at CJ Dropshipping, list them in your shop with your markup, promote them, and send orders to CJ, who ships to your buyers.",
+      "tasks": {
+        "one": {
+          "title": "Find products",
+          "body": "Searches the supplier for products with a good margin and shipping time."
+        },
+        "two": {
+          "title": "List them",
+          "body": "Adds products with prices worked out from cost, shipping and your markup."
+        },
+        "three": {
+          "title": "Send and pay",
+          "body": "Sends orders to the supplier and pays from your balance, within your limits."
+        },
+        "four": {
+          "title": "Track delivery",
+          "body": "Brings tracking back so buyers see where their order is."
+        }
+      },
+      "roles": {
+        "one": {
+          "name": "Store Manager",
+          "does": "Chooses profitable products and keeps prices healthy."
+        },
+        "two": {
+          "name": "Product Hunter",
+          "does": "Finds trending products buyers want."
+        },
+        "three": {
+          "name": "Promoter",
+          "does": "Writes posts that bring buyers to the shop."
+        }
+      },
+      "ask": "Find 10 trending products under ৳1500 and promote them this week",
+      "result": "Products added to your shop with your markup, and posts waiting for your approval.",
+      "goTitle": "Start a shop without buying stock"
+    }
   }
 }
